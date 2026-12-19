@@ -90,8 +90,11 @@ def gpu():
             return number(card + "/gpu_busy_percent"), temp
         if os.path.exists("/proc/driver/nvidia"):
             read = command("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits")
-            values = [int(v) if v.strip().isdigit() else None for v in read.split("\n")[0].split(",")]
-            return tuple(values) if len(values) == 2 else (None, None)
+            try:  # some drivers give the temperature with decimals
+                busy, temp = (round(float(v)) for v in read.split("\n")[0].split(","))
+                return busy, temp
+            except ValueError:
+                return None, None
     return None, None
 
 
