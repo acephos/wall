@@ -125,10 +125,10 @@ def read_speaker():
 
 def machine():
     temps = [number(p) for name in glob.glob("/sys/class/hwmon/*/name")
-             if open(name).read().strip() == "coretemp"
+             if open(name).read().strip() in ("coretemp", "k10temp")
              for p in glob.glob(os.path.dirname(name) + "/temp1_input")]
     fans = [number(p) for name in glob.glob("/sys/class/hwmon/*/name")
-            if open(name).read().strip() == "applesmc"
+            if open(name).read().strip() in ("applesmc", "acer")
             for p in glob.glob(os.path.dirname(name) + "/fan1_input")]
     info = dict(line.split(":") for line in open("/proc/meminfo"))
     free = round(int(info["MemAvailable"].split()[0]) / 1048576, 1)
@@ -144,6 +144,7 @@ def machine():
         "free": free,
         "disk_free": disk_free,
         "uptime": read_uptime(),
+        "battery": next((number(p) for p in glob.glob("/sys/class/power_supply/BAT*/capacity")), None),
         "speaker": read_speaker(),
         "backup": int(max(backups) * 1000) if backups else None,
         "update": next_update(),

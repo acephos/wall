@@ -22,10 +22,51 @@ Item {
   readonly property var workspace: Hyprland.focusedWorkspace
   readonly property bool shown: !workspace || workspace.toplevels.values.length === 0
 
+  // ~/.config/omarchy/wall.json pairs this wall with the one on the next
+  // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
+  // "port", "drop"}. Without it, this is a main wall on its own.
+  property var conf: {
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 346 }
+    try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
+  }
+  FileView { id: confFile; path: Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
+  readonly property bool side: conf.role === "side"
+  readonly property real lineY: 1176 // where the line between the walls crosses the main one
+  readonly property real gap: 54     // between the two pictures, in the same units
+
+  property var link: ({ linked: false, ms: 0, shown: false, music: null })
+  readonly property string linkState: JSON.stringify({
+    shown: shown,
+    music: musicActive ? { title: trackTitle, artist: trackArtist, art: displayArtUrl } : null
+  })
+  onLinkStateChanged: if (linkProcess.running) linkProcess.write(linkState + "\n")
+  Process {
+    id: linkProcess
+    running: root.conf.peer !== ""
+    stdinEnabled: true
+    command: ["python3", "-I", decodeURIComponent(String(Qt.resolvedUrl("link.py")).replace("file://", ""))]
+      .concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
+    onStarted: write(root.linkState + "\n")
+    stdout: SplitParser {
+      onRead: function(line) {
+        try { root.link = JSON.parse(line) } catch (error) { console.warn("wall: bad link line") }
+      }
+    }
+    onExited: {
+      root.link = { linked: false, ms: 0, shown: false, music: null }
+      linkRetry.start()
+    }
+  }
+  Timer { id: linkRetry; interval: 10000; onTriggered: if (root.conf.peer !== "") linkProcess.running = true }
+
+  function t(key) { return strings.t(key) }
+  function tn(key, count) { return strings.tn(key, count).arg(Commons.I18n.formatNumber(count)) }
+  function elapsed(minutes) { return minutes < 1 ? strings.t("justStarted") : tn("elapsed", minutes) }
+
   // Colors picked from the painting, not from the theme
   // Several chats, or a note, leave one line of detail for each chat.
-  readonly property bool compact: feed.agents.active.length > (feed.note ? 1 : 2)
-  readonly property var chats: feed.agents.active.slice(0, feed.note ? 2 : 4)
+  readonly property bool compact: feed.agents.active.length > (feed.note ? 0 : 2)
+  readonly property var chats: feed.agents.active.slice(0, feed.note ? 1 : feed.agents.total > 4 ? 3 : 4)
   readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
 
   readonly property color ink: "#d3cbb8"
@@ -68,6 +109,7 @@ Item {
   }
 
   readonly property var musicPlayer: {
+    if (side) return null // the side wall shows what the main one plays
     if (playingPlayer) return playingPlayer
     if (pauseHold && refrytPlayer && (refrytPlayer.trackTitle || refrytPlayer.trackArtist)) return refrytPlayer
     return null
@@ -469,7 +511,7 @@ Item {
       // Base wallpaper (always beneath)
       Image {
         anchors.fill: parent
-        source: root.feed.wallpaper ? Util.fileUrl(root.feed.wallpaper) : ""
+        source: !root.side && root.feed.wallpaper ? Util.fileUrl(root.feed.wallpaper) : ""
         sourceSize: Qt.size(panel.width, panel.height)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -508,13 +550,23 @@ Item {
         anchors.fill: parent
         gradient: Gradient {
           GradientStop { position: 0.0; color: Util.alpha(root.paper, root.musicActive ? 0.62 : 0.10) }
-          GradientStop { position: 0.38; color: Util.alpha(root.paper, root.musicActive ? 0.72 : 0.15) }
-          GradientStop { position: 0.68; color: Util.alpha(root.paper, root.musicActive ? 0.88 : 0.80) }
+          GradientStop { position: root.musicActive ? 0.38 : 0.30; color: Util.alpha(root.paper, root.musicActive ? 0.72 : 0.15) }
+          GradientStop { position: root.musicActive ? 0.68 : 0.60; color: Util.alpha(root.paper, root.musicActive ? 0.88 : 0.80) }
           GradientStop { position: 1.0; color: Util.alpha(root.paper, root.musicActive ? 0.96 : 0.94) }
         }
       }
 
+      Loader {
+        active: root.side
+        width: 2160
+        height: panel.height / scale
+        scale: panel.width / 2160
+        transformOrigin: Item.TopLeft
+        sourceComponent: Side { wall: root; active: panel.visible }
+      }
+
       Item {
+        visible: !root.side
         width: 1080
         height: panel.height / panel.unit
         scale: panel.unit
@@ -531,7 +583,7 @@ Item {
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
           // Clock
-          Item { Layout.fillHeight: true; Layout.minimumHeight: 0; Layout.preferredHeight: 830; Layout.maximumHeight: 830 }
+          Item { Layout.preferredHeight: root.lineY - 500; Layout.minimumHeight: root.lineY - 500; Layout.maximumHeight: root.lineY - 500 }
           RowLayout {
             spacing: 56
             Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
@@ -553,7 +605,7 @@ Item {
             Label { visible: !!root.feed.weather.temp; text: root.feed.weather.temp || ""; font.pixelSize: 44; font.weight: Font.Medium }
           }
 
-          Item { Layout.fillHeight: true; Layout.minimumHeight: 40 }
+          Item { Layout.fillHeight: true; Layout.minimumHeight: 66 }
 
           // Agents
           Repeater {
@@ -562,9 +614,9 @@ Item {
               id: agent
               required property var modelData
               readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(modelData.started)) / 60000))
-              readonly property int stepCount: root.compact ? 1 : root.chats.length > 1 || root.feed.note ? 2 : 4
+              readonly property int stepCount: root.compact ? 1 : root.chats.length > 1 ? 2 : 4
               Layout.fillWidth: true
-              Layout.bottomMargin: root.compact ? 26 : 44
+              Layout.bottomMargin: root.compact ? 18 : 44
               spacing: root.compact ? 6 : 14
 
               RowLayout {
@@ -587,7 +639,7 @@ Item {
                 Layout.fillWidth: true
                 text: agent.modelData.steps[0] || strings.t("starting")
                 font.pixelSize: root.compact ? 36 : 48; font.weight: Font.DemiBold; font.letterSpacing: -1
-                maximumLineCount: root.compact ? 1 : 2; elide: Text.ElideRight
+                maximumLineCount: root.chats.length > 1 || root.feed.note ? 1 : 2; elide: Text.ElideRight
               }
               Repeater {
                 model: agent.modelData.steps.slice(1, agent.stepCount)
@@ -605,7 +657,7 @@ Item {
           Label {
             readonly property int hidden: root.feed.agents.total - root.chats.length
             visible: hidden > 0
-            Layout.bottomMargin: 44
+            Layout.bottomMargin: 30
             text: strings.tn("more", hidden).arg(Commons.I18n.formatNumber(hidden))
             opacity: 0.6
           }
@@ -637,8 +689,8 @@ Item {
               anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 40 }
               text: root.feed.note || ""
               color: root.paper
-              font.pixelSize: 42; font.weight: Font.DemiBold
-              maximumLineCount: 7; elide: Text.ElideRight
+              font.pixelSize: text.length > 110 ? 32 : 42; font.weight: Font.DemiBold
+              maximumLineCount: text.length > 110 ? 4 : 3; elide: Text.ElideRight
             }
           }
 
@@ -649,6 +701,17 @@ Item {
             Layout.topMargin: 30
             machine: root.feed.machine
           }
+        }
+
+        // The line to the wall on the next monitor
+        LinkLine {
+          visible: root.conf.peer !== "" && opacity > 0.01 && !root.musicActive
+          y: root.lineY; width: parent.width
+          total: 1080 + root.gap + 2160 - 84
+          nodeX: 84 + 9
+          linked: root.link.linked
+          running: panel.visible && visible
+          ink: root.ink; accent: root.accent
         }
 
         // ============================================================

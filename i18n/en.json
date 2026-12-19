@@ -1,15 +1,24 @@
 {
   "working": "%1 is working",
   "waiting": "%1 needs you",
-  "more": { "one": "+%1 more", "other": "+%1 more" },
+  "more": {
+    "one": "+%1 more",
+    "other": "+%1 more"
+  },
   "ready": "Ready when you are",
   "readyHint": "Message me from your phone",
-  "elapsed": { "one": "%1 min", "other": "%1 min" },
+  "elapsed": {
+    "one": "%1 min",
+    "other": "%1 min"
+  },
   "starting": "Getting started",
   "justStarted": "just started",
   "lastDone": "Last finished: %1",
   "note": "Note",
-  "today": { "one": "%1 request today", "other": "%1 requests today" },
+  "today": {
+    "one": "%1 request today",
+    "other": "%1 requests today"
+  },
   "cpu": "CPU",
   "fan": "Fan",
   "memory": "Memory free",
@@ -19,5 +28,10 @@
   "backup": "Backup",
   "update": "Update",
   "unknown": "unknown",
-  "lyricsPlain": "Lyrics"
+  "lyricsPlain": "Lyrics",
+  "linked": "Linked to %1",
+  "away": "%1 is away",
+  "delay": "%1 ms",
+  "battery": "Battery",
+  "nowPlaying": "%1 — %2"
 }
