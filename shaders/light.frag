@@ -122,6 +122,12 @@ void main() {
     if (song > 0.0) light += strings(p) * song;
     light += burst(p, CLOCK, minuteAge(), minutePower() * 0.8, GOLD);
     light += burst(p, news.xy, news.z, 1.1, news.w > 1.5 ? ROSE : GOLD);
-    // No alpha: the light adds to what is under it.
-    fragColor = vec4(light, 0.0) * qt_Opacity;
+    // In the same pass, the shading behind the text and the night dimming
+    float y = qt_TexCoord0.y;
+    float dark = y < stops.x ? mix(shade.x, shade.y, y / stops.x)
+        : y < stops.y ? mix(shade.y, shade.z, (y - stops.x) / (stops.y - stops.x))
+        : mix(shade.z, shade.w, (y - stops.y) / (1.0 - stops.y));
+    float dim = 1.0 - stops.z;
+    vec3 paper = vec3(0.071, 0.063, 0.055);
+    fragColor = vec4((light + paper * dark) * dim, 1.0 - (1.0 - dark) * dim) * qt_Opacity;
 }

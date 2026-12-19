@@ -26,7 +26,7 @@ Item {
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
   // "port", "drop"}. Without it, this is a main wall on its own.
   property var conf: {
-    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, detail: 0.5 }
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60 }
     try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
   }
   FileView { id: confFile; path: Quickshell.env("WALL_CONF") || Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
@@ -541,6 +541,7 @@ Item {
       screen: modelData
       visible: root.shown
       color: root.paper
+      surfaceFormat.opaque: true
       anchors { top: true; bottom: true; left: true; right: true }
       exclusionMode: ExclusionMode.Ignore
       WlrLayershell.namespace: "acephos-wall"
@@ -588,27 +589,14 @@ Item {
         on: root.musicActive
       }
 
-      // Editorial gradient scrim (richer readability in music mode)
-      Rectangle {
-        visible: !root.side
-        anchors.fill: parent
-        gradient: Gradient {
-          GradientStop { position: 0.0; color: Util.alpha(root.paper, root.musicActive ? root.duet ? 0.30 : 0.62 : 0.10) }
-          GradientStop { position: root.musicActive && !root.duet ? 0.38 : 0.30; color: Util.alpha(root.paper, root.musicActive ? root.duet ? 0.36 : 0.72 : 0.15) }
-          GradientStop { position: root.musicActive && !root.duet ? 0.68 : 0.60; color: Util.alpha(root.paper, root.musicActive ? root.duet ? 0.74 : 0.88 : 0.80) }
-          GradientStop { position: 1.0; color: Util.alpha(root.paper, root.musicActive ? root.duet ? 0.90 : 0.96 : 0.94) }
-        }
-      }
-
       Effect {
-        layer.enabled: true
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.round(panel.width * root.conf.detail), Math.round(panel.height * root.conf.detail))
         visible: !root.side
         width: 1080; height: panel.height / panel.unit
         scale: panel.unit; transformOrigin: Item.TopLeft
         world: root.world
         halo: Qt.vector4d(738, 300, 235, 0)
+        shade: !root.musicActive ? Qt.vector4d(0.10, 0.15, 0.80, 0.94) : root.duet ? Qt.vector4d(0.30, 0.36, 0.74, 0.90) : Qt.vector4d(0.62, 0.72, 0.88, 0.96)
+        stops: root.musicActive && !root.duet ? Qt.vector4d(0.38, 0.68, root.world.dim, 0) : Qt.vector4d(0.30, 0.60, root.world.dim, 0)
         fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
       }
 
@@ -623,6 +611,7 @@ Item {
 
       Item {
         visible: !root.side
+        opacity: 1 - root.world.dim
         width: 1080
         height: panel.height / panel.unit
         scale: panel.unit
@@ -993,7 +982,6 @@ Item {
                         spacing: 8
                         readonly property real seat: y + height / 2 + lyricsViewport.targetY
                         readonly property real edge: Math.max(0, Math.min(1, seat / 70, (lyricsViewport.height - seat) / 90))
-                        visible: opacity > 0.01
                         opacity: edge * (!isSynced ? 0.84 : (isActive ? 1.0 : (isNext ? 0.56 : (isPast ? 0.28 : 0.42))))
                         Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
 
@@ -1208,14 +1196,6 @@ Item {
             machine: root.feed.machine
           }
         }
-      }
-
-      // Dimmed, so it is easy on the eyes in a dark room (gentler while music art is up)
-      Rectangle {
-        anchors.fill: parent
-        color: "black"
-        opacity: root.songLight ? 0.24 : 0.5
-        Behavior on opacity { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
       }
     }
   }

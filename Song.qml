@@ -85,7 +85,6 @@ Item {
             scale: !stage.synced || now ? 1 : 0.62
             readonly property real seat: y + height / 2 + column.goal
             readonly property real edge: Math.max(0, Math.min(1, seat / 110, (view.height - seat) / 110))
-            visible: opacity > 0.01
             opacity: edge * (!stage.synced ? 0.85 : now ? 1 : index === stage.current + 1 ? 0.5 : index < stage.current ? 0.2 : 0.32)
             Behavior on scale { NumberAnimation { duration: Style.duration(290); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
             Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }

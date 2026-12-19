@@ -34,6 +34,9 @@ Item {
   }
   property vector4d low: Qt.vector4d(0, 0, 0, 0)
   property vector4d high: Qt.vector4d(0, 0, 0, 0)
+  // Easy on the eyes in a dark room, a little brighter for a song
+  property real dim: wall.songLight ? 0.24 : 0.5
+  Behavior on dim { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
   property vector4d news: Qt.vector4d(0, 0, -1, 1)
 
   Behavior on bond { NumberAnimation { duration: Style.duration(3200); easing.type: Easing.InOutSine } }
@@ -111,7 +114,9 @@ Item {
     }
   }
   Timer {
-    interval: Math.round(1000 / world.wall.conf.fps); repeat: true; triggeredOnStart: true
+    // Quick while something crosses the screens, calm in between
+    readonly property bool crossing: world.t % 60 < 4 || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.t % 6 < 2.6)
+    interval: Math.round(1000 / (crossing ? world.wall.conf.fast : world.wall.conf.fps)); repeat: true; triggeredOnStart: true
     running: world.running && Style.duration(100) > 0
     onTriggered: world.tick()
   }

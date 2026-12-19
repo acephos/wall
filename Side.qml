@@ -85,8 +85,6 @@ Item {
     together: god
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     drips: Qt.vector4d(1500, 92, 190, 1000)
-    layer.enabled: true
-    layer.textureSize: Qt.size(2560, 1440)
     fragmentShader: Qt.resolvedUrl("shaders/paint.frag.qsb")
     // Nothing to paint under a song's light
     opacity: side.music && air.opacity === 1 ? 0 : 1
@@ -99,27 +97,20 @@ Item {
     on: side.music !== null
     fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
   }
-  Rectangle {
-    anchors.fill: parent
-    gradient: Gradient {
-      // The main wall's shading, continued at the same heights
-      GradientStop { position: 0.0; color: Util.alpha(side.wall.paper, side.music ? 0.33 : 0.13) }
-      GradientStop { position: 0.23; color: Util.alpha(side.wall.paper, side.music ? 0.36 : 0.15) }
-      GradientStop { position: 0.70; color: Util.alpha(side.wall.paper, side.music ? 0.74 : 0.80) }
-      GradientStop { position: 1.0; color: Util.alpha(side.wall.paper, side.music ? 0.82 : 0.87) }
-    }
-  }
-
   Effect {
     anchors.fill: parent
     world: side.wall.world
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     halo: Qt.vector4d(1080 + side.wall.gap + 1490, side.wall.conf.drop + 190, 178, 0)
-    layer.enabled: true
-    layer.smooth: true
-    layer.textureSize: Qt.size(Math.round(2560 * side.wall.conf.detail), Math.round(1440 * side.wall.conf.detail))
+    // The main wall's shading, continued at the same heights
+    shade: side.music ? Qt.vector4d(0.33, 0.36, 0.74, 0.82) : Qt.vector4d(0.13, 0.15, 0.80, 0.87)
+    stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, 0)
     fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
   }
+
+  Item {
+  anchors.fill: parent
+  opacity: 1 - side.wall.world.dim
 
   // Time: "ss" beside the main wall's "HH mm", or all of it when on its own
   Digits {
@@ -285,5 +276,6 @@ Item {
         }
       }
     }
+  }
   }
 }

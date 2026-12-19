@@ -7,6 +7,8 @@ ShaderEffect {
   property vector2d size: Qt.vector2d(width, height)
   property vector4d drips: Qt.vector4d(0, 1, 0, 1)
   property vector4d halo: Qt.vector4d(0, 0, 1, 0)
+  property vector4d shade: Qt.vector4d(0, 0, 0, 0)
+  property vector4d stops: Qt.vector4d(0.3, 0.6, 0, 0)
   property var picture: null
   property var together: null
 

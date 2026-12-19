@@ -21,6 +21,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 low;       // loudness in eight bands
     vec4 high;
     vec4 news;      // a wave with news: x, y, seconds since, 1 gold or 2 rose
+    vec4 shade;     // how dark the wall is behind the text, at four heights
+    vec4 stops;     // x and y: where the two middle ones are, z: dimming over all
     vec4 drips;     // the paint that runs on this screen: center, half width, top, height
 };
 
