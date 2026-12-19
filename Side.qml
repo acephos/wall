@@ -244,15 +244,16 @@ Item {
     x: side.margin; width: side.width - 2 * side.margin
     anchors { bottom: parent.bottom; bottomMargin: 44 }
     readonly property var m: side.feed.machine || {}
+    readonly property var fans: m.fans || []
     function num(value, unit, decimals) {
       return value === undefined || value === null ? "—" : Commons.I18n.formatNumber(value, decimals || 0) + unit
     }
     Repeater {
       model: [
-        { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), alert: metrics.m.cpu >= 85 },
-        { icon: "\u{F08AE}", label: "gpu", value: metrics.num(metrics.m.gpu, "%"), alert: metrics.m.gpu >= 90 },
-        { icon: "\u{F050F}", label: "temperature", value: metrics.num(metrics.m.temp, "°C"), alert: metrics.m.temp >= 92 },
-        { icon: "\u{F0210}", label: "fan", value: metrics.num(metrics.m.fan, " rpm"), alert: false },
+        { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), heat: metrics.m.temp, alert: metrics.m.cpu >= 85 },
+        { icon: "\u{F08AE}", label: "gpu", value: metrics.num(metrics.m.gpu, "%"), heat: metrics.m.gpu_temp, alert: metrics.m.gpu >= 90 },
+        { icon: "\u{F0210}", label: metrics.fans.length > 1 ? "cpuFan" : "fan", value: metrics.num(metrics.fans[0], " rpm"), alert: false },
+        { icon: "\u{F0210}", label: "gpuFan", value: metrics.num(metrics.fans[1], " rpm"), alert: false },
         { icon: "\u{F035B}", label: "memory", value: metrics.num(metrics.m.free, " GB", 1), alert: metrics.m.free < 1 },
         { icon: "\u{F0A35}", label: "diskUsed", value: metrics.num(metrics.m.disk_used, "%"), alert: metrics.m.disk_used >= 90 },
         { icon: "\u{F02CA}", label: "disk", value: metrics.num(metrics.m.disk_free, " GB"), alert: metrics.m.disk_free < 10 },
@@ -268,11 +269,20 @@ Item {
           Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.icon; font.family: Style.font.family; font.pixelSize: 24; color: modelData.alert ? Commons.Color.urgent : side.wall.accent }
           Label { anchors.verticalCenter: parent.verticalCenter; text: side.wall.t(modelData.label); font.pixelSize: 21; font.weight: Font.Medium; opacity: 0.78 }
         }
-        Label {
-          width: parent.width - 16
-          text: modelData.value
-          color: modelData.alert ? Commons.Color.urgent : side.wall.brightInk
-          font.pixelSize: 29; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
+        Row {
+          spacing: 10
+          Label {
+            text: modelData.value
+            color: modelData.alert ? Commons.Color.urgent : side.wall.brightInk
+            font.pixelSize: 29; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
+          }
+          Label {
+            visible: typeof modelData.heat === "number"
+            text: metrics.num(modelData.heat, "°C")
+            color: modelData.heat >= 95 ? Commons.Color.urgent : side.wall.ink
+            opacity: modelData.heat >= 95 ? 1 : 0.7
+            font.pixelSize: 29; font.weight: Font.Medium; font.features: ({ "tnum": 1 })
+          }
         }
       }
     }

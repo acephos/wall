@@ -421,6 +421,7 @@ Item {
     columnSpacing: 20
     rowSpacing: 24
 
+    readonly property real cell: Math.floor((width - columnSpacing * 4) / 5)
     readonly property var items: {
       var m = machine || {}
       var spk = m.speaker
@@ -429,24 +430,20 @@ Item {
           icon: "\u{F0EE0}",
           label: strings.t("cpu"),
           value: m.cpu !== undefined && m.cpu !== null ? Commons.I18n.formatNumber(m.cpu) + "%" : "—",
+          heat: m.temp,
           alert: m.cpu >= 85
         },
         {
           icon: "\u{F08AE}",
           label: strings.t("gpu"),
           value: m.gpu !== undefined && m.gpu !== null ? Commons.I18n.formatNumber(m.gpu) + "%" : "—",
+          heat: m.gpu_temp,
           alert: m.gpu >= 90
-        },
-        {
-          icon: "\u{F050F}",
-          label: strings.t("temperature"),
-          value: m.temp !== undefined && m.temp !== null ? Commons.I18n.formatNumber(m.temp) + "°C" : "—",
-          alert: m.temp >= 85
         },
         {
           icon: "\u{F0210}",
           label: strings.t("fan"),
-          value: m.fan ? Commons.I18n.formatNumber(m.fan) + " rpm" : "—",
+          value: m.fans && m.fans.length ? Commons.I18n.formatNumber(m.fans[0]) + " rpm" : "—",
           alert: false
         },
         {
@@ -468,10 +465,10 @@ Item {
           alert: m.disk_free !== undefined && m.disk_free !== null && m.disk_free < 10
         },
         {
-          icon: spk ? "\u{F09A2}" : "\u{F0150}",
-          label: spk ? String(spk.name || "") : strings.t("uptime"),
-          value: spk ? Commons.I18n.formatNumber(spk.pct) + "%" : (m.uptime || "—"),
-          alert: spk ? spk.pct <= 15 : false
+          icon: "\u{F0150}",
+          label: strings.t("uptime"),
+          value: m.uptime || "—",
+          alert: false
         },
         {
           icon: "\u{F006F}",
@@ -485,14 +482,19 @@ Item {
           value: root.day(m.update),
           alert: false
         }
-      ]
+      ].concat(spk ? [{
+        icon: "\u{F09A2}",
+        label: String(spk.name || ""),
+        value: Commons.I18n.formatNumber(spk.pct) + "%",
+        alert: spk.pct <= 15
+      }] : [])
     }
 
     Repeater {
       model: mgrid.items
       Column {
         required property var modelData
-        width: Math.floor((mgrid.width - mgrid.columnSpacing * 4) / 5)
+        width: mgrid.cell
         spacing: 8
 
         Row {
@@ -515,16 +517,28 @@ Item {
           }
         }
 
-        Label {
-          width: parent.width
-          text: modelData.value
-          color: modelData.alert ? Commons.Color.urgent : root.brightInk
-          opacity: 0.96
-          font.pixelSize: 29
-          font.weight: Font.DemiBold
-          font.features: ({ "tnum": 1 })
-          maximumLineCount: 1
-          elide: Text.ElideRight
+        Row {
+          spacing: 10
+          Label {
+            width: Math.min(implicitWidth, mgrid.cell)
+            text: modelData.value
+            color: modelData.alert ? Commons.Color.urgent : root.brightInk
+            opacity: 0.96
+            font.pixelSize: 29
+            font.weight: Font.DemiBold
+            font.features: ({ "tnum": 1 })
+            maximumLineCount: 1
+            elide: Text.ElideRight
+          }
+          Label {
+            visible: typeof modelData.heat === "number"
+            text: visible ? Commons.I18n.formatNumber(modelData.heat) + "°C" : ""
+            color: modelData.heat >= 95 ? Commons.Color.urgent : root.ink
+            opacity: modelData.heat >= 95 ? 1 : 0.7
+            font.pixelSize: 29
+            font.weight: Font.Medium
+            font.features: ({ "tnum": 1 })
+          }
         }
       }
     }

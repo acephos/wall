@@ -74,10 +74,10 @@ def read_agents():
 
 
 def gpu():
-    """How busy the graphics chip that draws the desktop is, in percent."""
+    """How busy (percent) and how warm (°C) the graphics chip that draws the desktop is."""
     try:  # Intel: measured by omace-gpu.service, as reading it takes privileges
         if time.time() - os.path.getmtime("/run/omace-gpu/busy") < 30:
-            return number("/run/omace-gpu/busy")
+            return number("/run/omace-gpu/busy"), next(sensors("applesmc", "temp", "TCGC"), None)
     except (OSError, ValueError):
         pass
     for output in glob.glob("/sys/class/drm/card*-*/status"):
@@ -86,11 +86,31 @@ def gpu():
                 continue
         card = os.path.realpath(os.path.dirname(output) + "/../device")
         if os.path.exists(card + "/gpu_busy_percent"):
-            return number(card + "/gpu_busy_percent")
+            temp = next((round(number(p) / 1000) for p in glob.glob(card + "/hwmon/*/temp1_input")), None)
+            return number(card + "/gpu_busy_percent"), temp
         if os.path.exists("/proc/driver/nvidia"):
-            busy = command("nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits")
-            return int(busy) if busy.isdigit() else None
-    return None
+            read = command("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits")
+            values = [int(v) if v.strip().isdigit() else None for v in read.split("\n")[0].split(",")]
+            return tuple(values) if len(values) == 2 else (None, None)
+    return None, None
+
+
+def sensors(chip, kind, label=None):
+    """Readings of one chip in order: temperatures in °C, fans in rpm to the nearest 50."""
+    for name in glob.glob("/sys/class/hwmon/*/name"):
+        with open(name) as f:
+            if f.read().strip() != chip:
+                continue
+        for path in sorted(glob.glob(os.path.dirname(name) + f"/{kind}[0-9]*_input")):
+            try:
+                if label:
+                    with open(path.replace("_input", "_label")) as f:
+                        if f.read().strip() != label:
+                            continue
+                value = number(path)
+            except (OSError, ValueError):
+                continue
+            yield round(value / 1000) if kind == "temp" else round(value / 50) * 50
 
 
 def number(path):
@@ -166,27 +186,24 @@ def read_speaker():
 
 
 def machine():
-    temps = [number(p) for name in glob.glob("/sys/class/hwmon/*/name")
-             if open(name).read().strip() in ("coretemp", "k10temp")
-             for p in glob.glob(os.path.dirname(name) + "/temp1_input")]
-    fans = [number(p) for name in glob.glob("/sys/class/hwmon/*/name")
-            if open(name).read().strip() in ("applesmc", "acer")
-            for p in glob.glob(os.path.dirname(name) + "/fan1_input")]
+    temps = [*sensors("coretemp", "temp"), *sensors("k10temp", "temp")]
+    fans = [*sensors("applesmc", "fan"), *sensors("acer", "fan")]  # Acer lists the processor's first, then the graphics'
+    gpu_busy, gpu_temp = gpu()
     info = dict(line.split(":") for line in open("/proc/meminfo"))
     free = round(int(info["MemAvailable"].split()[0]) / 1048576, 1)
     st = os.statvfs("/")
     disk_free = round((st.f_bavail * st.f_frsize) / (1024 ** 3))
     backups = [os.path.getmtime(p) for p in glob.glob(SNAPSHOTS + "/*")]
     cpu = read_cpu_pct()
-    fan = round(fans[0] / 50) * 50 if fans else None
     return {
         "cpu": cpu,
-        "temp": round(temps[0] / 1000) if temps else None,
-        "fan": fan,
+        "temp": temps[0] if temps else None,
+        "fans": fans[:2],
         "free": free,
         "disk_free": disk_free,
         "disk_used": round(100 * (st.f_blocks - st.f_bfree) / max(1, st.f_blocks - st.f_bfree + st.f_bavail)),
-        "gpu": gpu(),
+        "gpu": gpu_busy,
+        "gpu_temp": gpu_temp,
         "uptime": read_uptime(),
         "battery": next((number(p) for p in glob.glob("/sys/class/power_supply/BAT*/capacity")), None),
         "speaker": speaker(),
