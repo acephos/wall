@@ -7,24 +7,47 @@ printed as JSON lines. Closing stdin ends it.
 """
 import asyncio, json, sys, time
 
-EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 8192
+EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 400_000
 mine, peer, pings = {}, {}, []
+send_now = None  # sends a message to the other wall, while connected
 shown = None
+GONE = {"shown": False, "busy": 0, "news": None, "music": None}
 
 
 def text(value, limit):
     return " ".join(str(value or "").split())[:limit]
 
 
+def number(value, most):
+    return int(min(max(float(value or 0), 0), most))
+
+
+def verse(line):
+    return {"at": number(line.get("at"), 1e8), "text": text(line.get("text"), 300), "rom": text(line.get("rom"), 300)}
+
+
 def checked(state):
     """Only the fields the wall draws, with the shapes it expects."""
-    out = {"shown": state.get("shown") is True, "music": None}
+    out = {"shown": state.get("shown") is True, "busy": number(state.get("busy"), 99), "news": None, "music": None}
+    news = state.get("news")
+    if isinstance(news, dict):
+        out["news"] = {"at": number(news.get("at"), 1e14), "kind": number(news.get("kind"), 2), "x": number(news.get("x"), 1e4)}
     music = state.get("music")
     if isinstance(music, dict):
         art = text(music.get("art"), 500)
         out["music"] = {"title": text(music.get("title"), 120), "artist": text(music.get("artist"), 120),
-                        "art": art if art.startswith("https://") else ""}
+                        "art": art if art.startswith("https://") else "",
+                        "playing": music.get("playing") is True, "length": number(music.get("length"), 1e8),
+                        # While playing, when the song began by the clock; paused, how far in it is.
+                        "began": number(music.get("began"), 1e14), "at": number(music.get("at"), 1e8),
+                        "lyrics": text(music.get("lyrics"), 8),
+                        "lines": [verse(line) for line in (music.get("lines") or [])[:400]]}
     return out
+
+
+def beat(message):
+    """One moment of the music: loudness in eight bands."""
+    return {"at": number(message["at"], 1e14), "beat": [number(level, 100) for level in message["beat"][:8]]}
 
 
 def tell(linked):
@@ -33,22 +56,26 @@ def tell(linked):
     # Small changes in the delay are not worth a redraw.
     if shown and shown["linked"] and linked and abs(shown["ms"] - ms) <= max(3, shown["ms"] * 0.4):
         ms = shown["ms"]
-    now = {"linked": linked, "ms": ms if linked else 0, **(peer if linked else {"shown": False, "music": None})}
+    now = {"linked": linked, "ms": ms if linked else 0, **(peer if linked else GONE)}
     if now != shown:
         shown = now
         print(json.dumps(now), flush=True)
 
 
 async def talk(reader, writer):
-    global peer
+    global peer, send_now
     pings.clear()
+    peer, told = GONE, None
 
     def send(message):
         writer.write((json.dumps(message) + "\n").encode())
 
-    async def beat():
+    async def keep():
+        nonlocal told
         while True:
-            send({"at": time.monotonic(), "state": mine})
+            # Lyrics make the state long, so it goes only when it changed.
+            send({"at": time.monotonic(), **({} if told is mine else {"state": mine})})
+            told = mine
             await writer.drain()
             try:
                 await asyncio.wait_for(changed.wait(), EVERY)
@@ -56,15 +83,20 @@ async def talk(reader, writer):
                 pass
             changed.clear()
 
-    beating = asyncio.create_task(beat())
+    beating = asyncio.create_task(keep())
+    send_now = send
     try:
         while line := await asyncio.wait_for(reader.readline(), SILENT):
             message = json.loads(line)
+            if "beat" in message:
+                print(json.dumps(beat(message)), flush=True)
+                continue
             if "back" in message:
                 pings.append(round((time.monotonic() - float(message["back"])) * 1000))
                 del pings[:-7]
             else:
-                peer = checked(message["state"])
+                if "state" in message:
+                    peer = checked(message["state"])
                 send({"back": message["at"]})
             if pings:
                 tell(True)
@@ -72,6 +104,8 @@ async def talk(reader, writer):
         pass
     finally:
         beating.cancel()
+        if send_now is send:
+            send_now = None
         writer.close()
 
 
@@ -121,9 +155,14 @@ async def main():
     link = asyncio.create_task(listen(address, int(port), *rest) if mode == "listen" else call(address, int(port)))
     while line := await stdin.readline():
         try:
-            mine = checked(json.loads(line))
+            message = json.loads(line)
+            if "beat" in message:
+                if send_now:
+                    send_now(beat(message))
+                continue
+            mine = checked(message)
             changed.set()
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, TypeError, KeyError, OSError):
             pass
     link.cancel()
 

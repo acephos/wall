@@ -21,7 +21,7 @@
   },
   "cpu": "CPU",
   "fan": "Fan",
-  "memory": "Memory free",
+  "memory": "Mem free",
   "disk": "Disk free",
   "temperature": "Temp",
   "uptime": "Uptime",
@@ -33,5 +33,7 @@
   "away": "%1 is away",
   "delay": "%1 ms",
   "battery": "Battery",
-  "nowPlaying": "%1 — %2"
+  "nowPlaying": "%1 — %2",
+  "gpu": "GPU",
+  "diskUsed": "Disk used"
 }

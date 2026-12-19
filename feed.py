@@ -26,7 +26,19 @@ def step(kind, payload):
     return LABELS.get(kind, "")
 
 
+_agents, _stamp = None, None
+
+
 def agents():
+    """What the chats are doing, read again only when T3 wrote something."""
+    global _agents, _stamp
+    stamp = [os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in (DB, DB + "-wal")]
+    if stamp != _stamp or _agents is None:
+        _agents, _stamp = read_agents(), stamp
+    return _agents
+
+
+def read_agents():
     out = {"active": [], "total": 0, "last": "", "today": 0}
     with sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=1) as db:
         midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -59,6 +71,26 @@ def agents():
             " order by r.completed_at desc limit 1").fetchone()
         out["last"] = clean(row[0], 60) if row else ""
     return out
+
+
+def gpu():
+    """How busy the graphics chip that draws the desktop is, in percent."""
+    try:  # Intel: measured by omace-gpu.service, as reading it takes privileges
+        if time.time() - os.path.getmtime("/run/omace-gpu/busy") < 30:
+            return number("/run/omace-gpu/busy")
+    except (OSError, ValueError):
+        pass
+    for output in glob.glob("/sys/class/drm/card*-*/status"):
+        with open(output) as f:
+            if f.read().strip() != "connected":
+                continue
+        card = os.path.realpath(os.path.dirname(output) + "/../device")
+        if os.path.exists(card + "/gpu_busy_percent"):
+            return number(card + "/gpu_busy_percent")
+        if os.path.exists("/proc/driver/nvidia"):
+            busy = command("nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits")
+            return int(busy) if busy.isdigit() else None
+    return None
 
 
 def number(path):
@@ -99,6 +131,16 @@ def read_uptime():
     if hours > 0:
         return f"{hours}h {mins}m"
     return f"{mins}m"
+
+
+_speaker, _speaker_due = None, 0
+
+
+def speaker():
+    global _speaker, _speaker_due
+    if time.time() >= _speaker_due:
+        _speaker, _speaker_due = read_speaker(), time.time() + 60
+    return _speaker
 
 
 def read_speaker():
@@ -143,9 +185,11 @@ def machine():
         "fan": fan,
         "free": free,
         "disk_free": disk_free,
+        "disk_used": round(100 * (st.f_blocks - st.f_bfree) / max(1, st.f_blocks - st.f_bfree + st.f_bavail)),
+        "gpu": gpu(),
         "uptime": read_uptime(),
         "battery": next((number(p) for p in glob.glob("/sys/class/power_supply/BAT*/capacity")), None),
-        "speaker": read_speaker(),
+        "speaker": speaker(),
         "backup": int(max(backups) * 1000) if backups else None,
         "update": next_update(),
     }

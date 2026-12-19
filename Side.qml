@@ -17,6 +17,19 @@ Item {
   readonly property var music: link.linked ? link.music : null
   // While the main wall shows the time, this one carries on with the seconds.
   readonly property bool joined: link.linked && link.shown && !music
+  // And while it plays a song, this one is the stage.
+  readonly property bool duet: link.shown && music !== null
+  property int position: 0
+  function follow() {
+    position = !music ? 0 : music.playing ? Math.max(0, Date.now() - music.began) : music.at
+    wall.sidePosition = music && music.length > 0 ? position / music.length : 0
+  }
+  onMusicChanged: follow()
+  Connections { target: side.wall.world; enabled: side.music !== null && side.music.playing; function onTChanged() { side.follow() } }
+  function duration(ms) {
+    var seconds = Math.floor(ms / 1000)
+    return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0")
+  }
   readonly property real lineY: wall.lineY - wall.conf.drop
   readonly property var chats: feed.agents.active.slice(0, 2)
   readonly property int more: feed.agents.total - chats.length
@@ -46,37 +59,66 @@ Item {
   SystemClock { id: clock; enabled: side.active; precision: side.joined ? SystemClock.Seconds : SystemClock.Minutes }
 
   Image {
+    id: painting
     anchors.fill: parent
     source: Qt.resolvedUrl("facing.webp")
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
+    visible: false
+    layer.enabled: true
+    layer.textureSize: Qt.size(2560, 1440)
   }
-  // The cover of what plays on the other machine lights both screens.
-  Item {
+  Image {
+    id: god
     anchors.fill: parent
-    opacity: side.music && cover.status === Image.Ready ? 1 : 0
-    visible: opacity > 0.01
-    Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
-    Image {
-      id: cover
-      anchors.fill: parent
-      source: side.music ? side.music.art : ""
-      sourceSize: Qt.size(320, 320)
-      fillMode: Image.PreserveAspectCrop
-      asynchronous: true
-      visible: false
-    }
-    MultiEffect { anchors.fill: cover; source: cover; blurEnabled: true; blurMax: 64; blur: 1; saturation: 0.15 }
-    Rectangle { anchors.fill: parent; color: side.wall.paper; opacity: 0.66 }
+    source: Qt.resolvedUrl("god.webp")
+    asynchronous: true
+    visible: false
+    layer.enabled: true
+    layer.textureSize: Qt.size(2560, 1440)
+  }
+  Effect {
+    anchors.fill: parent
+    visible: painting.status === Image.Ready
+    world: side.wall.world
+    picture: painting
+    together: god
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+    drips: Qt.vector4d(1500, 92, 190, 1000)
+    layer.enabled: true
+    layer.textureSize: Qt.size(2560, 1440)
+    fragmentShader: Qt.resolvedUrl("shaders/paint.frag.qsb")
+    // Nothing to paint under a song's light
+    opacity: side.music && air.opacity === 1 ? 0 : 1
+  }
+  // One light across both screens
+  Atmosphere {
+    id: air
+    anchors.fill: parent
+    art: side.music ? side.music.art : ""
+    on: side.music !== null
+    fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
   }
   Rectangle {
     anchors.fill: parent
     gradient: Gradient {
-      GradientStop { position: 0.0; color: Util.alpha(side.wall.paper, 0.12) }
-      GradientStop { position: 0.20; color: Util.alpha(side.wall.paper, 0.15) }
-      GradientStop { position: 0.66; color: Util.alpha(side.wall.paper, 0.80) }
-      GradientStop { position: 1.0; color: Util.alpha(side.wall.paper, 0.90) }
+      // The main wall's shading, continued at the same heights
+      GradientStop { position: 0.0; color: Util.alpha(side.wall.paper, side.music ? 0.33 : 0.13) }
+      GradientStop { position: 0.23; color: Util.alpha(side.wall.paper, side.music ? 0.36 : 0.15) }
+      GradientStop { position: 0.70; color: Util.alpha(side.wall.paper, side.music ? 0.74 : 0.80) }
+      GradientStop { position: 1.0; color: Util.alpha(side.wall.paper, side.music ? 0.82 : 0.87) }
     }
+  }
+
+  Effect {
+    anchors.fill: parent
+    world: side.wall.world
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+    halo: Qt.vector4d(1080 + side.wall.gap + 1490, side.wall.conf.drop + 190, 178, 0)
+    layer.enabled: true
+    layer.smooth: true
+    layer.textureSize: Qt.size(Math.round(2560 * side.wall.conf.detail), Math.round(1440 * side.wall.conf.detail))
+    fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
   }
 
   // Time: "ss" beside the main wall's "HH mm", or all of it when on its own
@@ -89,17 +131,37 @@ Item {
   Row {
     x: side.margin - 21; y: side.lineY - 416
     spacing: 35
-    opacity: side.joined ? 0 : 1
+    opacity: side.joined || side.duet ? 0 : 1
     Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
     Digits { text: Qt.formatTime(clock.date, "HH"); font.weight: Font.Bold }
     Digits { text: Qt.formatTime(clock.date, "mm"); font.weight: Font.Thin }
+  }
+
+  Song {
+    x: side.margin; width: side.width - 2 * side.margin
+    y: 56; height: side.lineY - 110 - y
+    wall: side.wall; music: side.music; position: side.position
+    shown: side.duet
   }
 
   // Level with the main wall's date and weather
   Item {
     x: side.margin; width: side.width - 2 * side.margin
     y: side.lineY - 86; height: 53
+    Row {
+      visible: side.duet
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: 22
+      Label {
+        visible: side.music !== null && side.music.lines.length > 0
+        width: Math.min(implicitWidth, 1000)
+        text: side.music ? side.music.title : ""
+        color: side.wall.brightInk; font.pixelSize: 44; font.weight: Font.DemiBold
+      }
+      Label { width: Math.min(implicitWidth, 600); text: side.music ? side.music.artist : ""; font.pixelSize: 44; font.weight: Font.Medium; opacity: 0.7 }
+    }
     Label {
+      visible: !side.duet
       anchors.verticalCenter: parent.verticalCenter
       text: side.joined ? side.wall.conf.name : clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
       font.pixelSize: 44; font.weight: Font.Medium
@@ -109,21 +171,23 @@ Item {
       spacing: 16
       Label {
         anchors.verticalCenter: parent.verticalCenter
-        text: side.music ? "\u{F075A}" : side.link.linked ? "\u{F0337}" : "\u{F0338}"
+        text: side.music ? "\u{F075A}" : side.wall.bonded ? "\u{F0337}" : "\u{F0338}"
         font.family: Style.font.family; font.pixelSize: 34
-        color: side.link.linked ? side.wall.accent : side.wall.ink
-        opacity: side.link.linked ? 1 : 0.6
+        color: side.wall.bonded ? side.wall.accent : side.wall.ink
+        opacity: side.wall.bonded ? 1 : 0.6
       }
       Label {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, 900)
-        text: side.music ? side.wall.t("nowPlaying").arg(side.music.title).arg(side.music.artist)
-          : side.wall.t(side.link.linked ? "linked" : "away").arg(side.wall.conf.peerName)
+        font.features: ({ "tnum": 1 })
+        text: side.duet ? side.duration(side.position) + " / " + side.duration(side.music.length)
+          : side.music ? side.wall.t("nowPlaying").arg(side.music.title).arg(side.music.artist)
+          : side.wall.t(side.wall.bonded ? "linked" : "away").arg(side.wall.conf.peerName)
         font.pixelSize: 34; font.weight: Font.Medium
-        opacity: side.link.linked ? 1 : 0.6
+        opacity: side.wall.bonded ? 1 : 0.6
       }
       Label {
-        visible: side.link.linked && !side.music
+        visible: side.wall.bonded && !side.music
         anchors.verticalCenter: parent.verticalCenter
         text: side.wall.t("delay").arg(Commons.I18n.formatNumber(side.link.ms))
         font.pixelSize: 34; font.features: ({ "tnum": 1 }); opacity: 0.55
@@ -135,8 +199,9 @@ Item {
     y: side.lineY; width: side.width
     from: 1080 + side.wall.gap; total: from + nodeX
     nodeX: side.width - side.margin; nodeFirst: false
-    linked: side.link.linked; running: side.active
-    ink: side.wall.ink; accent: side.wall.accent
+    linked: side.wall.bonded
+    progress: side.duet && side.music.length > 0 ? side.position / side.music.length : -1
+    ink: side.wall.ink; accent: side.wall.accent; world: side.wall.world
   }
 
   // This machine's chats
@@ -194,16 +259,18 @@ Item {
     Repeater {
       model: [
         { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), alert: metrics.m.cpu >= 85 },
+        { icon: "\u{F08AE}", label: "gpu", value: metrics.num(metrics.m.gpu, "%"), alert: metrics.m.gpu >= 90 },
         { icon: "\u{F050F}", label: "temperature", value: metrics.num(metrics.m.temp, "°C"), alert: metrics.m.temp >= 92 },
         { icon: "\u{F0210}", label: "fan", value: metrics.num(metrics.m.fan, " rpm"), alert: false },
         { icon: "\u{F035B}", label: "memory", value: metrics.num(metrics.m.free, " GB", 1), alert: metrics.m.free < 1 },
+        { icon: "\u{F0A35}", label: "diskUsed", value: metrics.num(metrics.m.disk_used, "%"), alert: metrics.m.disk_used >= 90 },
         { icon: "\u{F02CA}", label: "disk", value: metrics.num(metrics.m.disk_free, " GB"), alert: metrics.m.disk_free < 10 },
-        { icon: "\u{F0079}", label: "battery", value: metrics.num(metrics.m.battery, "%"), alert: metrics.m.battery <= 15 },
+        { icon: "\u{F0079}", label: "battery", value: metrics.num(metrics.m.battery, "%"), alert: metrics.m.battery !== null && metrics.m.battery <= 15 },
         { icon: "\u{F0150}", label: "uptime", value: metrics.m.uptime || "—", alert: false }
       ]
       Column {
         required property var modelData
-        width: metrics.width / 7
+        width: metrics.width / 9
         spacing: 8
         Row {
           spacing: 10
