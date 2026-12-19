@@ -26,7 +26,7 @@ Item {
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
   // "port", "drop"}. Without it, this is a main wall on its own.
   property var conf: {
-    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 346 }
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299 }
     try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
   }
   FileView { id: confFile; path: Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }

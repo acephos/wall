@@ -142,7 +142,7 @@ Item {
   // This machine's chats
   Row {
     id: chatRow
-    x: side.margin; y: side.lineY + 50
+    x: side.margin; y: side.lineY + 40
     width: side.width - 2 * side.margin
     spacing: 60
     Repeater {
@@ -180,13 +180,13 @@ Item {
   // This machine
   Rectangle {
     x: side.margin; width: side.width - 2 * side.margin; height: 2
-    y: metrics.y - 30
+    y: metrics.y - 24
     color: Util.alpha(side.wall.ink, 0.22)
   }
   Row {
     id: metrics
     x: side.margin; width: side.width - 2 * side.margin
-    anchors { bottom: parent.bottom; bottomMargin: 60 }
+    anchors { bottom: parent.bottom; bottomMargin: 44 }
     readonly property var m: side.feed.machine || {}
     function num(value, unit, decimals) {
       return value === undefined || value === null ? "—" : Commons.I18n.formatNumber(value, decimals || 0) + unit
