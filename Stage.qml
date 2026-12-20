@@ -18,6 +18,19 @@ Item {
   property real sungFade: sung ? 1 : 0
   Behavior on sungFade { NumberAnimation { duration: Style.duration(420); easing.type: Easing.OutCubic } }
 
+  // Real Icelandic astrophotography plates for Mercury (alpine waterfall + mirror lake)
+  Image {
+    id: alpinePlate
+    anchors.fill: parent
+    source: Qt.resolvedUrl(stage.level ? "alpine_wide.webp" : "alpine_tall.webp")
+    fillMode: Image.PreserveAspectCrop
+    asynchronous: true
+    visible: false
+    layer.enabled: true
+    layer.smooth: true
+    layer.textureSize: stage.level ? Qt.size(2160, 1440) : Qt.size(1080, 1920)
+  }
+
   component StageShader: ShaderEffect {
     required property string name
     anchors.fill: parent
@@ -51,7 +64,10 @@ Item {
 
   StageShader { name: "clockwork" }
   StageShader { name: "prism" }
-  StageShader { name: "mercury" }
+  StageShader {
+    name: "mercury"
+    property var scene: alpinePlate
+  }
   StageShader { name: "tectonic" }
   StageShader { name: "synapse" }
 }

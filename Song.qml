@@ -28,6 +28,7 @@ Item {
     var most = next ? next.at : line.at + 6000
     return line.end > line.at ? Math.min(line.end, most) : Math.min(most, line.at + 900 + line.text.length * 130)
   }
+  readonly property bool ethereal: wall !== null && wall.look === "mercury"
   property bool centered: synced && wall !== null && wall.lively // in the great mouth, or between the ribbons
   Binding { target: stage.wall; property: "sungHeight"; value: stage.synced && rows.count > 0 && rows.itemAt(Math.max(0, stage.current)) ? rows.itemAt(Math.max(0, stage.current)).height : 100; when: stage.wall !== null && (stage.wall.side || stage.shown) }
   Binding { target: stage.wall; property: "singing"; value: stage.voiced; when: stage.wall !== null && (stage.wall.side || stage.shown) }
@@ -91,7 +92,7 @@ Item {
             scale: !stage.synced || now ? 1 : stage.centered ? 0.5 : 0.62
             readonly property real seat: y + height / 2 + column.goal
             readonly property real edge: Math.max(0, Math.min(1, seat / 110, (view.height - seat) / (stage.centered ? 40 : 110)))
-            opacity: edge * (!stage.synced ? 0.85 : now ? 1 : index === stage.current + 1 ? (stage.centered ? 0.85 : 0.5) : index < stage.current ? 0.2 : 0.32)
+            opacity: edge * (!stage.synced ? 0.85 : now ? (stage.ethereal ? 0.86 : 1) : index === stage.current + 1 ? (stage.ethereal ? 0.34 : stage.centered ? 0.85 : 0.5) : index < stage.current ? (stage.ethereal ? 0.14 : 0.2) : (stage.ethereal ? 0.20 : 0.32))
             Behavior on scale { NumberAnimation { duration: Style.duration(290); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
             Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
             readonly property bool latin: !/[^\u0000-\u024f\u2000-\u206f]/.test(modelData.text) // others must keep their letters joined
@@ -146,12 +147,12 @@ Item {
                   rightPadding: modelData.gap ? Math.round(25 * stage.part) : 0
                   color: lead ? stage.wall.hot : stage.wall.brightInk
                   Behavior on color { ColorAnimation { duration: Style.duration(word.lead ? 50 : 260) } }
-                  opacity: !row.now || begun ? 1 : 0.42
+                  opacity: !row.now || begun ? (stage.ethereal ? 0.90 : 1) : (stage.ethereal ? 0.34 : 0.42)
                   Behavior on opacity { NumberAnimation { duration: Style.duration(60) } }
-                  font.family: stage.wall.face
-                  font.weight: Font.Bold
-                  font.pixelSize: stage.size
-                  font.letterSpacing: row.latin ? -2.5 * stage.part : 0
+                  font.family: stage.ethereal ? stage.wall.serif : stage.wall.face
+                  font.weight: stage.ethereal ? Font.Normal : Font.Bold
+                  font.pixelSize: stage.ethereal ? Math.round(stage.size * 1.12) : stage.size
+                  font.letterSpacing: stage.ethereal ? -0.5 : (row.latin ? -2.5 * stage.part : 0)
                   lineHeight: 1.04
                   // Thrown up as it is sung, and held up by the voice
                   property real jump: lead ? 1 : 0

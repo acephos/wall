@@ -70,40 +70,41 @@ Item {
   Face {
     shown: tower.playing
     Column {
-      x: tower.colX; y: 504; width: tower.column
-      spacing: 10
+      x: tower.colX; y: 496; width: tower.column
+      spacing: 8
       Line {
         width: parent.width
         horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft
         text: tower.title
         color: tower.wall.brightInk
-        font.pixelSize: 44; font.weight: Font.Bold; font.letterSpacing: -0.9
+        font.pixelSize: tower.onRight ? 40 : 44; font.weight: Font.Bold; font.letterSpacing: -0.8
         lineHeight: 1.04
-        wrapMode: Text.Wrap; maximumLineCount: 3
+        wrapMode: Text.Wrap; maximumLineCount: tower.onRight ? 2 : 3
       }
       Line {
         width: parent.width
         horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft
-        text: tower.artist; font.pixelSize: 30; opacity: 0.76
-        wrapMode: Text.Wrap; maximumLineCount: 2
+        text: tower.artist; font.pixelSize: tower.onRight ? 28 : 30; opacity: 0.76
+        wrapMode: Text.Wrap; maximumLineCount: tower.onRight ? 1 : 2
       }
-    }
-    // Compact clock on the right sky column for mercury (never covers the waterfall or lake)
-    Column {
-      visible: tower.onRight && !tower.solo
-      x: 604; y: 696; width: tower.column
-      spacing: 2
-      Row {
-        anchors.right: parent.right
-        spacing: 8
-        Line { text: Qt.formatTime(tower.now, "HH"); color: tower.wall.brightInk; font.pixelSize: 92; font.weight: Font.Bold; font.letterSpacing: -4; font.features: ({ "tnum": 1 }) }
-        Line { text: Qt.formatTime(tower.now, "mm"); color: tower.wall.brightInk; font.pixelSize: 92; font.weight: Font.Thin; font.letterSpacing: -4; font.features: ({ "tnum": 1 }) }
-      }
-      Row {
-        anchors.right: parent.right
-        spacing: 12
-        Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd, d MMM"); font.pixelSize: 28; opacity: 0.78 }
-        Line { visible: !!tower.wall.feed.weather.temp; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 28; opacity: 0.85 }
+      // Compact clock flows naturally inside this Column on Mercury -> guaranteed ZERO overlap!
+      Column {
+        visible: tower.onRight && !tower.solo
+        width: parent.width
+        topPadding: 14
+        spacing: 2
+        Row {
+          anchors.right: parent.right
+          spacing: 8
+          Line { text: Qt.formatTime(tower.now, "HH"); color: tower.wall.brightInk; font.pixelSize: 82; font.weight: Font.Bold; font.letterSpacing: -3; font.features: ({ "tnum": 1 }) }
+          Line { text: Qt.formatTime(tower.now, "mm"); color: tower.wall.brightInk; font.pixelSize: 82; font.weight: Font.Thin; font.letterSpacing: -3; font.features: ({ "tnum": 1 }) }
+        }
+        Row {
+          anchors.right: parent.right
+          spacing: 12
+          Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd, d MMM"); font.pixelSize: 26; opacity: 0.74 }
+          Line { visible: !!tower.wall.feed.weather.temp; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 26; opacity: 0.82 }
+        }
       }
     }
     // Standard full-width lower clock row for left-column tall walls

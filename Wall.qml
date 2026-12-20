@@ -176,10 +176,10 @@ Item {
 
   readonly property color ink: look === "prism" ? "#e6eef8" : look === "mercury" ? "#dff2f6" : look === "tectonic" ? "#efe2d8" : look === "synapse" ? "#ebe4f8" : look === "clockwork" ? "#efe6d6" : pour ? "#e9e0d2" : strange ? "#e2dbd0" : "#d3cbb8"
   readonly property color brightInk: look === "prism" ? "#ffffff" : look === "mercury" ? "#f2fdff" : look === "tectonic" ? "#fff6ee" : look === "synapse" ? "#faf6ff" : look === "clockwork" ? "#fff8e8" : pour ? "#fff8ec" : strange ? "#f7f1e6" : "#f5efe2"
-  readonly property color paper: look === "prism" ? "#040508" : look === "mercury" ? "#04070b" : look === "tectonic" ? "#070607" : look === "synapse" ? "#05040a" : look === "clockwork" ? "#070706" : pour ? "#0a0808" : strange ? "#060409" : "#12100e"
-  readonly property color accent: look === "prism" ? "#7ce8ff" : look === "mercury" ? "#3ce6ef" : look === "tectonic" ? "#ff6e38" : look === "synapse" ? "#a57aff" : look === "clockwork" ? "#e6b355" : pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
-  // The word being sung: another color with every hit on the strange wall
-  readonly property color hot: look === "prism" ? "#ffffff" : look === "mercury" ? "#8cf8ff" : look === "tectonic" ? "#ffc96b" : look === "synapse" ? "#5ef2ff" : look === "clockwork" ? "#ffd875" : pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
+  readonly property color paper: look === "prism" ? "#040508" : look === "mercury" ? "#080b10" : look === "tectonic" ? "#070607" : look === "synapse" ? "#05040a" : look === "clockwork" ? "#070706" : pour ? "#0a0808" : strange ? "#060409" : "#12100e"
+  readonly property color accent: look === "prism" ? "#7ce8ff" : look === "mercury" ? "#68d8b0" : look === "tectonic" ? "#ff6e38" : look === "synapse" ? "#a57aff" : look === "clockwork" ? "#e6b355" : pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
+  // The word being sung: soft starlight-ivory on mercury so lyrics blend into the aurora sky
+  readonly property color hot: look === "prism" ? "#ffffff" : look === "mercury" ? "#f4efe4" : look === "tectonic" ? "#ffc96b" : look === "synapse" ? "#5ef2ff" : look === "clockwork" ? "#ffd875" : pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
   readonly property color alert: tallLayout ? "#ff6a4d" : strange ? "#ff5f4a" : Commons.Color.urgent
 
   readonly property string face: "Adwaita Sans"

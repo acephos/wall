@@ -82,30 +82,29 @@ float hash11(float x) {
 
 // Smooth standing-wave string displacement driven by World.qml's plucked notes & 8 FFT bands.
 float acousticWave(float wx, float along, float env) {
-    // Low/mid/high note string harmonics (same world X across both monitors!)
-    float s0 = (string0.x * sin(wx * 0.0055) + string0.y * sin(wx * 0.0110) + string0.z * sin(wx * 0.0165)) * 13.0;
-    float s1 = (string1.x * sin(wx * 0.014 + 1.2) + string1.y * sin(wx * 0.023 - 0.7) + string1.z * sin(wx * 0.032)) * 11.0;
-    float s2 = (string2.x * sin(wx * 0.036 + 2.1) + string2.y * sin(wx * 0.052) + string2.z * sin(wx * 0.068)) * 8.0;
+    // Low/mid/high note string harmonics (smooth, organic curve — never jagged)
+    float s0 = (string0.x * sin(wx * 0.0042) + string0.y * sin(wx * 0.0084) + string0.z * sin(wx * 0.0126)) * 12.0;
+    float s1 = (string1.x * sin(wx * 0.011 + 1.2) + string1.y * sin(wx * 0.017 - 0.7)) * 9.5;
+    float s2 = (string2.x * sin(wx * 0.024 + 2.1) + string2.y * sin(wx * 0.032)) * 5.5;
 
-    // Continuous multi-band traveling harmonic wave so it NEVER goes flat between note onsets
-    float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0075 - t * 6.5) * 14.0;
-    float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.019 + t * 9.2) * 10.5;
-    float treb = (high.x * 0.6 + high.y * 0.8 + snap * 1.1) * sin(wx * 0.048 - t * 16.0) * 6.5;
+    // Continuous multi-band traveling harmonic wave
+    float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0055 - t * 5.2) * 12.5;
+    float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.0135 + t * 7.2) * 8.5;
+    float treb = (high.x * 0.5 + high.y * 0.7 + snap * 0.9) * sin(wx * 0.028 - t * 11.5) * 4.0;
 
-    // Kick ripple traveling outward from playhead
+    // Smooth kick ripple traveling outward from playhead
     float kWave = 0.0;
     float dHead = abs((wx - fromX) - head);
     for (int i = 0; i < 2; i++) {
         float age = waves[i];
         if (age >= 0.0 && age < 1.4) {
             float rad = age * 1250.0;
-            kWave += sin((dHead - rad) * 0.045) * exp(-abs(dHead - rad) * 0.009) * smoothstep(1.4, 0.05, age) * 16.0;
+            kWave += sin((dHead - rad) * 0.034) * exp(-abs(dHead - rad) * 0.0085) * smoothstep(1.4, 0.05, age) * 14.0;
         }
     }
 
-    // Clamp amplitude gracefully near screen endpoints so the wire stays anchored to the nodes!
     float anchor = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.96, along);
-    return clamp((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env, -34.0, 34.0);
+    return clamp((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env, -32.0, 32.0);
 }
 
 void main() {
@@ -150,12 +149,14 @@ void main() {
     bool played = song > 0.5 && p.x <= head;
     float playEnv = song > 0.5 ? (played ? 1.0 : 0.26) : 0.08;
     float yOff = inSpan ? acousticWave(wx, along, playEnv) : 0.0;
+    float yOffNext = inSpan ? acousticWave(wx + 2.0, along, playEnv) : 0.0;
+    float invNorm = inversesqrt(1.0 + pow((yOffNext - yOff) * 0.5, 2.0));
     float headY = song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0;
 
     if (inSpan) {
         if (style < 1.5) {
             // 1. CLOCKWORK: Taut vibrating brass wire + engraved vernier ticks along played span
-            float dLine = abs(p.y - yOff);
+            float dLine = abs(p.y - yOff) * invNorm;
             float core = smoothstep(2.6 + 1.4 * kick, 0.6, dLine);
             float glow = exp(-dLine * 0.16) * (played ? 0.55 + 0.55 * loud : 0.16);
             float tickPos = fract(wx / 28.0);
@@ -167,10 +168,10 @@ void main() {
             lay(mix(liveAcc, PALE, played ? 0.55 + 0.35 * voice : 0.12), core * (played ? 1.0 : 0.38));
         } else if (style < 2.5) {
             // 2. PRISM: 3 refracted chromatic spectral laser filaments tinted with live album accent
-            float yR = yOff * 1.18 + sin(wx * 0.015 - t * 7.0) * (3.5 + 8.0 * low.y) * playEnv;
+            float yR = yOff * 1.18 + sin(wx * 0.013 - t * 6.0) * (3.0 + 7.0 * low.y) * playEnv;
             float yG = yOff;
-            float yB = yOff * 0.84 - sin(wx * 0.024 + t * 10.5) * (3.5 + 8.0 * high.x) * playEnv;
-            float dR = abs(p.y - yR), dG = abs(p.y - yG), dB = abs(p.y - yB);
+            float yB = yOff * 0.84 - sin(wx * 0.019 + t * 8.5) * (3.0 + 7.0 * high.x) * playEnv;
+            float dR = abs(p.y - yR) * invNorm, dG = abs(p.y - yG) * invNorm, dB = abs(p.y - yB) * invNorm;
             vec3 c1 = mix(vec3(1.0, 0.32, 0.42), liveAcc.rgb, 0.35 * tint);
             vec3 c2 = mix(vec3(0.32, 0.96, 0.72), liveAcc.rgb, 0.45 * tint);
             vec3 c3 = mix(vec3(0.42, 0.68, 1.00), liveAcc.rgb, 0.35 * tint);
@@ -180,28 +181,28 @@ void main() {
             lay(vec4(spec, clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0)), played ? 1.0 : 0.34);
         } else if (style < 3.5) {
             // 3. MERCURY / AURORA: Silky aurora-lit water reflection wave synced to album accent
-            float ripple = sin(wx * 0.016 - t * 4.2) * (2.5 + 6.0 * low.y) * playEnv;
-            float dy = p.y - (yOff * 0.80 + ripple);
-            float thickness = (played ? 3.2 + 2.2 * kick + 1.8 * voice : 1.6);
-            float body = smoothstep(thickness + 1.5, thickness - 1.0, abs(dy));
-            float spec = smoothstep(1.6, 0.2, abs(dy + thickness * 0.3)) * (0.60 + 0.50 * snap);
-            float aura = exp(-abs(dy) * 0.12) * (played ? 0.58 + 0.45 * loud : 0.16);
+            float ripple = sin(wx * 0.012 - t * 3.8) * (2.5 + 5.5 * low.y) * playEnv;
+            float dy = (p.y - (yOff * 0.78 + ripple)) * invNorm;
+            float thickness = (played ? 2.8 + 1.8 * kick + 1.5 * voice : 1.5);
+            float body = smoothstep(thickness + 1.4, max(0.2, thickness - 1.0), abs(dy));
+            float spec = smoothstep(1.5, 0.2, abs(dy + thickness * 0.25)) * (0.55 + 0.45 * snap);
+            float aura = exp(-abs(dy) * 0.13) * (played ? 0.55 + 0.42 * loud : 0.16);
             lay(liveAcc, aura);
             lay(mix(liveAcc, PALE, 0.35), body * (played ? 0.96 : 0.38));
-            lay(vec4(1.0), spec * (played ? 0.88 : 0.22));
+            lay(vec4(1.0), spec * (played ? 0.85 : 0.20));
         } else if (style < 4.5) {
             // 4. TECTONIC: Razor-sharp live volcanic seismograph trace synced to album accent
-            float tremor = (hash11(floor(wx * 0.16) + floor(t * 24.0)) - 0.5) * (6.0 + 18.0 * snap + 14.0 * high.y) * playEnv;
-            float dy = abs(p.y - clamp(yOff * 1.12 + tremor, -36.0, 36.0));
-            float trace = smoothstep(2.4 + 1.6 * kick, 0.4, dy);
+            float tremor = sin(wx * 0.085 - t * 22.0) * sin(wx * 0.037 + t * 14.0) * (5.0 + 14.0 * snap + 10.0 * high.y) * playEnv;
+            float dy = abs(p.y - clamp(yOff * 1.10 + tremor, -34.0, 34.0)) * invNorm;
+            float trace = smoothstep(2.4 + 1.5 * kick, 0.4, dy);
             float heat = exp(-dy * 0.14) * (played ? 0.62 + 0.55 * kick : 0.15);
             lay(liveAcc, heat);
             lay(mix(liveAcc, PALE, clamp(abs(yOff) / 22.0 + 0.25 * voice, 0.0, 1.0)), trace * (played ? 1.0 : 0.36));
         } else {
             // 5. SYNAPSE: Dual intertwined neural axon strands + traveling action-potential sparks
-            float braid = sin(wx * 0.018 - t * 4.5) * (5.0 + 7.0 * voice + 5.0 * low.z) * playEnv;
-            float dA = abs(p.y - (yOff * 0.8 + braid));
-            float dB = abs(p.y - (yOff * 0.8 - braid));
+            float braid = sin(wx * 0.015 - t * 4.2) * (4.5 + 6.5 * voice + 4.5 * low.z) * playEnv;
+            float dA = abs(p.y - (yOff * 0.78 + braid)) * invNorm;
+            float dB = abs(p.y - (yOff * 0.78 - braid)) * invNorm;
             float pulseRun = played ? exp(-abs(fract((wx - t * 680.0) / 420.0) - 0.5) * 14.0) * (0.45 + 0.85 * kick) : 0.0;
             vec4 strandA = mix(liveAcc, vec4(0.37, 0.95, 1.0, 1.0), 0.28);
             vec4 strandB = mix(liveAcc, vec4(1.0, 0.35, 0.72, 1.0), 0.35);
