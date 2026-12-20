@@ -35,7 +35,7 @@ Item {
   readonly property var chats: feed.agents.active.slice(0, 2)
   readonly property int more: feed.agents.total - chats.length
   readonly property real margin: 84
-  readonly property real rise: wall.pour ? 58 : 0 // the ribbons leave more room below
+  readonly property real rise: wall.tallLayout ? 58 : 0 // the architectural stage leaves more room below
 
   component Label: Text {
     textFormat: Text.PlainText
@@ -82,6 +82,7 @@ Item {
   // One light across both screens (blurred once, sampled by Effect)
   Atmosphere {
     id: air
+    active: side.active
     art: side.music ? side.music.art : ""
     on: side.music !== null
     fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
@@ -109,7 +110,17 @@ Item {
     cover: air.source; tint: air.fade
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     level: true
-    sung: side.duet && side.music.lines.length > 0
+    sung: side.duet && side.music.lyrics === "synced" && side.music.lines.length > 0
+  }
+  Stage {
+    visible: side.wall.staged
+    anchors.fill: parent
+    world: side.wall.world
+    look: side.wall.look
+    cover: air.source; tint: air.fade
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+    level: true
+    sung: side.duet && side.music.lyrics === "synced" && side.music.lines.length > 0
   }
   Effect {
     visible: side.wall.calm
@@ -147,8 +158,8 @@ Item {
   }
   Row {
     visible: !side.wall.strange
-    x: side.margin - (side.wall.pour ? 9 : 21); y: side.lineY - (side.wall.pour ? 180 : 416)
-    scale: side.wall.pour ? 0.4 : 1; transformOrigin: Item.TopLeft
+    x: side.margin - (side.wall.tallLayout ? 9 : 21); y: side.lineY - (side.wall.tallLayout ? 180 : 416)
+    scale: side.wall.tallLayout ? 0.4 : 1; transformOrigin: Item.TopLeft
     spacing: 35
     opacity: side.joined || side.duet ? 0 : 1
     Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -158,7 +169,7 @@ Item {
 
   Song {
     x: side.margin; width: side.width - 2 * side.margin
-    y: side.wall.pour ? 168 : 56; height: side.wall.pour ? 404 : side.lineY - 110 - y
+    y: side.wall.tallLayout ? 168 : 56; height: side.wall.tallLayout ? 404 : side.lineY - 110 - y
     wall: side.wall; music: side.music; position: side.position
     shown: side.duet
   }
@@ -166,11 +177,11 @@ Item {
   // Level with the main wall's date and weather
   Item {
     x: side.margin; width: side.width - 2 * side.margin
-    y: side.lineY - 86 - side.rise + (side.wall.pour && side.duet ? 26 : 0); height: 53
+    y: side.lineY - 86 - side.rise + (side.wall.tallLayout && side.duet ? 26 : 0); height: 53
     Label {
       visible: !side.duet
       anchors.verticalCenter: parent.verticalCenter
-      x: side.wall.pour && !side.joined ? 420 : 0 // beside the time
+      x: side.wall.tallLayout && !side.joined ? 420 : 0 // beside the time
       text: side.joined ? side.wall.conf.name : clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
       font.pixelSize: 44; font.weight: Font.Medium
     }

@@ -13,7 +13,7 @@ Item {
   readonly property real part: size / 98
   readonly property var lines: music ? music.lines : []
   readonly property bool synced: music !== null && music.lyrics === "synced"
-  readonly property bool lyrics: lines.length > 0
+  readonly property bool lyrics: synced && lines.length > 0
   readonly property int current: {
     if (!synced) return -1
     var found = -1, all = lines, target = position + 200 // read once, this runs for every frame

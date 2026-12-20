@@ -50,14 +50,14 @@ Item {
   property vector4d low: Qt.vector4d(0, 0, 0, 0)
   property vector4d high: Qt.vector4d(0, 0, 0, 0)
   // Easy on the eyes in a dark room, a little brighter for a song
-  property real dim: wall.pour ? 0.04 : wall.strange ? (wall.songLight ? 0.14 : 0.2) : wall.songLight ? 0.24 : 0.5
+  property real dim: wall.tallLayout ? 0.04 : wall.strange ? (wall.songLight ? 0.14 : 0.2) : wall.songLight ? 0.24 : 0.5
   Behavior on dim { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
   property vector4d news: Qt.vector4d(0, 0, -1, 1)
 
   Behavior on bond { NumberAnimation { duration: Style.duration(3200); easing.type: Easing.InOutSine } }
   Behavior on energy { NumberAnimation { duration: Style.duration(1200) } }
   Behavior on alarm { NumberAnimation { duration: Style.duration(900); easing.type: Easing.OutCubic } }
-  Behavior on song { NumberAnimation { duration: Style.duration(world.wall.pour ? 380 : 700); easing.type: Easing.OutCubic } }
+  Behavior on song { NumberAnimation { duration: Style.duration(world.wall.tallLayout ? 380 : 700); easing.type: Easing.OutCubic } }
 
   // ---- News: a wave that starts on one machine and rolls over both ----
   property var mine: ({ at: 0, kind: 1, x: 0 })
@@ -83,7 +83,7 @@ Item {
   }
   readonly property bool met: bond === 1
   // The hands have just met.
-  onMetChanged: if (met && !wall.side && !wall.pour) tell(1, 1080 + wall.gap / 2)
+  onMetChanged: if (met && !wall.side && !wall.tallLayout) tell(1, 1080 + wall.gap / 2)
 
   // ---- Music, as ear.c hears it on the main machine ----
   // Each frame is { at, beat: eight bands, kick, note, snap, pitch, clap }, with the

@@ -72,14 +72,17 @@ Item {
   readonly property real gap: 54     // between the two pictures, in the same units
 
   property var link: ({ linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", skew: 0, news: null, music: null })
-  // "calm" is the painting, "eyes" the strange one. The main wall decides for
-  // both; the side keeps the last it was told.
+  // All 8 dual-monitor looks: calm, eyes, ribbons, clockwork, prism, mercury, tectonic, synapse.
+  // The main wall decides for both; overrideLook allows sub-millisecond live switching from apportd.
   property string told: ""
-  readonly property string look: side && told ? told : conf.look
+  property string overrideLook: ""
+  readonly property string look: side && told ? told : (overrideLook !== "" ? overrideLook : conf.look)
   readonly property bool strange: look === "eyes"
   readonly property bool pour: look === "ribbons" // made for a tall monitor beside a wide one
-  readonly property bool calm: !strange && !pour
-  readonly property bool lively: strange || pour // these move with every beat
+  readonly property bool staged: look === "clockwork" || look === "prism" || look === "mercury" || look === "tectonic" || look === "synapse"
+  readonly property bool tallLayout: pour || staged
+  readonly property bool calm: !strange && !tallLayout
+  readonly property bool lively: strange || tallLayout // these move with every beat
   // Together with the other machine. Wi-Fi may stumble for a moment; only when
   // it stays silent does this wall go back to standing on its own.
   property bool bonded: false
@@ -105,7 +108,7 @@ Item {
   // Both walls are up, so a song is shown across the two of them. On its own,
   // the main wall shows all of it.
   readonly property bool duet: musicActive && link.linked && link.shown
-  readonly property bool solo: pour && !side && musicActive && !duet && hasLyrics // the words move here
+  readonly property bool solo: tallLayout && !side && musicActive && !duet && hasLyrics // the words move here
   readonly property bool songAcross: side ? link.music !== null && link.shown : duet
   property var songBar: null // the progress bar in view on the main wall
   readonly property bool songLight: side ? link.music !== null : musicActive
@@ -121,6 +124,11 @@ Item {
       onRead: function(line) {
         try {
           var message = JSON.parse(line)
+          if (message.set_look) {
+            if (root.side) root.told = message.set_look
+            else root.overrideLook = message.set_look
+            return
+          }
           if (message.beats) {
             message.beats.forEach(world.hear)
             root.began = message.began
@@ -166,13 +174,13 @@ Item {
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
   readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
 
-  readonly property color ink: pour ? "#e9e0d2" : strange ? "#e2dbd0" : "#d3cbb8"
-  readonly property color brightInk: pour ? "#fff8ec" : strange ? "#f7f1e6" : "#f5efe2"
-  readonly property color paper: pour ? "#0a0808" : strange ? "#060409" : "#12100e"
-  readonly property color accent: pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
+  readonly property color ink: look === "prism" ? "#e6eef8" : look === "mercury" ? "#dff2f6" : look === "tectonic" ? "#efe2d8" : look === "synapse" ? "#ebe4f8" : look === "clockwork" ? "#efe6d6" : pour ? "#e9e0d2" : strange ? "#e2dbd0" : "#d3cbb8"
+  readonly property color brightInk: look === "prism" ? "#ffffff" : look === "mercury" ? "#f2fdff" : look === "tectonic" ? "#fff6ee" : look === "synapse" ? "#faf6ff" : look === "clockwork" ? "#fff8e8" : pour ? "#fff8ec" : strange ? "#f7f1e6" : "#f5efe2"
+  readonly property color paper: look === "prism" ? "#040508" : look === "mercury" ? "#04070b" : look === "tectonic" ? "#070607" : look === "synapse" ? "#05040a" : look === "clockwork" ? "#070706" : pour ? "#0a0808" : strange ? "#060409" : "#12100e"
+  readonly property color accent: look === "prism" ? "#7ce8ff" : look === "mercury" ? "#3ce6ef" : look === "tectonic" ? "#ff6e38" : look === "synapse" ? "#a57aff" : look === "clockwork" ? "#e6b355" : pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
   // The word being sung: another color with every hit on the strange wall
-  readonly property color hot: pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
-  readonly property color alert: pour ? "#ff6a4d" : strange ? "#ff5f4a" : Commons.Color.urgent
+  readonly property color hot: look === "prism" ? "#ffffff" : look === "mercury" ? "#8cf8ff" : look === "tectonic" ? "#ffc96b" : look === "synapse" ? "#5ef2ff" : look === "clockwork" ? "#ffd875" : pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
+  readonly property color alert: tallLayout ? "#ff6a4d" : strange ? "#ff5f4a" : Commons.Color.urgent
 
   readonly property string face: "Adwaita Sans"
   readonly property string serif: serifFile.font.family // the strange clock's
@@ -244,7 +252,9 @@ Item {
   property string lyricsStatus: "none"   // "loading" | "synced" | "plain" | "none"
   property var lyricsLines: []
   property string lyricsCover: ""
-  readonly property bool hasLyrics: (lyricsStatus === "synced" || lyricsStatus === "plain") && lyricsLines.length > 0
+  // Only render lyrics when genuinely time-synced; untimed ("plain") lyrics
+  // fall back gracefully to the full-bleed visuals / hero album showcase.
+  readonly property bool hasLyrics: lyricsStatus === "synced" && lyricsLines.length > 0
   readonly property string displayArtUrl: lyricsCover || mprisArtUrl
 
   // Smooth local playback position clock anchored to MPRIS
@@ -704,6 +714,7 @@ Item {
       Atmosphere {
         id: air
         visible: !root.side
+        active: !root.side && panel.visible
         art: root.musicActive ? root.displayArtUrl : ""
         on: root.musicActive
       }
@@ -732,6 +743,16 @@ Item {
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
             cover: air.source; tint: air.fade
+          }
+          Stage {
+            visible: root.staged
+            width: 1080; height: panel.height / panel.unit
+            scale: panel.unit; transformOrigin: Item.TopLeft
+            world: root.world
+            look: root.look
+            cover: air.source; tint: air.fade
+            level: false
+            sung: false
           }
           Effect {
             id: calm
@@ -773,7 +794,7 @@ Item {
         width: 912
         scale: panel.unit; transformOrigin: Item.TopLeft
         spacing: 8
-        opacity: !root.side && root.duet && !root.pour ? 1 : 0
+        opacity: !root.side && root.duet && !root.tallLayout ? 1 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
         Label {
@@ -819,15 +840,15 @@ Item {
           readonly property bool resting: panel.unit === 1 && !root.musicActive && opacity === 1 && clockLift.value === 0
           anchors { fill: parent; leftMargin: 84; rightMargin: 84; topMargin: 84; bottomMargin: 76 }
           spacing: 0
-          opacity: root.musicActive && !root.duet && !root.pour ? 0 : 1
+          opacity: root.musicActive && !root.duet && !root.tallLayout ? 0 : 1
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
           // Clock
-          Item { id: above; readonly property real drop: root.pour ? 860 : (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
+          Item { id: above; readonly property real drop: root.tallLayout ? 860 : (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
           Item {
             id: dial
-            visible: !root.pour
+            visible: !root.tallLayout
             readonly property real size: 1 - 0.24 * clockLift.value // a little smaller over a cover
             Layout.fillWidth: true
             implicitHeight: dialRows.implicitHeight * size
@@ -869,7 +890,7 @@ Item {
             }
           }
           // Where the clock was; the cover stands here
-          Item { readonly property real room: root.pour ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { readonly property real room: root.tallLayout ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
           Item { Layout.fillHeight: true; Layout.minimumHeight: root.solo ? 24 : 66 }
 
@@ -889,7 +910,7 @@ Item {
                 wall: root; now: clock.date
                 about: JSON.parse(agent.modelData)[1]
                 big: root.compact ? 36 : 48
-                lines: root.feed.note || root.chats.length > (root.pour && !root.musicActive ? 2 : 1) ? 1 : 2
+                lines: root.feed.note || root.chats.length > (root.tallLayout && !root.musicActive ? 2 : 1) ? 1 : 2
                 before: root.compact ? 0 : root.chats.length > 1 ? 1 : 3
               }
             }
@@ -948,7 +969,7 @@ Item {
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         Loader {
-          active: root.pour
+          active: root.tallLayout
           anchors.fill: parent
           sourceComponent: Tower { wall: root; now: clock.date; playing: root.musicActive; solo: root.solo; position: root.livePosMs; title: root.trackTitle; artist: root.trackArtist }
         }
@@ -960,10 +981,10 @@ Item {
           color: root.paper
         }
         RoundedArt {
-          x: root.pour ? 84 : (1080 - width) / 2; y: root.pour ? 84 : 424; width: root.pour ? 392 : 520; height: width
-          cornerRadius: root.pour ? 6 : 28
+          x: root.tallLayout ? 84 : (1080 - width) / 2; y: root.tallLayout ? 84 : 424; width: root.tallLayout ? 392 : 520; height: width
+          cornerRadius: root.tallLayout ? 6 : 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
-          opacity: root.duet || (root.pour && root.musicActive) ? 1 : 0
+          opacity: root.duet || (root.tallLayout && root.musicActive) ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
         }
@@ -987,7 +1008,7 @@ Item {
         ColumnLayout {
           anchors { fill: parent; leftMargin: 80; rightMargin: 80; topMargin: 56; bottomMargin: 64 }
           spacing: 0
-          opacity: root.musicActive && !root.duet && !root.pour ? 1 : 0
+          opacity: root.musicActive && !root.duet && !root.tallLayout ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 

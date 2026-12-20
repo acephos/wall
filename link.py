@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Keep this wall in touch with the one on the other machine.
+"""Keep this wall in touch with the one on the other machine, plus an instant
+local control socket (127.0.0.1:7669 in listen mode) for sub-millisecond wall
+look switches from apportd.
 
 link.py listen ADDRESS PORT PEER    link.py call PEER PORT
-Our state arrives as JSON lines on stdin; what we know of the other wall is
-printed as JSON lines. Closing stdin ends it.
+Our state arrives as JSON lines on stdin; what we know of the other wall (and
+instant local look overrides) is printed as JSON lines. Closing stdin ends it.
 """
 import json, socket, sys, threading, time
 
 EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 400_000
+CTRL_PORT = 7669
+VALID_LOOKS = {"calm", "eyes", "ribbons", "clockwork", "prism", "mercury", "tectonic", "synapse"}
 mine, peer, pings = {}, {}, []
 clocks = []    # (how long the answer took, how far their clock is ahead), in ms
 current = None  # the connection to the other wall
@@ -34,7 +38,7 @@ def verse(line):
 def checked(state):
     """Only the fields the wall draws, with the shapes it expects."""
     out = {"shown": state.get("shown") is True, "busy": number(state.get("busy"), 99),
-           "waiting": number(state.get("waiting"), 99), "look": text(state.get("look"), 12), "news": None, "music": None}
+           "waiting": number(state.get("waiting"), 99), "look": text(state.get("look"), 16), "news": None, "music": None}
     news = state.get("news")
     if isinstance(news, dict):
         out["news"] = {"at": number(news.get("at"), 1e14), "kind": number(news.get("kind"), 2), "x": number(news.get("x"), 1e4)}
@@ -123,6 +127,11 @@ def talk(connection):
             if "beats" in message:
                 say(beats(message))
                 continue
+            if "set_look" in message:
+                lk = text(message.get("set_look"), 16)
+                if lk in VALID_LOOKS:
+                    say({"set_look": lk})
+                continue
             if "back" in message:
                 took = (time.monotonic() - float(message["back"])) * 1000
                 pings.append(round(took))
@@ -146,7 +155,54 @@ def talk(connection):
     connection.close()
 
 
+def handle_ctrl(conn):
+    """Sub-millisecond local control channel from apportd daemon on omace."""
+    try:
+        conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        lines = conn.makefile("rb")
+        for line in lines:
+            raw = line.decode("utf-8", "ignore").strip()
+            if not raw:
+                continue
+            if raw.startswith("{"):
+                msg = json.loads(raw)
+                lk = text(msg.get("set_look") or msg.get("look"), 16)
+            else:
+                parts = raw.split()
+                lk = parts[1] if len(parts) >= 2 and parts[0] in ("L", "look") else raw
+            if lk in VALID_LOOKS:
+                # Immediately update local Wall.qml AND push 20-byte packet to acephos!
+                say({"set_look": lk})
+                if current:
+                    send(current, {"set_look": lk})
+                if isinstance(mine, dict):
+                    mine["look"] = lk
+                try:
+                    conn.sendall(f"OK {lk}\n".encode())
+                except OSError:
+                    break
+    except (OSError, ValueError):
+        pass
+    finally:
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def listen_ctrl():
+    while True:
+        try:
+            with socket.create_server(("127.0.0.1", CTRL_PORT), reuse_port=False) as server:
+                while True:
+                    conn, _ = server.accept()
+                    threading.Thread(target=handle_ctrl, args=(conn,), daemon=True).start()
+        except OSError:
+            time.sleep(1)
+
+
 def listen(address, port, allowed):
+    threading.Thread(target=listen_ctrl, daemon=True).start()
     while True:
         try:
             with socket.create_server((address, port)) as server:
@@ -179,6 +235,10 @@ def main():
             if "beats" in message:
                 if current:
                     send(current, beats(message))
+                continue
+            if "set_look" in message:
+                if current:
+                    send(current, {"set_look": text(message["set_look"], 16)})
                 continue
             mine = checked(message)
             changed.set()
