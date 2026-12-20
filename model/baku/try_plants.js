@@ -1,0 +1,16 @@
+import { fir, birch, grass, materials } from './plants.js';
+await ba.session.reset({ width: 1500, height: 900, fps: 24 });
+const S = C.scene, t0 = Date.now(), m = materials(), log = [];
+const obs = [await fir('fir1', 11, 1, 0.9, m), await fir('fir2', 12, 1, 0.6, m), await fir('fir3', 13, 1, 1, m), await birch('birch1', 21, m), await fir('far1', 31, 0.12, 0.9, m), await grass('grass1', 41, m)];
+obs.forEach((o, i) => { S.collection.objects.link(o); o.location = [[-11, 0, 0], [-3, 2, 0], [4, -1, 0], [10, 0, 0], [15.5, 0, 0], [7, -6, 0]][i]; const s = [14, 17, 12, 11, 13, 0.9][i]; o.scale = [s, s, s]; log.push([o.name, o.data.polygons.length]); });
+const pl = D.meshes.new('floor'), po = D.objects.new('floor', pl); S.collection.objects.link(po);
+await bulk.mesh_upload({ object: 'floor', positions: new Float32Array([-200, -200, 0, 200, -200, 0, 200, 300, 0, -200, 300, 0]), face_vertices: new Int32Array([0, 1, 2, 3]), face_sizes: new Int32Array([4]) }); pl.materials.append(m.snow);
+const l = D.lights.new('moon', 'SUN'); l.energy = 3.4; l.angle = 0.02; const lo = D.objects.new('moon', l); S.collection.objects.link(lo); lo.rotation_euler = Vector([-0.82, 0.16, -0.42]).to_track_quat('-Z', 'Y').to_euler();
+const w = D.worlds.new('w'); S.world = w; w.use_nodes = true; const bg = w.node_tree.nodes.get('Background'); bg.inputs[0].default_value = [0.25, 0.5, 0.6, 1]; bg.inputs[1].default_value = 0.14;
+const c = D.cameras.new('cam'), co = D.objects.new('cam', c); S.collection.objects.link(co); S.camera = co; co.location = [0, -105, 6]; co.rotation_euler = Vector([2, 105, 2]).to_track_quat('-Z', 'Y').to_euler(); c.lens = 100; c.clip_end = 1000;
+S.render.engine = 'CYCLES'; S.cycles.device = 'GPU'; S.cycles.samples = 64; S.cycles.use_denoising = true; S.view_settings.view_transform = 'AgX'; S.view_settings.exposure = 0.3;
+const built = Date.now() - t0;
+const a = await ba.render.frame({ path: params.out + '/plants.png', attach: 'none' });
+S.cycles.samples = 48; co.location = [-11, -22, 7]; co.rotation_euler = Vector([0.5, 20, 1]).to_track_quat('-Z', 'Y').to_euler(); c.lens = 50;
+const b = await ba.render.frame({ path: params.out + '/close.png', attach: 'none' });
+return { log, built, device: a.device, ms: [a.elapsed_ms, b.elapsed_ms], warn: a.warnings };

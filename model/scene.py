@@ -1,6 +1,7 @@
 # Builds the land in Blender and renders it as one camera sees it over both
 # monitors: what each light alone does to it, its colors, how far off it is, and
 # how its trees may sway. The wall's shader puts the lights back together live.
+# Plants, ice and the rendering are Baku's part: baku/build.js and baku/render.js.
 #   blender -b -P scene.py -- OUT SCALE SAMPLES tall,wide main,mirror
 import bpy, sys, os, time, math
 import numpy as np
@@ -85,29 +86,6 @@ rough = put(nt, "ShaderNodeMapRange"); rough.inputs[3].default_value = 0.88; rou
 b.inputs["Specular IOR Level"].default_value = 0.35
 li(b.outputs[0], out.inputs[0])
 
-def tree_material(name, color, up):
-    m = bpy.data.materials.new(name); nt = nodes(m); li = nt.links.new
-    out = put(nt, "ShaderNodeOutputMaterial"); b = put(nt, "ShaderNodeBsdfPrincipled")
-    info = put(nt, "ShaderNodeObjectInfo"); s = put(nt, "ShaderNodeSeparateColor"); li(info.outputs["Color"], s.inputs[0])
-    hsv = put(nt, "ShaderNodeHueSaturation"); hsv.inputs["Color"].default_value = (*color, 1)
-    v = put(nt, "ShaderNodeMapRange"); v.inputs[3].default_value = 0.6; v.inputs[4].default_value = 1.45; li(info.outputs["Random"], v.inputs[0]); li(v.outputs[0], hsv.inputs["Value"])
-    # a little snow lies on what looks up
-    if up:
-        g = put(nt, "ShaderNodeNewGeometry"); n = put(nt, "ShaderNodeSeparateXYZ"); li(g.outputs["True Normal"], n.inputs[0])
-        ab = put(nt, "ShaderNodeMath", operation="ABSOLUTE"); li(n.outputs[2], ab.inputs[0])
-        r = put(nt, "ShaderNodeMapRange"); r.inputs[1].default_value = 0.80; r.inputs[2].default_value = 1.0; r.inputs[4].default_value = 0.30; li(ab.outputs[0], r.inputs[0])
-        mx = put(nt, "ShaderNodeMix", data_type="RGBA"); li(r.outputs[0], mx.inputs[0]); li(hsv.outputs[0], mx.inputs[6]); mx.inputs[7].default_value = (0.55, 0.60, 0.66, 1)
-        li(mx.outputs[2], b.inputs["Base Color"])
-    else: li(hsv.outputs[0], b.inputs["Base Color"])
-    b.inputs["Roughness"].default_value = 0.7
-    at = put(nt, "ShaderNodeAttribute", attribute_name="up")
-    w = put(nt, "ShaderNodeMath", operation="MULTIPLY"); li(at.outputs["Fac"], w.inputs[0]); li(s.outputs[0], w.inputs[1])
-    for nm, src in (("sway", w.outputs[0]), ("phase", s.outputs[1])):
-        o = put(nt, "ShaderNodeOutputAOV"); o.aov_name = nm; li(src, o.inputs[1])
-    li(b.outputs[0], out.inputs[0])
-    return m
-needles, bark = tree_material("needles", (0.020, 0.036, 0.022), True), tree_material("bark", (0.055, 0.042, 0.034), False)
-
 def mesh(name, verts, faces, mats, which=None):
     me = bpy.data.meshes.new(name)
     n = faces.shape[1]
@@ -123,56 +101,11 @@ def attr(me, name, data):
     if data.ndim == 1: me.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", data.astype(np.float32))
     else: me.attributes.new(name, "FLOAT_COLOR", "POINT").data.foreach_set("color", np.concatenate([data, np.ones((len(data), 1))], 1).astype(np.float32).ravel())
 
-# ---- firs: a trunk, whorls of hanging branches, and twigs on them
-def fir(seed, dense):
-    r = np.random.default_rng(seed); V, T, M, n = [], [], [], 0
-    def tri(a, b, c, m):
-        nonlocal n
-        k = len(a); V.append(np.stack([a, b, c], 1).reshape(-1, 3)); T.append(n + np.arange(3 * k).reshape(-1, 3)); M.append(np.full(k, m)); n += 3 * k
-    for i in range(7):
-        a0, a1 = i * 2 * np.pi / 7, (i + 1) * 2 * np.pi / 7
-        z = np.linspace(0, 0.97, 9); rr = 0.013 * (1 - z) + 0.0012
-        p = np.stack([rr * np.cos(a0), rr * np.sin(a0), z], 1); q = np.stack([rr * np.cos(a1), rr * np.sin(a1), z], 1)
-        tri(p[:-1], q[:-1], q[1:], 1); tri(p[:-1], q[1:], p[1:], 1)
-    z = 0.05 + 0.04 * r.random()
-    lop = r.random(6) * 2 * np.pi
-    while z < 0.985:
-        reach = 0.205 * (1 - z) ** 0.80 + 0.008
-        if z < 0.2: reach *= 0.55 + 2.2 * z
-        for _ in range(r.integers(5, 8)):
-            if r.random() < 0.10: continue
-            a = r.random() * 2 * np.pi; ln = reach * (0.62 + 0.5 * r.random()) * (1 + 0.16 * np.cos(a - lop[0]))
-            k = max(4, int(dense * 22 * ln / 0.2)); s = np.linspace(0.10, 1, k)
-            droop = (0.34 - 0.55 * z) + 0.10 * r.random()
-            px = ln * s; pz = z - ln * (droop * s - 0.26 * s * s * (1 - 0.4 * z))
-            c = np.stack([px * np.cos(a), px * np.sin(a), pz], 1)
-            out = np.array([np.cos(a), np.sin(a), 0]); sd = np.array([-np.sin(a), np.cos(a), 0])
-            tw = ln * (0.46 * (1 - s) + 0.10) * (0.7 + 0.5 * r.random(k))
-            th = 0.0042 + 0.012 * tw
-            for side in (-1, 1):
-                for rep in range(2):
-                    hang = 0.30 + 0.5 * r.random(k) + 0.35 * rep
-                    d = sd * side + out * 0.75; d = d / np.linalg.norm(d)
-                    tip = c + (tw * (0.75 + 0.4 * r.random(k)))[:, None] * d + np.array([0, 0, -1]) * (tw * hang)[:, None]
-                    base = c + out * th[:, None] * 1.5
-                    tri(c - out * th[:, None], base, tip, 0)
-                    mid = (c + tip) / 2
-                    tri(mid, mid + np.array([0, 0, 1]) * th[:, None], mid + (tip - c) * 0.35 + np.array([0, 0, -1]) * (tw * 0.45)[:, None], 0)
-            up = np.array([0, 0, 1.0])
-            tri(c[:-1] + up * 0.003, c[:-1] - up * 0.003, c[1:], 0)
-        z += (0.020 + 0.012 * r.random()) / (0.75 + 0.25 * dense)
-    V, T, M = np.concatenate(V), np.concatenate(T), np.concatenate(M)
-    me = mesh("fir%d" % seed, V, T, [needles, bark], M); attr(me, "up", np.clip(V[:, 2], 0, 1) ** 1.7 + 0.15 * np.hypot(V[:, 0], V[:, 1]))
-    return me
-quality = 1.0 if SCALE < 0.7 else 1.8
-firs = [fir(100 + i, quality) for i in range(6)]
-say("firs of", [len(f.polygons) for f in firs], "faces")
-
 # ---- stones
-def stone(seed):
+def stone(seed, capped):
     import bmesh
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=5, radius=1.0)
-    me = bpy.data.meshes.new("stone%d" % seed); bm.to_mesh(me); bm.free()
+    me = bpy.data.meshes.new("stone%d%s" % (seed, "s" * capped)); bm.to_mesh(me); bm.free()
     v = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get("co", v); v = v.reshape(-1, 3)
     r = np.random.default_rng(seed)
     for _ in range(15):  # planes cut off it
@@ -183,9 +116,13 @@ def stone(seed):
     me.vertices.foreach_set("co", v.astype(np.float32).ravel()); me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), bool))
     n = len(v); up = v[:, 2]
     tone = np.array([0.052, 0.050, 0.050]) * (1 + 0.3 * fbm(v[:, 0] * 3, v[:, 1] * 3 + v[:, 2], 3, seed))[:, None]
-    attr(me, "tone", tone); attr(me, "kind", np.stack([0 * up, 0.75 + 0 * up, 0 * up], 1)); me.materials.append(ground); me.update()
+    me.update(); nz = np.empty(len(v) * 3, np.float32); me.vertex_normals.foreach_get("vector", nz); nz = nz[2::3]
+    snow = capped * smooth(0.42, 0.66, nz + 0.22 * fbm(v[:, 0] * 2.6 + seed, v[:, 1] * 2.6, 4, seed + 9)) * smooth(-0.1, 0.3, up)
+    me.vertices.foreach_set("co", (v + np.array([0, 0, 0.10]) * snow[:, None]).astype(np.float32).ravel())
+    tone += (np.array([0.66, 0.71, 0.78]) - tone) * snow[:, None]
+    attr(me, "tone", tone); attr(me, "kind", np.stack([snow, 0.75 * (1 - snow), 0 * up], 1)); me.materials.append(ground); me.update()
     return me
-stones = [stone(200 + i) for i in range(7)]
+wet_stones = [stone(200 + i, 0) for i in range(7)]; stones = [stone(200 + i, 1) for i in range(7)]
 
 rng = np.random.default_rng(5)
 things = bpy.data.collections.new("things"); scene.collection.children.link(things)
@@ -203,37 +140,50 @@ for i in range(len(PATH3) - 1):  # beside the stream, and some in it
         off = s * w * (0.9 + 0.9 * rng.random() ** 1.5) if rng.random() < 0.86 else (rng.random() * 2 - 1) * w * 0.8
         p = a[:2] + t * (b2 - a)[:2] + np.array([d[1], -d[0]]) * off
         boulders.append((p[0], p[1], 0.35 + 1.15 * rng.random() ** 2.4))
+shore = len(boulders)
 for _ in range(1500):  # along the shores
     y = 70 + 260 * rng.random(); x = (rng.uniform(-100, 3400) - CX) / F * y
     h = the.height(np.array([x]), np.array([y]))[0]
     if -0.5 < h < 1.0: boulders.append((x, y, 0.2 + 1.0 * rng.random() ** 3))
+for _ in range(170):  # about the islet
+    x, y = -23.6 + 11 * rng.normal(), 95 + 4 * rng.normal(); h = the.height(np.array([x]), np.array([y]))[0]
+    if -0.6 < h < 1.3 and len(boulders) < 5000: boulders.append((x, y, 0.16 + 0.75 * rng.random() ** 2.5))
 B = np.array(boulders); hz = the.height(B[:, 0], B[:, 1])
-for (x, y, s), z in zip(boulders, hz): place(stones[rng.integers(7)], (x, y, z + 0.12 * s), s, rng.random() * 6.28, lean=0.3, flat=0.75)
+for i, ((x, y, s), z) in enumerate(zip(boulders, hz)): place((wet_stones if i < shore and z < 92 else stones)[rng.integers(7)], (x, y, z + 0.12 * s), s, rng.random() * 6.28, lean=0.3, flat=0.75)
 np.save(os.path.join(OUT, "boulders.npy"), np.concatenate([B, hz[:, None]], 1))
 say(len(boulders), "stones")
 
 # ---- where firs grow
-def grow(count, sx, y, tall, seed, where=None):
+def grow(name, count, sx, y, tall, seed, where=None, size=None, low=0.9, sink=0.02, most=10**9):
     r = np.random.default_rng(seed); yy = np.exp(r.uniform(np.log(y[0]), np.log(y[1]), count)); xx = (r.uniform(*sx, count) - CX) / F * yy
     e = 1.5
     z = the.height(xx, yy); gx = (the.height(xx + e, yy, False) - the.height(xx - e, yy, False)) / (2 * e); gy = (the.height(xx, yy + e, False) - the.height(xx, yy - e, False)) / (2 * e)
     slope = np.hypot(gx, gy); _, off, w = along(xx, yy)
     wood = fbm(xx / 46, yy / 46, 3, 300 + seed)
-    ok = (z > 0.9) & (slope < 0.95) & (np.abs(off) > w + 3.2) & (z < 78 + 22 * wood) & (r.random(count) < smooth(-0.30, 0.35, wood + 0.15))
+    ok = (z > low) & (slope < 0.95) & (np.abs(off) > w + 3.2) & (z < 84 + 22 * wood + 60 * (yy > 900)) & (r.random(count) < smooth(-0.30, 0.35, wood + 0.15))
     if where is not None: ok &= where(xx, yy, z)
     ok &= ~hides(xx, yy, z, tall[1])
-    n = 0
-    for x0, y0, z0 in zip(xx[ok], yy[ok], z[ok]):
-        H = r.uniform(*tall) * (1 - 0.45 * np.clip((z0 - 30) / 60, 0, 1))
-        place(firs[r.integers(6)], (x0, y0, z0 - 0.25), H, r.random() * 6.28, (H * F / y0 / 1000, r.random(), 0, 1), 0.035); n += 1
-    return n
-n = grow(5200, (-150, 1700), (262, 640), (7, 15), 1, lambda x, y, z: np.abs(along(x, y)[1]) > 9)
+    xx, yy, z = xx[ok][:most], yy[ok][:most], z[ok][:most]
+    H = r.uniform(*tall, len(xx)) * (1 - 0.45 * np.clip((z - 30) / 60, 0, 1))
+    if size is not None: H = H * size(CX + F * xx / yy)
+    points(name, xx, yy, z - sink * H, H, r)
+def points(name, x, y, z, H, r):
+    me = bpy.data.meshes.new(name); me.vertices.add(len(x)); me.vertices.foreach_set("co", np.stack([x, y, z], 1).astype(np.float32).ravel())
+    n = len(x)
+    for k, v in (("size", H), ("turn", r.random(n) * 6.28), ("leanx", r.normal(0, 0.025, n)), ("leany", r.normal(0, 0.025, n)), ("sway", H * F / y / 1000), ("phase", r.random(n))):
+        me.attributes.new(k, "FLOAT", "POINT").data.foreach_set("value", v.astype(np.float32))
+    me.attributes.new("which", "INT", "POINT").data.foreach_set("value", r.integers(0, 1000, n).astype(np.int32)); me.update()
+    scene.collection.objects.link(bpy.data.objects.new(name, me)); say(n, name)
+grow("woods", 13000, (-150, 1700), (262, 640), (6, 15), 1, lambda x, y, z: np.abs(along(x, y)[1]) > 9)
 # not before the water
 open_ = lambda x, y, z: ~((CX + F * x / y > 330) & (CX + F * x / y < 640) & (HY - F * (z + 14 - EYE) / y < 925))
-n += grow(520, (-150, 900), (150, 262), (8, 15), 2, open_)
-n += grow(330, (2350, 3500), (72, 150), (10, 19), 3)
-n += grow(16000, (-150, 3450), (1150, 2600), (12, 24), 4, lambda x, y, z: z < 130)
-say(n, "firs")
+grow("foot", 1100, (-150, 900), (150, 262), (6, 15), 2, open_)
+grow("stand", 420, (2350, 3500), (72, 150), (9, 19), 3, size=lambda sx: 0.42 + 0.58 * smooth(2480, 3000, sx))
+grow("far", 90000, (-150, 3450), (1150, 2600), (11, 23), 4, lambda x, y, z: z < 150)
+grow("birches", 900, (2500, 2700), (84, 104), (6, 9.5), 5, low=0.30, most=4)
+grow("tufts", 14000, (2300, 3500), (66, 125), (0.5, 1.0), 6, lambda x, y, z: z < 2.6, low=0.22)
+r = np.random.default_rng(12)
+x = np.array([-27.4, -25.9, -20.9, -22.6]); y = np.array([95.6, 96.4, 95.8, 94.6]); points("islet", x, y, the.height(x, y) - 0.15, np.array([6.6, 3.4, 4.9, 2.2]), r)
 
 def surface(sx0, sx1, step, rows):
     sx = np.arange(sx0, sx1 + step, step); X = (sx[None, :] - CX) / F * rows[:, None]; Y = np.repeat(rows[:, None], len(sx), 1)
@@ -252,22 +202,24 @@ def surface(sx0, sx1, step, rows):
     up = np.abs(N[..., 2])
     n1 = fbm(X / 14, Y / 14, 5, 401); n2 = fbm(X / 3, Y / 3 + H / 2, 4, 402); n3 = fbm(X / 60, Y / 60, 4, 403)
     line = 70 - 22 * n3 + far * 40
-    lies = 0.62 * up0 + 0.38 * up
-    snow = smooth(0.57, 0.71, lies + 0.10 * n1 + 0.03 * n2 + 0.10 * far) * smooth(line - 28, line + 22, H + 12 * n1)
-    snow = np.maximum(snow, 0.8 * smooth(0.80, 0.93, lies + 0.10 * n1) * smooth(0.1, 0.6, n3 + 0.4 * n1) * smooth(2, 12, H))
-    snow *= smooth(0.5, 4, near)
-    moss = smooth(0.62, 0.86, up + 0.14 * n1) * smooth(0.6, 2.5, H) * (0.55 + 0.45 * smooth(-0.4, 0.4, n3 + 0.3 * n2)) * smooth(130, 60, H)
+    # Winter has come down to the lake: it lies wherever it can, thinner low down, and has slid off what is steep
+    lies = (0.80 - 0.35 * far) * up0 + (0.20 + 0.35 * far) * up
+    high = smooth(line - 60, line + 20, H + 12 * n1)
+    snow = smooth(0.60, 0.72, lies + 0.07 * n1 + 0.02 * n2 + 0.06 * high - 0.14 * far * smooth(90, 220, H) + 0.04 * far) * (0.90 + 0.10 * high)
+    snow *= smooth(0.8, 5, near + 1.5 * n1) * smooth(0.10, 0.17, H + 0.02 * n2)
+    moss = smooth(0.62, 0.86, up + 0.14 * n1) * smooth(0.6, 2.5, H) * (0.55 + 0.45 * smooth(-0.4, 0.4, n3 + 0.3 * n2)) * smooth(130, 60, H) * 0.55 * smooth(4, 22, near)
     wet = np.maximum(smooth(7, 0.5, near + 2.5 * n1) * smooth(200, 240, Y) * smooth(500, 440, Y), smooth(0.9, 0.1, H))
     bed = 0.5 + 0.5 * np.sin(H * 1.5 + 3 * n3 + 1.6 * n1)
-    rock = np.array([0.072, 0.066, 0.062]) * (0.75 + 0.5 * bed + 0.35 * n2)[..., None] + np.array([0.030, 0.016, 0.006]) * smooth(0, 0.6, n1)[..., None]
+    rock = np.array([0.058, 0.061, 0.067]) * (0.60 + 0.65 * bed + 0.45 * n2)[..., None] + np.array([0.034, 0.021, 0.010]) * smooth(0.1, 0.7, n1 + 0.5 * n3)[..., None]
     green = np.array([0.046, 0.056, 0.022]) * (1 + 0.5 * n2)[..., None] + np.array([0.030, 0.018, 0.004]) * smooth(-0.1, 0.5, n1)[..., None]
     T = rock + (green - rock) * moss[..., None]; T *= (1 - 0.48 * wet)[..., None]
     T += (np.array([0.66, 0.71, 0.78]) - T) * snow[..., None]
+    P[..., 2] = np.maximum(P[..., 2], -0.06)  # nothing hangs down under water
     R, C = X.shape; idx = np.arange(R * C).reshape(R, C)
     q = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
     top = np.maximum.reduce([H[:-1, :-1], H[:-1, 1:], H[1:, 1:], H[1:, :-1]]).ravel()
     low = np.minimum.reduce([H[:-1, :-1], H[:-1, 1:], H[1:, 1:], H[1:, :-1]]).ravel()
-    q = q[(top > -0.05) & (low > -2.5)]
+    q = q[top > -0.05]
     used = np.zeros(R * C, bool); used[q.ravel()] = True; new = np.cumsum(used) - 1
     me = mesh("land", P.reshape(-1, 3)[used], new[q], [ground])
     attr(me, "tone", np.clip(T.reshape(-1, 3)[used], 0.004, 0.9)); attr(me, "kind", np.stack([snow, wet * (1 - snow), moss], -1).reshape(-1, 3)[used])
@@ -286,7 +238,7 @@ def sun(name, toward, strength, angle):
 def sheet(name, at, size, strength):
     d = bpy.data.lights.new(name, "AREA"); d.shape = "RECTANGLE"; d.size, d.size_y = size; d.energy = strength * size[0] * size[1]
     o = bpy.data.objects.new(name, d); o.location = at; scene.collection.objects.link(o); return o
-moon = sun("moon", (0.74, -0.30, 0.42), 3.4, 1.0)
+moon = sun("moon", (0.80, -0.17, 0.40), 3.4, 0.8)
 world = bpy.data.worlds.new("w"); scene.world = world; world.use_nodes = True
 air = world.node_tree.nodes["Background"]; air.inputs[0].default_value = (1, 1, 1, 1)
 left = sheet("left", (-620, 900, 620), (900, 900), 12.0); right = sheet("right", (560, 1000, 620), (1300, 900), 12.0)
@@ -297,27 +249,11 @@ cam.rotation_euler = (math.radians(90), 0, 0); cam.data.clip_end = 9000; cam.dat
 vl = bpy.context.view_layer; vl.use_pass_z = True; vl.use_pass_diffuse_color = True
 
 for region in REGIONS:
-    x0, y0, w, h, k = BOX[region]
     s = SCALE
     if region == "tall":
-        o = surface(-140, 1260, 1.0 / s, spaced([(140, 236, 0.5 / s), (236, 400, 0.11 / s), (400, 520, 0.35 / s), (520, 760, 0.8 / s), (760, 1150, 8), (1150, 3400, 5.0 / s)]))
+        o = surface(-140, 1260, 1.0 / s, spaced([(84, 108, 0.06 / s), (108, 140, 4), (140, 236, 0.5 / s), (236, 400, 0.11 / s), (400, 520, 0.35 / s), (520, 760, 0.8 / s), (760, 1150, 8), (1150, 3400, 5.0 / s)]))
     else:
         o = surface(1000, 3440, 1.15 / s, spaced([(60, 170, 0.16 / s), (170, 300, 1.2 / s), (300, 620, 1.0 / s), (620, 1150, 8), (1150, 3400, 2.4 / s)]))
-    for view in VIEWS:
-        yb = h if view == "main" else HY - y0 + 12
-        cam.location = (0, 0, EYE if view == "main" else -EYE)
-        cam.data.lens = F * 36 / w; cam.data.shift_x = (x0 + w / 2 - CX) / w; cam.data.shift_y = (HY - (y0 + yb / 2)) / w
-        q = s * k * (1.0 if view == "main" else 0.5)
-        scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = round(w * q), round(yb * q), 100
-        for name, (o2, amb) in LIGHTS.items():
-            for other, _ in LIGHTS.values(): other.hide_render = other is not o2
-            air.inputs[1].default_value = amb
-            st = scene.render.image_settings
-            try: st.media_type = "MULTI_LAYER_IMAGE"
-            except Exception: pass
-            st.file_format = "OPEN_EXR_MULTILAYER"; st.color_depth = "32"
-            scene.render.filepath = os.path.join(OUT, "%s_%s_%s.exr" % (region, view, name))
-            bpy.ops.render.render(write_still=True)
-            say(region, view, name)
-    bpy.data.objects.remove(o)
+    o.name = "land-" + region
+bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.path.join(OUT, "ground.blend")))
 say("done")

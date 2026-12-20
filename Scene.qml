@@ -42,6 +42,8 @@ Item {
     readonly property vector4d drops0: scene.world.drops0
     readonly property vector4d drops1: scene.world.drops1
     readonly property vector4d drops2: scene.world.drops2
+    readonly property vector4d leaps: scene.world.leaps
+    readonly property real dance: scene.world.dance
     readonly property var cover: scene.cover
     readonly property var grain: grainMap
     vertexShader: Qt.resolvedUrl("shaders/scene.vert.qsb")
@@ -59,8 +61,10 @@ Item {
   Plate { id: toneBelowMap; name: scene.side + "-below-tone" }
   Plate { id: flowMap; name: "flow"; smooth: false }
   Plate { id: bedMap; name: "bed"; smooth: false }
+  Plate { id: fishShape; name: "fish-shape"; smooth: false }
+  Plate { id: fishSkin; name: "fish-skin"; mipmap: true }
   Plate { id: noise; name: "grain"; width: 512; height: 512; visible: true }
-  readonly property bool ready: [litMap, toneMap, lifeMap, litBelowMap, toneBelowMap, flowMap, bedMap, noise].every(function(p) { return p.status === Image.Ready })
+  readonly property bool ready: [litMap, toneMap, lifeMap, litBelowMap, toneBelowMap, flowMap, bedMap, noise, fishShape, fishSkin].every(function(p) { return p.status === Image.Ready })
   ShaderEffectSource {
     id: grainMap
     width: 512; height: 512; visible: false
@@ -101,6 +105,22 @@ Item {
     visible: scene.ready && !scene.level
     mesh: GridMesh { resolution: Qt.size(1, 4 * 780 - 1) } // four rows to a drop
     vertexShader: Qt.resolvedUrl("shaders/spray.vert.qsb")
+    fragmentShader: Qt.resolvedUrl("shaders/spray.frag.qsb")
+  }
+  Part { // the shoals
+    anchors.fill: parent
+    visible: scene.ready
+    readonly property var shape: fishShape
+    readonly property var skin: fishSkin
+    mesh: GridMesh { resolution: Qt.size(16, 22 * 71 - 1) }
+    vertexShader: Qt.resolvedUrl("shaders/fish.vert.qsb")
+    fragmentShader: Qt.resolvedUrl("shaders/fish.frag.qsb")
+  }
+  Part {
+    anchors.fill: parent
+    visible: scene.ready && (scene.world.leaps.x >= 0 || scene.world.leaps.z >= 0)
+    mesh: GridMesh { resolution: Qt.size(1, 4 * 280 - 1) }
+    vertexShader: Qt.resolvedUrl("shaders/leap.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/spray.frag.qsb")
   }
 }

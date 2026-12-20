@@ -141,6 +141,12 @@ void main() {
                     n += song * ring(w, vec2((d[j + 1] - CX) / F * Y, Y), d[j], 3.4, 0.95, 0.55) * 0.085 * exp(-d[j] * 1.5) * smoothstep(2.0, 1.4, d[j]) * smoothstep(0.0, 0.05, d[j]);
                 } }
             }
+            for (int j = 0; j < 4; j += 2) if (leaps[j] >= 0.0) { // a fish leaves the water, and falls back
+                float Y = 44.0 + 16.0 * fract(leaps[j + 1] * 0.01731), g = leaps[j] - 1.80; vec2 o = vec2((leaps[j + 1] - CX) / F * Y, Y);
+                bool way = leaps[j + 1] > 1107.0 && (leaps[j + 1] < 1400.0 || fract(sin(floor(leaps[j + 1]) * 12.9898 + 4.1) * 43758.5453) > 0.5) || leaps[j + 1] < 800.0 && fract(sin(floor(leaps[j + 1]) * 12.9898 + 4.1) * 43758.5453) > 0.5;
+                if (g > 0.0) n += ring(w, o + vec2((way ? 5.1 : -5.1), 0.0), g, 3.0, 1.5, 0.9) * 0.11 * exp(-g * 1.0);
+                else n += ring(w, o, leaps[j], 3.0, 1.3, 0.8) * 0.07 * exp(-leaps[j] * 1.1);
+            }
             // A mirror tipped by n shows what is twice as far from level
             vec2 m = vec2(p.x + n.x * F * 0.30, HY - down - n.y * F * 1.6);
             m.y = HY - max(abs(HY - m.y), 3.0);
@@ -162,6 +168,16 @@ void main() {
             float bass = song * (0.95 * low.x * low.x + 0.20 * low.y + 0.45 * kick), crest = clamp(length(swell) * 22.0, 0.0, 1.0);
             vec3 warm = mix(hue, hue2, 0.35 * smoothstep(0.4, 0.7, v2));
             deeper = (warm * (0.05 + 1.25 * thread + 0.55 * crest * crest * song) + thread * thread * 0.16) * (0.020 + 0.006 * sin(t * 0.7) + 0.150 * bass) * smoothstep(0.0, 150.0, down);
+            // Shafts of light stand in the water and fan out from under us, one fan over both walls. The bass
+            // lights them, and with every drum they shoot out toward the far shore.
+            float far_ = (1500.0 - p.y) / 560.0, reach = song * (0.75 * low.x + 0.75 * kick); // how far they get
+            float shine = (0.014 * song + 0.42 * bass) * smoothstep(reach * 1.25 + 0.30, reach * 1.25 - 0.45, far_) * smoothstep(20.0, 170.0, down) * (1.0 - 0.72 * smoothstep(1225.0, 1380.0, p.y));
+            if (shine > 0.001) {
+                float fan = (p.x - CX) / (2350.0 - p.y); fan = fan / sqrt(1.0 + fan * fan) + n.x * 0.45;
+                vec2 s1 = texture(grain, vec2(fan * 1.30 + t * 0.0016, t * 0.0090)).rg; float s2 = texture(grain, vec2(fan * 3.60 - t * 0.0040, 0.5 + t * 0.0150)).g;
+                float shaft = smoothstep(0.42, 0.80, 0.50 * s1.r + 0.50 * s2); shaft *= 0.35 + 0.65 * shaft;
+                deeper += mix(hue, hue2, 0.55 * smoothstep(0.35, 0.65, s1.g)) * shaft * (0.75 + 0.5 * v2) * shine;
+            }
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
             col += (hue * lights.x + hue2 * lights.y * 0.6) * glint * 0.035;
@@ -174,13 +190,21 @@ void main() {
 #endif
     } else col = vec3(0.0);
 #ifdef LAND
-    if (l.a > 0.004) col = mix(col, land(l, texture(tone, us), p), l.a);
+    vec4 tn = vec4(1.0);
+    if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, land(l, tn, p), l.a); }
+    // Mist lies on the far water and drifts before the woods there, behind all that stands near
+    float low_ = (p.y - 872.0) / (p.y < 872.0 ? 34.0 : 16.0); low_ = exp(-low_ * low_);
+    if (low_ > 0.01) {
+        float m = 0.62 * texture(grain, vec2(p.x * 0.00042 - t * 0.0011, p.y * 0.0034 + t * 0.0006)).r + 0.38 * texture(grain, vec2(p.x * 0.0011 + t * 0.0016, p.y * 0.0075)).g;
+        m = smoothstep(0.34, 0.74, m) * low_ * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
+        col = mix(col, haze(p) * 2.1 + vec3(0.012, 0.016, 0.022), 0.62 * m);
+    }
 #endif
 
 #ifdef FALL
     // ---- the fall. Every place on it knows how long the water took to get there,
     // so a pattern in time runs down it as fast as the water does.
-    vec3 wet = vec3(0.40, 0.48, 0.60) * 0.74 * lights.z + hue * lights.x * 0.23 + hue2 * lights.y * 0.10;
+    vec3 wet = vec3(0.40, 0.48, 0.60) * 0.92 * lights.z + hue * lights.x * 0.23 + hue2 * lights.y * 0.10;
     vec2 q = (p - SHEET.xy) / SHEET.zw;
     if (level < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
         ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz));

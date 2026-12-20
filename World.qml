@@ -129,6 +129,24 @@ Item {
   property vector4d drops2: Qt.vector4d(-1, 0, -1, 0)
   property vector4d soft0: Qt.vector4d(0, 0, 0, 0)      // the eight bands, followed softly
   property vector4d soft1: Qt.vector4d(0, 0, 0, 0)
+  // A fish leaps now and then by the clock, and with some of the drums: seconds since the last two, and where.
+  property vector4d leaps: Qt.vector4d(-1, 0, -1, 0)
+  readonly property real leapt: 4.4
+  property real dance: song > 0.5 ? 1 : 0 // the fish need a while to find their places
+  Behavior on dance { NumberAnimation { duration: Style.duration(5000); easing.type: Easing.InOutSine } }
+  function leap(now, sounded) {
+    var found = [], place = function(n) { var x = n % 2130; return x < 860 ? 90 + x : 1230 + (x - 860) }
+    if (song > 0) for (var i = rings.length - 1; i >= 0 && found.length < 4; i--) {
+      var age = (sounded - rings[i]) / 1000
+      if (age >= 0 && age < leapt && rings[i] * 7919 % 101 < 19) found.push(age, place(rings[i] * 104729 % 99991))
+    }
+    for (var back = 0; back < 2 && found.length < 4; back++) {
+      var turn = Math.floor(now / 19000) - back, since = (now - turn * 19000 - 1000 - turn * 6151 % 13000) / 1000
+      if (since >= 0 && since < leapt) found.push(since, place(turn * 7919 % 99991))
+    }
+    while (found.length < 4) found.push(-1, 0)
+    leaps = Qt.vector4d(found[0], found[1], found[2], found[3])
+  }
   function ripple(now) {
     var r = [], d = [], i
     for (i = rings.length - 1; i >= 0 && r.length < 8; i--) { var age = (now - rings[i]) / 1000; if (age >= 0) r.push(age < 4.4 ? age : -1) }
@@ -257,6 +275,7 @@ Item {
     var since = (now - latest.at) / 1000
     news = Qt.vector4d(latest.x, lineY, since < 5 ? since : -1, latest.kind)
     if (!wall.side) wall.advance()
+    if (wall.look === "mercury") leap(now, now - lag)
     if (song > 0) {
       place()
       sense(now - lag)

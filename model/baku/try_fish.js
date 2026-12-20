@@ -1,0 +1,12 @@
+import { fish, fish_maps, skin } from './fish.js';
+await ba.session.reset({ width: 1400, height: 1000, fps: 24 });
+const S = C.scene, o = await fish('char'); S.collection.objects.link(o);
+const copies = [[[0, 0, 0.3], [0, 0, 0]], [[0, 0, -0.05], [0, 0, Math.PI]], [[0, 0, -0.38], [0.75, 0, 0]]];
+copies.forEach(([l, r], i) => { const q = i ? o.copy() : o; if (i) S.collection.objects.link(q); q.location = l; q.rotation_euler = r; });
+const l = D.lights.new('key', 'SUN'); l.energy = 3; l.angle = 0.1; const lo = D.objects.new('key', l); S.collection.objects.link(lo); lo.rotation_euler = Vector([0.3, 0.8, -0.7]).to_track_quat('-Z', 'Y').to_euler();
+const w = D.worlds.new('w'); S.world = w; w.use_nodes = true; const bg = w.node_tree.nodes.get('Background'); bg.inputs[0].default_value = [0.10, 0.16, 0.18, 1]; bg.inputs[1].default_value = 1;
+const c = D.cameras.new('cam'), co = D.objects.new('cam', c); S.collection.objects.link(co); S.camera = co; co.location = [0, -3.2, 0.05]; co.rotation_euler = [Math.PI / 2 - 0.03, 0, 0]; c.lens = 85;
+S.render.engine = 'CYCLES'; S.cycles.device = 'GPU'; S.cycles.samples = 64; S.cycles.use_denoising = true;
+const a = await ba.render.frame({ path: params.out + '/fish.png', attach: 'none' });
+const m = fish_maps(), px = skin(); fs.write_bytes('t/out/shape.bin', m.bytes); fs.write_bytes('t/out/skin.bin', new Uint8Array(px.map(v => Math.round(255 * Math.sqrt(v)))));
+return { rows: m.rows, wide: m.wide, ms: a.elapsed_ms, device: a.device };

@@ -29,6 +29,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 drops1;
     vec4 drops2;
     vec4 area;     // what this part covers: left, top, right, bottom
+    vec4 leaps;    // the last two fish to leap: seconds since, and where over both walls
+    float dance;   // 1 when the fish have found their places to music
 };
 const float EYE = 6.0, F = 2146.0, CX = 1647.0, HY = 880.0; // as in model/land.py
 

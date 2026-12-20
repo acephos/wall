@@ -165,7 +165,14 @@ def crag(p, n, seed=0):
         return fbm(y / s + 0.35 * z / s, zz, o, seed + k, 0.5, ridged) * a + fbm(x / s - 0.3 * z / s, zz + 9.1, o, seed + k + 3, 0.5, ridged) * (1 - a)
     big = on(15.0, 3, 500, True); mid = on(4.6, 4, 520, True); small = on(1.3, 3, 540, False)
     blocks = np.floor(big * 3 + 0.8 * mid) / 3
-    return 2.6 * big + 1.7 * (blocks - big) + 0.62 * mid + 0.16 * small
+    # Beds that stand out over one another, and joints that run down through them
+    lay = z + 5.0 * noise(x / 46, y / 46, seed + 560) + 0.9 * noise(x / 7, y / 7, seed + 561)
+    def saw(k): f = k - np.floor(k); return np.where(f < 0.82, f / 0.82, (1 - f) / 0.18) - 0.5
+    hard = 0.35 + 0.65 * smooth(-0.3, 0.5, noise(x / 30, lay / 9, seed + 562))
+    beds = 1.15 * saw(lay / 6.2) + 0.42 * saw(lay / 1.9 + 0.3)
+    u = (x * (1 - a) + y * a)
+    joint = 1.7 * smooth(0.10, 0.0, np.abs(noise(u / 6.5 + 0.10 * lay / 6, lay / 34, seed + 563))) + 0.6 * smooth(0.12, 0.0, np.abs(noise(u / 2.1, lay / 11, seed + 564)))
+    return 1.7 * big + 1.7 * (blocks - big) + 0.55 * mid + 0.16 * small + hard * beds - joint
 
 class Land:
     def __init__(self, rounds=420):
@@ -197,7 +204,10 @@ class Land:
         # and the near left shore below the mountain
         d2 = np.sqrt(((x + 208) / 58) ** 2 + ((y - 205) / 46) ** 2) + 0.2 * fbm(x / 24, y / 24, 4, 71)
         left = 9 * smooth(1.1, 0.2, d2) - 1.0 * smooth(0.8, 1.2, d2) - 12 * smooth(1.1, 1.5, d2)
-        return np.maximum(np.maximum(m, far), np.maximum(point, left))
+        # A rock in the lake where the two monitors meet
+        d3 = np.sqrt(((x + 23.6) / 8.6) ** 2 + ((y - 95) / 4.6) ** 2) + 0.22 * fbm(x / 3.4, y / 3.4, 4, 75)
+        islet = 1.9 * smooth(1.05, 0.15, d3) - 0.5 * smooth(0.8, 1.1, d3) - 12 * smooth(1.1, 1.9, d3)
+        return np.maximum(np.maximum(m, far), np.maximum(np.maximum(point, left), islet))
 
     def height(self, x, y, fine=True):
         h = self.base(x, y)
@@ -236,4 +246,10 @@ class Land:
             if m.any():
                 c = view(x[m], y[m]); hm = h[m]
                 h = h.copy(); h[m] = np.minimum(hm, np.maximum(c, np.where(y[m] > 264, 0.15, -2)))
-        return h
+        return self.ice(x, y, h, near - w) if fine else h
+
+    def ice(self, x, y, h, near):
+        """Along the shores the lake has begun to freeze: a shelf, its edge broken. None where the fall stirs it."""
+        out = 0.55 + 1.1 * noise(x / 7.0, y / 7.0, 161) + 0.7 * noise(x / 2.3, y / 2.3, 163) + 0.3 * noise(x / 0.8, y / 0.8, 165)
+        on = (h < 0.16) & (h > -1.15 * out) & (out > 0.1) & (near > 16) & (np.hypot(x, y) < 1500)
+        return np.where(on, 0.16 + 0.03 * noise(x / 1.1, y / 1.1, 167), h)

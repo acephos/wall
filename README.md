@@ -74,22 +74,39 @@ the words of a song move below the turn on the tall one.
 
 `mercury` is a mountain lake at night, modelled, not photographed: one camera
 looks over both monitors, the mountain stands on the tall one and the lake runs
-on under the wide one. `model/` makes it with Blender, on the faster machine:
-`land.py` raises the land and wears it down with rain, `scene.py` plants and
-renders it once for each light (moon, left sky, right sky) and once more from
-under the water for the reflection, `water.py` lets 150000 drops run down it and
-notes how long each place is from the spring, `bake.py` packs all that into
-`scene/`. Render `OUT 1.0 96 tall,wide main,mirror 420`, about 14 minutes on an
-RTX 3060, then turn the PNGs into lossless webp.
+on under the wide one. `model/` makes it, on the faster machine, in two hands:
+
+- Blender with Python: `land.py` raises the land, wears it down with rain and lets
+  the shores freeze, `scene.py` gives it rock and snow, lays the stones and notes
+  where plants may stand (`ground.blend`). `water.py` lets 150000 drops run down it
+  and notes how long each place is from the spring; it needs no new run unless the
+  stream's bed changes (`water.npz`).
+- Baku (a headless Blender for agents, scripts in JavaScript): `baku/plants.js`
+  grows firs under snow, birches and grass, `baku/fish.js` models the char,
+  `baku/build.js` plants all of it and hangs the ice (`valley.blend`), and
+  `baku/render.js` renders it once for each light (moon, left sky, right sky), once
+  for color and once for distance and sway, and all that again from under the water
+  for the reflection. Baku writes no layered EXR, hence the extra pictures.
+
+`bake.py` packs all that into `scene/`; `baku/fish_out.js` writes the fish. Render
+at scale 1 with 64 samples, then turn the PNGs into lossless webp.
 
 `Scene.qml` puts it together live, in parts (`land`, `fall`, `mouth`, `shore` and
 `lake.frag`, all from `view.glsl`), as omace's chip runs short programs twice as
 fast. It lights the land in the colors of the aurora, moves the stream by its
-map, tips the lake with waves and rings, has it glow with the bass and bends the
-trees. What changes only from strip to strip, the curtains of light
+map, tips the lake with waves and rings, has it glow with the bass, stands shafts
+of light in it that the drums throw toward the far shore, and bends the trees. What changes only from strip to strip, the curtains of light
 (`aurora.glsl`) and the great swells, is worked out in `scene.vert`. `spray.*`
 throws the drops. The words of a song are light in the sky there, so the lake mirrors
 them. Everything comes from the shared clock and the same sounds, so both
 screens agree without sending a picture.
+
+The fish (`fish.*`) are true 3D bodies, not pictures: `fish.vert` reads one net of
+17 by 71 points (every second one) for each of 22 from `fish-shape.webp`, bends it as it swims and
+bends the light over it as water does. `place()` says where each one is from the
+clock alone, so a shoal leaves one wall and enters the other; with music they turn
+in a ring before each wall (`dance`). Two more leap, by the clock or with a drum
+(`leap()` in `World.qml`), `leap.vert` throws the splash and the lake rings. A fish
+on the other wall is dropped at once, or omace would pay for it.
 
 In QML a property bound to an id of its own name binds to itself and stays empty.
