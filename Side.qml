@@ -35,6 +35,7 @@ Item {
   readonly property var chats: feed.agents.active.slice(0, 2)
   readonly property int more: feed.agents.total - chats.length
   readonly property real margin: 84
+  readonly property real rise: wall.pour ? 58 : 0 // the ribbons leave more room below
 
   component Label: Text {
     textFormat: Text.PlainText
@@ -95,8 +96,17 @@ Item {
     shade: side.music ? Qt.vector4d(0.26, 0.36, 1, 1) : Qt.vector4d(0.0, 0.10, 1, 1)
     stops: Qt.vector4d(0.46, 0.80, side.wall.world.dim, air.fade)
   }
+  Ribbons {
+    visible: side.wall.pour
+    anchors.fill: parent
+    world: side.wall.world
+    cover: air.source; tint: air.fade
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+    level: true
+    sung: side.duet && side.music.lines.length > 0
+  }
   Effect {
-    visible: !side.wall.strange
+    visible: side.wall.calm
     anchors.fill: parent
     world: side.wall.world
     picture: painting
@@ -110,7 +120,7 @@ Item {
     stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, air.fade)
   }
   Dust {
-    visible: !side.wall.strange
+    visible: side.wall.calm
     anchors.fill: parent
     world: side.wall.world
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
@@ -131,7 +141,8 @@ Item {
   }
   Row {
     visible: !side.wall.strange
-    x: side.margin - 21; y: side.lineY - 416
+    x: side.margin - (side.wall.pour ? 9 : 21); y: side.lineY - (side.wall.pour ? 180 : 416)
+    scale: side.wall.pour ? 0.4 : 1; transformOrigin: Item.TopLeft
     spacing: 35
     opacity: side.joined || side.duet ? 0 : 1
     Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -141,7 +152,7 @@ Item {
 
   Song {
     x: side.margin; width: side.width - 2 * side.margin
-    y: 56; height: side.lineY - 110 - y
+    y: side.wall.pour ? 168 : 56; height: side.wall.pour ? 404 : side.lineY - 110 - y
     wall: side.wall; music: side.music; position: side.position
     shown: side.duet
   }
@@ -149,10 +160,11 @@ Item {
   // Level with the main wall's date and weather
   Item {
     x: side.margin; width: side.width - 2 * side.margin
-    y: side.lineY - 86; height: 53
+    y: side.lineY - 86 - side.rise + (side.wall.pour && side.duet ? 20 : 0); height: 53
     Label {
       visible: !side.duet
       anchors.verticalCenter: parent.verticalCenter
+      x: side.wall.pour && !side.joined ? 420 : 0 // beside the time
       text: side.joined ? side.wall.conf.name : clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
       font.pixelSize: 44; font.weight: Font.Medium
     }
@@ -196,7 +208,7 @@ Item {
   // This machine's chats
   Row {
     id: chatRow
-    x: side.margin; y: side.lineY + 40
+    x: side.margin; y: side.lineY + 40 - side.rise
     width: side.width - 2 * side.margin
     spacing: 96
     Repeater {

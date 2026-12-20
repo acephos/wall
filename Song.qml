@@ -26,7 +26,7 @@ Item {
     var most = next ? next.at : line.at + 6000
     return line.end > line.at ? Math.min(line.end, most) : Math.min(most, line.at + 900 + line.text.length * 130)
   }
-  readonly property bool centered: synced && wall !== null && wall.strange // in the great mouth
+  readonly property bool centered: synced && wall !== null && wall.lively // in the great mouth, or between the ribbons
   Binding { target: stage.wall; property: "sungHeight"; value: stage.synced && rows.count > 0 && rows.itemAt(Math.max(0, stage.current)) ? rows.itemAt(Math.max(0, stage.current)).height : 100; when: stage.wall !== null && stage.wall.side }
   Binding { target: stage.wall; property: "singing"; value: stage.voiced; when: stage.wall !== null && stage.wall.side }
   // Its words, each with the moment it begins. Without those, by their length.

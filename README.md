@@ -37,7 +37,7 @@ are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons);
 `art/compose.py` laid them out around the gap.
 
 `"look"` in omace's `wall.json` picks the look for both machines at once: `calm`
-(this painting) or `eyes`; `wall look NAME` sets it. `eyes` is `Eyes.qml`: eyes
+(this painting), `eyes` or `ribbons`; `wall look NAME` sets it. `eyes` is `Eyes.qml`: eyes
 and mouths from `shaders/eyes.*`, all watching the bugs of `shaders/bugs.*`. One
 bug flies for every chat at work, a chat that waits turns every eye red and at
 you, and with each minute one great eye opens across both monitors. `Eerie.qml` is its clock, in Instrument Serif
@@ -49,3 +49,15 @@ moves by `kick`, `snap`, `loud` and `voice`. Hits are at least 340 ms apart, so
 it thumps and does not strobe. The lyrics are sung word by word in the great
 mouth; `lyrics.py` takes their times from BetterLyrics, lrc.red, YouTube Music
 (the very recording that plays) or LRCLIB.
+
+`ribbons` is made for the two monitors as they stand, one tall and one wide:
+eight silk ribbons fall down the tall one, turn a quarter circle around the
+middle of the gap (`HUB` in `shaders/ribbons.glsl`) and run out level over the
+wide one. `Ribbons.qml` is one mesh, shaped in the vertex shader, so it costs a
+fraction of the other looks. A place on it is a lane and `u`, the way along the
+bundle, which both walls share. During a song each ribbon is a band of the
+sound: `World.recall` packs the last 2.4 seconds into eight matrices and the
+ribbons carry them along, drum hits run down them as whips, the bright edge is
+the song's place, and the ribbons part for the line that is sung. `Tower.qml`
+is the tall wall's column beside them. Alone, the tall wall lets them fall
+straight; with a song it keeps them at its edge.

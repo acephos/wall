@@ -23,8 +23,8 @@ Item {
   readonly property bool crossing: visible && linked && !song && world.pulse >= 0
   readonly property real pulse: crossing ? total * world.pulse - from : 0
 
-  // The strange wall draws the song's line itself, with its light.
-  readonly property bool given: song && world.wall.strange
+  // The strange wall draws the song's line itself, and the ribbons need none.
+  readonly property bool given: world.wall.pour || (song && world.wall.strange)
   height: 2
   opacity: linked ? 1 : 0.6
   Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }

@@ -50,7 +50,7 @@ Item {
   property vector4d low: Qt.vector4d(0, 0, 0, 0)
   property vector4d high: Qt.vector4d(0, 0, 0, 0)
   // Easy on the eyes in a dark room, a little brighter for a song
-  property real dim: wall.strange ? (wall.songLight ? 0.14 : 0.2) : wall.songLight ? 0.24 : 0.5
+  property real dim: wall.pour ? 0.04 : wall.strange ? (wall.songLight ? 0.14 : 0.2) : wall.songLight ? 0.24 : 0.5
   Behavior on dim { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
   property vector4d news: Qt.vector4d(0, 0, -1, 1)
 
@@ -92,7 +92,8 @@ Item {
   function hear(beat) {
     heard.push(beat)
     if (heard.length > 60) heard.shift()
-    if (wall.strange) listen(beat)
+    if (wall.lively) listen(beat)
+    if (wall.pour) keep(beat)
   }
   // Drum hits, found in the beats themselves, so both walls find the same ones
   // at the same time: { at, x: where on the line it strikes, power }.
@@ -151,6 +152,36 @@ Item {
     voice += (want - voice) * (want > voice ? 0.6 : 0.25)
     loud += (Math.max(bands[1], bands[2], bands[3], bands[4]) - loud) * 0.12
   }
+  // ---- What was heard lately, for the ribbons to carry along ----
+  // Every twentieth of a second by the clock, so both walls carry the same.
+  property var kept: ({})
+  property double newest: 0
+  property real phase: 0
+  property var past: { var none = Qt.matrix4x4(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0); return [none, none, none, none, none, none, none, none] }
+  function keep(beat) {
+    var step = Math.floor(beat.at / 50), had = kept[step]
+    kept[step] = had ? had.map(function(level, i) { return Math.max(level, beat.beat[i]) }) : beat.beat
+  }
+  function recall(now) {
+    var step = Math.floor(now / 50)
+    phase = now / 50 - step
+    if (step === newest) return
+    newest = step
+    for (var old in kept) if (old < step - 60) delete kept[old]
+    // Three levels to a number, sixteen numbers to a matrix
+    var all = [], last = null
+    for (var j = 47; j >= 0; j--) { // a step without news keeps a little of the one before
+      last = kept[step - j] || (last ? last.map(function(level) { return level * 0.86 }) : [0, 0, 0, 0, 0, 0, 0, 0])
+      for (var b = 0; b < 8; b++) all[j * 8 + b] = Math.round(Math.max(0, Math.min(100, last[b])) * 2.5)
+    }
+    var made = []
+    for (var m = 0; m < 8; m++) {
+      var n = []
+      for (var i = 0; i < 16; i++) { var at = (m * 16 + i) * 3; n.push(all[at] + 256 * all[at + 1] + 65536 * all[at + 2]) }
+      made.push(Qt.matrix4x4(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]))
+    }
+    past = made
+  }
   property var unsent: []
   property var bands: [0, 0, 0, 0, 0, 0, 0, 0]
 
@@ -190,12 +221,13 @@ Item {
       bands = next
       low = Qt.vector4d(next[0], next[1], next[2], next[3])
       high = Qt.vector4d(next[4], next[5], next[6], next[7])
-      if (wall.strange) pound(now)
+      if (wall.lively) pound(now)
+      if (wall.pour) recall(now - lag)
     }
   }
   Timer {
     // Quick while something crosses the screens, calm in between
-    readonly property bool crossing: world.wall.strange || world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
+    readonly property bool crossing: world.wall.lively || world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
     interval: Math.round(1000 / (crossing ? world.wall.conf.fast : world.wall.conf.fps)); repeat: true; triggeredOnStart: true
     running: world.running && Style.duration(100) > 0
     onTriggered: world.tick()

@@ -63,6 +63,9 @@ Item {
   property string told: ""
   readonly property string look: side && told ? told : conf.look
   readonly property bool strange: look === "eyes"
+  readonly property bool pour: look === "ribbons" // made for a tall monitor beside a wide one
+  readonly property bool calm: !strange && !pour
+  readonly property bool lively: strange || pour // these move with every beat
   // Together with the other machine. Wi-Fi may stumble for a moment; only when
   // it stays silent does this wall go back to standing on its own.
   property bool bonded: false
@@ -139,13 +142,13 @@ Item {
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
   readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
 
-  readonly property color ink: strange ? "#e2dbd0" : "#d3cbb8"
-  readonly property color brightInk: strange ? "#f7f1e6" : "#f5efe2"
-  readonly property color paper: strange ? "#060409" : "#12100e"
-  readonly property color accent: strange ? "#cfc4b4" : "#c9a45c"
+  readonly property color ink: pour ? "#e9e0d2" : strange ? "#e2dbd0" : "#d3cbb8"
+  readonly property color brightInk: pour ? "#fff8ec" : strange ? "#f7f1e6" : "#f5efe2"
+  readonly property color paper: pour ? "#0a0808" : strange ? "#060409" : "#12100e"
+  readonly property color accent: pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
   // The word being sung: another color with every hit on the strange wall
-  readonly property color hot: strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
-  readonly property color alert: strange ? "#ff5f4a" : Commons.Color.urgent
+  readonly property color hot: pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
+  readonly property color alert: pour ? "#ff6a4d" : strange ? "#ff5f4a" : Commons.Color.urgent
 
   readonly property string face: "Adwaita Sans"
   readonly property string serif: serifFile.font.family // the strange clock's
@@ -449,7 +452,7 @@ Item {
       property var src: artImg
       property real radius: artBox.cornerRadius
       property vector2d size: Qt.vector2d(width, height)
-      property real punch: root.strange && root.musicActive ? 1 - 0.16 * root.world.kick : 1
+      property real punch: root.lively && root.musicActive ? 1 - 0.16 * root.world.kick : 1
       property vector2d uvScale: Qt.vector2d(fill.x * punch, fill.y * punch)
       readonly property vector2d fill: {
         var iw = artImg.implicitWidth, ih = artImg.implicitHeight
@@ -659,9 +662,16 @@ Item {
             shade: !root.musicActive ? Qt.vector4d(0.0, 0.12, 1, 1) : root.duet ? Qt.vector4d(0.10, 0.22, 1, 1) : Qt.vector4d(0.42, 0.60, 1, 1)
             stops: Qt.vector4d(0.46, 0.67, root.world.dim, air.fade)
           }
+          Ribbons {
+            visible: root.pour
+            width: 1080; height: panel.height / panel.unit
+            scale: panel.unit; transformOrigin: Item.TopLeft
+            world: root.world
+            cover: air.source; tint: air.fade
+          }
           Effect {
             id: calm
-            visible: !root.strange
+            visible: root.calm
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
@@ -675,7 +685,7 @@ Item {
           }
 
           Dust {
-            visible: !root.strange
+            visible: root.calm
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
@@ -699,7 +709,7 @@ Item {
         width: 912
         scale: panel.unit; transformOrigin: Item.TopLeft
         spacing: 8
-        opacity: !root.side && root.duet ? 1 : 0
+        opacity: !root.side && root.duet && !root.pour ? 1 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
         Label {
@@ -750,9 +760,10 @@ Item {
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
           // Clock
-          Item { id: above; readonly property real drop: (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
+          Item { id: above; readonly property real drop: root.pour ? 860 : (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
           Item {
             id: dial
+            visible: !root.pour
             readonly property real size: 1 - 0.24 * clockLift.value // a little smaller over a cover
             Layout.fillWidth: true
             implicitHeight: dialRows.implicitHeight * size
@@ -794,7 +805,7 @@ Item {
             }
           }
           // Where the clock was; the cover stands here
-          Item { readonly property real room: root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { readonly property real room: root.pour ? (root.duet ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
           Item { Layout.fillHeight: true; Layout.minimumHeight: 66 }
 
@@ -814,7 +825,7 @@ Item {
                 wall: root; now: clock.date
                 about: JSON.parse(agent.modelData)[1]
                 big: root.compact ? 36 : 48
-                lines: root.chats.length > 1 || root.feed.note ? 1 : 2
+                lines: root.feed.note || root.chats.length > (root.pour && !root.musicActive ? 2 : 1) ? 1 : 2
                 before: root.compact ? 0 : root.chats.length > 1 ? 1 : 3
               }
             }
@@ -869,18 +880,24 @@ Item {
           }
         }
 
-        Still { of: dial; still: idle.resting && !root.strange; x: 84 + of.x - 24; y: 84 + of.y - 24 }
+        Still { of: dial; still: idle.resting && root.calm; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
-        // The cover, between the clock and the line
+        Loader {
+          active: root.pour
+          anchors.fill: parent
+          sourceComponent: Tower { wall: root; now: clock.date; duet: root.duet; title: root.trackTitle; artist: root.trackArtist }
+        }
+
+        // The cover, between the clock and the line, or beside the ribbons
         Rectangle { // the dimming lets a little through; not the eyes
           visible: root.strange && root.duet
           x: 280; y: 424; width: 520; height: 520; radius: 28
           color: root.paper
         }
         RoundedArt {
-          x: (1080 - width) / 2; y: 424; width: 520; height: 520
-          cornerRadius: 28
+          x: root.pour ? 84 : (1080 - width) / 2; y: root.pour ? 84 : 424; width: root.pour ? 392 : 520; height: width
+          cornerRadius: root.pour ? 6 : 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
           opacity: root.duet ? 1 : 0
           visible: opacity > 0.01
