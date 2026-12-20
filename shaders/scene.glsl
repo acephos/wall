@@ -29,7 +29,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 drops1;
     vec4 drops2;
     vec4 area;     // what this part covers: left, top, right, bottom
-    vec4 leaps;    // the last two fish to leap: seconds since, and where over both walls
+    vec4 leaps;    // the last fish to leap, two to each: seconds since, and where (x over both walls, plus
+    vec4 leaps2;   // a fraction that is how far out, see leapY)
     float dance;   // 1 when the fish have found their places to music
 };
 // Time as an angle, kept small: Intel's chip loses the fine part of a large angle, and waves came out in steps
@@ -45,7 +46,9 @@ float bandAt(float x) {
 vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0); // around the fall and its spray
 // Where a fish leaps: how far away (meters) and which way it goes, from where over both walls
-float leapY(float where) { float u = fract(where * 0.01731); return (where < 1080.0 ? 12.5 : 21.0) + 34.0 * u * u; } // near and far out over the lake, more of them near
+float leapX(float where) { return floor(where); }
+float leapY(float where) { return fract(where) * 400.0; } // World.qml picks it, wherever there is open water
+vec2 leapOf(int i) { return i == 0 ? leaps.xy : i == 1 ? leaps.zw : i == 2 ? leaps2.xy : leaps2.zw; }
 vec3 leapNeon(float where) { // to music a leaping fish is a creature of light, each its own color
     float h = fract(where * 0.6180339 + 0.37);
     vec3 c = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);

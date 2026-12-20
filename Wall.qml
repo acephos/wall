@@ -100,7 +100,7 @@ Item {
     look: side ? "" : look,
     news: world.mine,
     music: musicActive ? {
-      title: trackTitle, artist: trackArtist, art: displayArtUrl, length: trackLengthMs, playing: playerIsPlaying,
+      title: trackTitle, artist: trackArtist, art: displayArtUrl, artAt: artAt, length: trackLengthMs, playing: playerIsPlaying,
       began: startMs, at: playerIsPlaying ? 0 : livePosMs,
       lyrics: hasLyrics ? lyricsStatus : "", lines: hasLyrics ? lyricsLines : []
     } : null
@@ -255,7 +255,19 @@ Item {
   // Only render lyrics when genuinely time-synced; untimed ("plain") lyrics
   // fall back gracefully to the full-bleed visuals / hero album showcase.
   readonly property bool hasLyrics: lyricsStatus === "synced" && lyricsLines.length > 0
-  readonly property string displayArtUrl: lyricsCover || mprisArtUrl
+  // The cover shown. At a new song it waits a moment for lyrics.py's cover, so the picture changes once and
+  // not twice; then both walls change to it at artAt, by this clock, once each has it loaded.
+  property string displayArtUrl: ""
+  property double artAt: 0
+  function pickArt() {
+    var best = lyricsCover || mprisArtUrl
+    if (!musicActive) { displayArtUrl = ""; return }
+    if (best && best !== displayArtUrl) { artAt = Date.now() + 600; displayArtUrl = best }
+  }
+  Timer { id: artWait; interval: 900; onTriggered: root.pickArt() }
+  onLyricsCoverChanged: if (lyricsCover) { artWait.stop(); pickArt() }
+  onMprisArtUrlChanged: if (!artWait.running) pickArt()
+  onLyricsStatusChanged: if (lyricsStatus !== "loading" && artWait.running) { artWait.stop(); pickArt() }
 
   // Smooth local playback position clock anchored to MPRIS
   property double anchorPosMs: 0
@@ -347,6 +359,7 @@ Item {
   }
   onTrackKeyChanged: {
     if (playerIsPlaying) playedTitle = trackTitle
+    if (displayArtUrl) artWait.restart(); else pickArt()
     updateLyricsForTrack()
   }
 
@@ -364,6 +377,7 @@ Item {
   }
 
   onMusicActiveChanged: {
+    pickArt()
     if (musicActive) updateLyricsForTrack()
   }
 
@@ -495,6 +509,33 @@ Item {
     property string artUrl: ""
     property real cornerRadius: 24
     property color fallbackFill: Util.alpha(root.ink, 0.08)
+    // The next cover loads behind this one and takes its place at root.artAt, as the light does
+    property int front: 0
+    property string shownUrl: ""
+    readonly property var artImg: front === 0 ? artA : artB
+    onArtUrlChanged: load()
+    Component.onCompleted: load()
+    function load() {
+      if (artUrl === "") { shownUrl = ""; artA.source = ""; artB.source = ""; return }
+      if (artUrl === shownUrl) return
+      var back = front === 0 ? artB : artA
+      if (String(back.source) !== artUrl) back.source = artUrl
+      else if (back.status === Image.Ready) ready()
+    }
+    function ready() {
+      var wait = root.artAt - Date.now()
+      if (wait > 15 && wait < 3000) { artSwap.interval = wait; artSwap.restart() } else artSwap.go()
+    }
+    Timer {
+      id: artSwap
+      onTriggered: go()
+      function go() {
+        var back = artBox.front === 0 ? artB : artA
+        if (back.status !== Image.Ready || String(back.source) !== artBox.artUrl) return
+        artBox.front = 1 - artBox.front
+        artBox.shownUrl = artBox.artUrl
+      }
+    }
 
     Rectangle {
       anchors.fill: parent
@@ -506,12 +547,20 @@ Item {
     }
 
     Image {
-      id: artImg
-      source: artBox.artUrl
+      id: artA
       sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
       asynchronous: true
       smooth: true
       visible: false
+      onStatusChanged: if (status === Image.Ready && artBox.front !== 0 && String(source) === artBox.artUrl) artBox.ready()
+    }
+    Image {
+      id: artB
+      sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
+      asynchronous: true
+      smooth: true
+      visible: false
+      onStatusChanged: if (status === Image.Ready && artBox.front !== 1 && String(source) === artBox.artUrl) artBox.ready()
     }
 
     ShaderEffect {
@@ -716,6 +765,7 @@ Item {
         visible: !root.side
         active: !root.side && panel.visible
         art: root.musicActive ? root.displayArtUrl : ""
+        switchAt: root.artAt
         on: root.musicActive
       }
 

@@ -43,6 +43,7 @@ Item {
     readonly property vector4d drops1: scene.world.drops1
     readonly property vector4d drops2: scene.world.drops2
     readonly property vector4d leaps: scene.world.leaps
+    readonly property vector4d leaps2: scene.world.leaps2
     readonly property real dance: scene.world.dance
     readonly property var cover: scene.cover
     readonly property var grain: grainMap
@@ -112,14 +113,14 @@ Item {
     visible: scene.ready
     readonly property var shape: fishShape
     readonly property var skin: fishSkin
-    mesh: GridMesh { resolution: Qt.size(16, 22 * 71 - 1) }
+    mesh: GridMesh { resolution: Qt.size(16, 28 * 71 - 1) } // 24 fish, then a skin of light for each of the four leapers
     vertexShader: Qt.resolvedUrl("shaders/fish.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/fish.frag.qsb")
   }
   Part {
     anchors.fill: parent
-    visible: scene.ready && (scene.world.leaps.x >= 0 || scene.world.leaps.z >= 0)
-    mesh: GridMesh { resolution: Qt.size(1, 4 * 280 - 1) }
+    visible: scene.ready && (scene.world.leaps.x >= 0 || scene.world.leaps.z >= 0 || scene.world.leaps2.x >= 0 || scene.world.leaps2.z >= 0)
+    mesh: GridMesh { resolution: Qt.size(1, 4 * 560 - 1) }
     vertexShader: Qt.resolvedUrl("shaders/leap.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/spray.frag.qsb")
   }

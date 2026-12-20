@@ -46,7 +46,7 @@ def checked(state):
     if isinstance(music, dict):
         art = text(music.get("art"), 500)
         out["music"] = {"title": text(music.get("title"), 120), "artist": text(music.get("artist"), 120),
-                        "art": art if art.startswith("https://") else "",
+                        "art": art if art.startswith("https://") else "", "artAt": number(music.get("artAt"), 1e14),
                         "playing": music.get("playing") is True, "length": number(music.get("length"), 1e8),
                         # While playing, when the song began by the clock; paused, how far in it is.
                         "began": number(music.get("began"), 1e14), "at": number(music.get("at"), 1e8),

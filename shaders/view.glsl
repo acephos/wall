@@ -149,14 +149,16 @@ void main() {
                 n += (chop * 0.060 + q / r * 0.040 * sin(go * 0.9) * broken) * spread;
             }
             vec3 leapLight = vec3(0.0); // a fish of light, leaping to the music, lights the water under it
-            for (int j = 0; j < 4; j += 2) if (leaps[j] >= 0.0) { // a fish leaves the water, and falls back in a meter and a half on
-                float Y = leapY(leaps[j + 1]), way = leapWay(leaps[j + 1]), g = leaps[j] - 0.95; vec2 o = vec2((leaps[j + 1] - CX) / F * Y, Y);
-                n += ring(w, o, leaps[j] - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-leaps[j] * 0.9) * step(0.10, leaps[j]);
-                if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9);
-                if (song > 0.0 && leaps[j] < 1.6) {
-                    float a_ = leaps[j] - 0.10, high_ = max(-0.30 + 4.2 * a_ - 4.9 * a_ * a_, 0.0);
+            for (int j = 0; j < 4; j++) { vec2 L = leapOf(j); if (L.x < 0.0) continue; // a fish leaves the water, and falls back in a meter and a half on
+                float Y = leapY(L.y), way = leapWay(L.y), g = L.x - 0.95; vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
+                vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue; // nothing of it reaches this far
+                float end_ = smoothstep(3.5, 2.6, L.x); // World.qml lets a leap go at 3.5 s: its rings are gone by then
+                n += ring(w, o, L.x - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-L.x * 0.9) * step(0.10, L.x) * end_;
+                if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9) * end_;
+                if (song > 0.0 && L.x < 1.6) {
+                    float a_ = L.x - 0.10, high_ = max(-0.30 + 4.2 * a_ - 4.9 * a_ * a_, 0.0);
                     vec2 d = (w - o - vec2(way * 1.6 * a_, 0.0)) / (0.8 + 1.3 * high_); d.y *= 0.35; // a long glint toward us, as light on water lies
-                    leapLight += leapNeon(leaps[j + 1]) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, leaps[j]) * smoothstep(1.6, 1.0, leaps[j]) * (0.5 + 0.5 / (1.0 + high_));
+                    leapLight += leapNeon(L.y) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, L.x) * smoothstep(1.6, 1.0, L.x) * (0.5 + 0.5 / (1.0 + high_));
                 }
             }
             float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
@@ -191,10 +193,10 @@ void main() {
                     + tone_ * spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass)
                     + mix(hue, hue2, 0.25) * bedGlow * (0.045 + 0.40 * bass + 0.70 * pulse)) * through * 0.55 * smoothstep(0.0, 90.0, down);
             // Foam and spray drift out from under the fall
-            if (spread > 0.06) {
-                // Streaks of it ride out over the whole lake, thinning as they go
+            if (spread > 0.06 && r < 75.0) {
+                // Foam stays at the fall's foot: a few streaks of it tear away, gone within some 60 m
                 vec3 sv = texture(grain, vec2(ang * 3.2, r * 0.010 - t * 0.018)).rgb;
-                float foam = smoothstep(0.62, 0.86, sv.g * sv.r * 1.9) * spread * smoothstep(5.0, 25.0, r), c2 = sv.b;
+                float foam = smoothstep(0.62, 0.86, sv.g * sv.r * 1.9) * spread * smoothstep(5.0, 25.0, r) * smoothstep(70.0, 30.0, r), c2 = sv.b;
                 float boil = 0.0;
                 if (r < 80.0) { // lather: cells of foam that boil up under the fall and drift outward, tearing apart
                     float c1 = texture(grain, vec2(ang * 0.56, (r - t * 1.6) * 0.22)).b; c2 = texture(grain, q * 0.16 + vec2(t * 0.02, -t * 0.03) + c1 * 0.3).r;
@@ -226,12 +228,25 @@ void main() {
 #ifdef LAND
     vec4 tn = vec4(1.0);
     if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, land(l, tn, p), l.a); }
-    // Mist lies on the far water and drifts before the woods there, behind all that stands near
-    float low_ = (p.y - 872.0) / (p.y < 872.0 ? 34.0 : 16.0); low_ = exp(-low_ * low_);
-    if (low_ > 0.01) {
-        float m = 0.62 * texture(grain, vec2(p.x * 0.00042 - t * 0.0011, p.y * 0.0034 + t * 0.0006)).r + 0.38 * texture(grain, vec2(p.x * 0.0011 + t * 0.0016, p.y * 0.0075)).g;
-        m = smoothstep(0.34, 0.74, m) * low_ * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
-        col = mix(col, haze(p) * 2.1 + vec3(0.012, 0.016, 0.022), 0.62 * m);
+    // Mist lies on the far water where it meets the far shore, in two banks: a far one hugging the shore in
+    // small slow puffs and rising in wisps before the woods, and a nearer one lower down, in larger billows
+    // that drift faster, as nearer things seem to. Each folds and rolls along at its own pace, and their tops
+    // catch the light. Only what stands far off is behind them.
+    float line_ = level > 0.5 ? 792.0 : 866.0;
+    for (int b_ = 0; b_ < 2; b_++) {
+        float near_ = float(b_), dy = p.y - line_ - near_ * (level > 0.5 ? 78.0 : 52.0);
+        float lay = dy < 0.0 ? exp(dy / mix(30.0, 22.0, near_)) : exp(-dy * dy / (2.0 * mix(40.0, 60.0, near_) * mix(40.0, 60.0, near_)));
+        if (lay < 0.015) continue;
+        float sc = mix(1.5, 0.6, near_), go = mix(0.7, 1.8, near_);
+        vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + near_ * vec2(0.37, 0.61);
+        float w1 = texture(grain, m0 * 0.55 + vec2(t * 0.0021, -t * 0.0007) * go).r, w2 = texture(grain, m0 * 0.5 - vec2(t * 0.0013, 0.0) * go).g;
+        vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5; // the banks fold over
+        float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
+        float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
+        float thick = (0.22 + 1.1 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0); // above the shore only the puffs rise
+        float m = (1.0 - exp(-mix(1.5, 0.9, near_) * thick * lay)) * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
+        vec3 mist = haze(p) * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) * mix(1.0, 0.8, near_) + vec3(0.010, 0.013, 0.018);
+        col = mix(col, mist, min(m, mix(0.50, 0.32, near_))); // thin: the far shore always shows through
     }
 #endif
 

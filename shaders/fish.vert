@@ -17,7 +17,8 @@ layout(location = 5) flat out vec4 neon;  // a leaper's own light, while music p
 layout(binding = 1) uniform sampler2D cover;
 layout(binding = 2) uniform sampler2D grain;
 layout(binding = 3) uniform sampler2D shape;
-const int WIDE = 17, ROWS = 71, FISH = 22; // every second point round it is plenty at this size
+const int WIDE = 17, ROWS = 71, FISH = 24; // the last four are for leaping
+const int LEAPERS = 4; // every second point round it is plenty at this size
 const float TURN = 6.2831853;
 
 float h(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
@@ -69,18 +70,19 @@ vec3 place(int k, float s) {
     return mix(vec3(calm, deep), mill, dance);
 }
 void main() {
-    int k = (gl_VertexIndex / WIDE) / ROWS, row = (gl_VertexIndex / WIDE) % ROWS, col = gl_VertexIndex % WIDE * 2;
+    int k = (gl_VertexIndex / WIDE) / ROWS, shell_ = k >= FISH ? 1 : 0; if (shell_ == 1) k -= LEAPERS; // after the fish, a skin of light about each leaper
+    int row = (gl_VertexIndex / WIDE) % ROWS, col = gl_VertexIndex % WIDE * 2;
     // Those on the other wall, or out of the water only now and then, cost nothing here
-    vec3 at3 = vec3(0.0); float since = k == FISH - 1 ? leaps.x : leaps.z;
-    bool gone = k >= FISH - 2 ? since < 0.0 || since > 1.6 : false;
-    if (k < FISH - 2) { at3 = place(k, t); float sx = CX + F * at3.x / at3.y; gone = sx < off.x - 140.0 || sx > off.x + size.x + 140.0; }
+    vec3 at3 = vec3(0.0); vec2 L = k >= FISH - LEAPERS ? leapOf(FISH - 1 - k) : vec2(-1.0); float since = L.x;
+    bool gone = k >= FISH - LEAPERS ? since < 0.0 || since > 1.6 || (shell_ == 1 && song <= 0.0) : false;
+    if (k < FISH - LEAPERS) { at3 = place(k, t); float sx = CX + F * at3.x / at3.y; gone = sx < off.x - 140.0 || sx > off.x + size.x + 140.0; }
     if (gone) { gl_Position = vec4(-3.0, -3.0, 0.0, 1.0); skinAt = vec2(0.0); normal = spot = hue = neon = vec4(0.0); finned = 0.0; return; }
     vec3 hi = texelFetch(shape, ivec2(col, row), 0).rgb, lo = texelFetch(shape, ivec2(col, row + ROWS), 0).rgb;
     vec3 q = (hi * 255.0 * 256.0 + lo * 255.0) / 65535.0 - 0.5; q.yz *= 0.5;
     vec3 n = texelFetch(shape, ivec2(col, row + 2 * ROWS), 0).rgb * 2.0 - 1.0, v = texelFetch(shape, ivec2(col, row + 3 * ROWS), 0).rgb;
     skinAt = vec2(float(col) / 32.0, (v.r * 255.0 * 256.0 + v.g * 255.0) / 65535.0); finned = v.b;
-    bool leaper = k >= FISH - 2;
-    float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = k == FISH - 1 ? leaps.x : leaps.z, where = k == FISH - 1 ? leaps.y : leaps.w;
+    bool leaper = k >= FISH - LEAPERS;
+    float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = L.x, where = L.y;
     float head, pitch = 0.0, roll, air = 0.0, speed = 1.0, sway = 1.0;
     vec3 next = vec3(0.0);
     if (!leaper) {
@@ -92,9 +94,10 @@ void main() {
     } else {
         // A real leap: about 4.2 m/s up and 1.6 m/s on, gravity brings it back in under a second
         float a = age - 0.10, y = leapY(where), way = leapWay(where);
-        at3 = vec3((where - CX) / F * y + way * 1.6 * a, y, -(-0.30 + 4.2 * a - 4.9 * a * a)); // z here is depth, as for the rest
+        at3 = vec3((leapX(where) - CX) / F * y + way * 1.6 * a, y, -(-0.30 + 4.2 * a - 4.9 * a * a)); // z here is depth, as for the rest
         head = way > 0.0 ? 0.0 : 3.14159; pitch = atan(4.2 - 9.8 * a, 1.6) * 0.95; roll = way * (0.15 + 0.5 * a);
-        air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = mix(0.70, 1.10, song); // to music, a larger creature of light sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
+        air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = mix(0.70, 1.10, song); // to music, a larger creature of light
+        sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
         if (age < 0.0 || age > 1.6) long_ = 0.0;
     }
     // Swimming: a wave runs back along it, widest at the tail; it beats as fast as it swims
@@ -109,6 +112,7 @@ void main() {
     q = vec3(cp * q.x - sp * q.z, q.y, sp * q.x + cp * q.z); n = vec3(cp * n.x - sp * n.z, n.y, sp * n.x + cp * n.z);
     q = vec3(ch * q.x - sh * q.y, sh * q.x + ch * q.y, q.z) * long_; // meters
     n = vec3(ch * n.x - sh * n.y, sh * n.x + ch * n.y, n.z);
+    if (shell_ == 1) q += n * max(0.05, 2.2 * at3.y / F); // its skin of light, a few centimeters out (never under two pixels)
     // Where it is seen: from 6 m above the water. Under it, light bends at the surface, so it looks
     // shallower than it is, and the waves shift it about.
     vec3 w3 = vec3(at3.x + q.x, at3.y + q.y, (air > 0.5 ? -at3.z : -at3.z * 0.72) + q.z);
@@ -121,7 +125,7 @@ void main() {
         normal = vec4(n, -depth); spot = vec4(w3.xy, depth, p.y);
     }
     hue = vec4(accent(), air);
-    neon = vec4(leapNeon(where), leaper ? song : 0.0);
-    if (long_ == 0.0) p = vec2(-9.0);
+    neon = vec4(leapNeon(where), leaper ? song : 0.0) * vec4(1.0, 1.0, 1.0, shell_ == 1 ? -1.0 : 1.0);
+    if (long_ == 0.0 || (shell_ == 1 && air < 0.5)) p = vec2(-9.0);
     gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
 }

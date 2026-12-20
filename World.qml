@@ -129,33 +129,47 @@ Item {
   property vector4d drops2: Qt.vector4d(-1, 0, -1, 0)
   property vector4d soft0: Qt.vector4d(0, 0, 0, 0)      // the eight bands, followed softly
   property vector4d soft1: Qt.vector4d(0, 0, 0, 0)
-  // A fish leaps now and then by the clock, and with some of the drums: seconds since the last two, and where.
+  // A fish leaps now and then by the clock, and with many of the drums: seconds since the last four, and where.
+  // Where is x over both walls plus a fraction that is how far out (meters / 400), anywhere there is open water
   property vector4d leaps: Qt.vector4d(-1, 0, -1, 0)
-  readonly property real leapt: 4.4
-  property real dance: 0 // the fish keep to their own ways, music or not
+  property vector4d leaps2: Qt.vector4d(-1, 0, -1, 0)
+  // How far out the open water reaches, every 45 units from x = 15 (from the land maps, kept short of the
+  // shore and of the fall's pool); the tall wall to 1080, the wide from 1149
+  readonly property var tallWater: [55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 55, 90, 84, 84, 73, 73, 73, 79, 80]
+  readonly property var wideWater: [80, 80, 73, 73, 73, 83, 320, 320, 320, 227, 148, 148, 117, 117, 117, 122, 122, 320, 320, 162, 162, 162, 182, 216, 72, 72, 65, 65, 63, 63, 57, 55, 55, 55, 55, 61, 61, 82, 82, 81, 81, 80, 80, 80, 80, 80, 79, 79]
+  readonly property real leapt: 3.5
+  property real dance: 0 // the school keeps to its own ways, music or not
+  function leapSpot(n) {
+    var x = n % 3010, tall = x < 960; x = tall ? 60 + x : 1190 + (x - 960)
+    var table = tall ? tallWater : wideWater, i = Math.max(0, Math.min(table.length - 1, Math.round((x - (tall ? 15 : 1149)) / 45)))
+    var near = tall ? 12.5 : 21, far = Math.max(table[i], near + 4), u = (n * 7919 % 9973) / 9973
+    var y = near * Math.pow(far / near, u) // as even over the screen as over the lake: far ones are smaller, closer together
+    return x + Math.min(y, 399) / 400
+  }
   function leap(now, sounded) {
-    var wish = [], found = [], place = function(n) { var x = n % 3010; return x < 960 ? 60 + x : 1190 + (x - 960) } // anywhere across both walls
-    // Some drums throw a fish out of the water, at random: only the leap answers the music, never the school
+    var wish = [], found = []
+    // Many drums throw a fish out of the water, at random: only the leap answers the music, never the school
     if (song > 0) for (var i = rings.length - 1; i >= 0; i--) {
       var age = (sounded - rings[i]) / 1000
-      if (age >= 0 && age < leapt && rings[i] * 7919 % 101 < 30) wish.push([age, place(rings[i] * 104729 % 99991)])
+      if (age >= 0 && age < leapt && rings[i] * 7919 % 101 < 60) wish.push([age, leapSpot(rings[i] * 104729 % 99991)])
     }
     for (var back = 0; back < 2; back++) { // and now and then, music or not
-      var turn = Math.floor(now / 9000) - back, since = (now - turn * 9000 - 500 - turn * 6151 % 6500) / 1000
-      if (since >= 0 && since < leapt) wish.push([since, place(turn * 7919 % 99991)])
+      var turn = Math.floor(now / 4000) - back, since = (now - turn * 4000 - 300 - turn * 6151 % 2800) / 1000
+      if (since >= 0 && since < leapt) wish.push([since, leapSpot(turn * 7919 % 99991)])
     }
-    // Two can be in the air and ringing at once. So time is cut in turns of 3 s, and a turn takes only the
-    // first leap that comes in its first half: that never changes once seen, so no leap is cut short or
-    // starts halfway, and any two kept are far enough apart that a third never needs a place.
+    // Four can be in the air and ringing at once. Time is cut in turns of 1.2 s and a turn takes only its
+    // first leap: that never changes once seen, so none is cut short or starts halfway, and the 3.5 s a leap
+    // lasts never spans more than four turns.
     var turns = {}
     for (var k = 0; k < wish.length; k++) {
-      var start = now - wish[k][0] * 1000, slot = Math.floor(start / 3000)
-      if (start - slot * 3000 < 1500 && (!(slot in turns) || turns[slot][0] < wish[k][0])) turns[slot] = wish[k]
+      var slot = Math.floor((now - wish[k][0] * 1000) / 1200)
+      if (!(slot in turns) || turns[slot][0] < wish[k][0]) turns[slot] = wish[k]
     }
     var kept = Object.keys(turns).map(function(key) { return turns[key] }).sort(function(a, b) { return a[0] - b[0] })
-    for (k = 0; k < kept.length && found.length < 4; k++) found.push(kept[k][0], kept[k][1])
-    while (found.length < 4) found.push(-1, 0)
+    for (k = 0; k < kept.length && found.length < 8; k++) found.push(kept[k][0], kept[k][1])
+    while (found.length < 8) found.push(-1, 0)
     leaps = Qt.vector4d(found[0], found[1], found[2], found[3])
+    leaps2 = Qt.vector4d(found[4], found[5], found[6], found[7])
   }
   function ripple(now) {
     var r = [], d = [], i

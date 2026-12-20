@@ -84,6 +84,7 @@ Item {
     id: air
     active: side.active
     art: side.music ? side.music.art : ""
+    switchAt: side.music ? side.music.artAt - side.wall.skew : 0 // the main wall's moment, by this clock
     on: side.music !== null
     fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
   }

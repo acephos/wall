@@ -106,8 +106,11 @@ The lake programs add it under the surface: threads of living light near the sur
 deeper down, both bent by the waves, sparks where the water is stirred, and the bed itself glowing in
 patches in the cover's color. Music does not make waves: the bass lights the whole bed and makes the
 threads blaze, and every drum sends a ring of light out from under the fall. The fall's push spreads
-over the whole lake as chop and broken rings, with streaks of foam riding out on it and lather boiling
-up where it lands. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
+over the whole lake as chop and broken rings; foam stays at its foot, lather boiling up where it lands
+and a few streaks torn away within some 60 m. Mist lies on the far water in two banks, a far one of
+small slow puffs against the shore and a nearer one of larger, faster billows. A new cover loads
+behind the shown one (`Atmosphere.qml`, `RoundedArt`) and both walls cross over to it at `artAt`, a
+moment the main wall picks; at a new song it waits up to 0.9 s for lyrics.py's cover, so it changes once. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
 the near shore is soft, the fall sharp. The fall glows in threads that run down with the water; mist boils up
 from its foot, hidden by what stands nearer (the land maps' distance, `tone` alpha).
 

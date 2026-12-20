@@ -12,6 +12,12 @@ layout(binding = 2) uniform sampler2D grain;
 layout(binding = 4) uniform sampler2D skin;
 void main() {
     vec3 n = normalize(normal.xyz); bool air = hue.w > 0.5;
+    if (neon.w < 0.0) { // the skin of light about a leaper: nothing straight on, brightest just off its outline, gone at its edge
+        if (normal.w < 0.0) discard;
+        float d_ = dot(n, vec3(0.0, -1.0, 0.1)); if (finned < 0.5 && d_ < 0.0) discard;
+        float f_ = abs(d_), g = pow(1.0 - f_, 1.4) * smoothstep(0.0, 0.40, f_);
+        fragColor = vec4(neon.rgb * g * 1.5 * -neon.w, 0.0) * qt_Opacity; return; // added to what is behind it
+    }
     vec3 eye = air ? vec3(0.0, -1.0, 0.1) : vec3(0.0, -0.72, 0.69);
     float facing = dot(n, eye);
     if (finned < 0.5 && facing < 0.0) discard; // the far side of it
@@ -43,6 +49,7 @@ void main() {
         vec3 glowing = c * 0.15 + tone * tone * (0.22 + 0.45 * scales + 0.75 * rim + 0.55 * finned) * shimmer; // deep, saturated light, never white
         c = mix(c, glowing, neon.w); a = mix(a, max(a, 0.9), neon.w);
     }
+    if (air) c *= mix(1.0, 0.5, smoothstep(50.0, 320.0, spot.y)); // far out, the night air dims it
     c = pow(1.0 - exp(-c * 2.3), vec3(1.0 / 2.2));
     fragColor = vec4(c * a, a) * qt_Opacity;
 }
