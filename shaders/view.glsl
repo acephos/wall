@@ -74,8 +74,9 @@ vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.14, 0.17, 0.20) 
 vec3 land(vec4 l, vec4 c, vec2 p) {
     vec3 v = l.rgb / max(l.a, 0.004); v *= v;
     // Deep night: a thin moon, and the aurora, which may brighten with the music but never turns it to day
-    vec3 light = v.r * vec3(0.36, 0.46, 0.66) * lights.z * 0.15 + (v.g * hue * min(lights.x, 0.8) + v.b * hue2 * min(lights.y, 0.8)) * 0.085;
+    vec3 light = v.r * vec3(0.36, 0.46, 0.66) * lights.z * 0.15 + (v.g * hue * min(lights.x, 0.8) + v.b * hue2 * min(lights.y, 0.8)) * 0.07;
     light += GLOW * hue * (0.08 + 0.30 * song * (low.x + 0.6 * kick)) * exp(-max(HY - p.y, 0.0) / 38.0) * v.r; // the glowing lake lights its shore
+    light = light * light / (light + 0.06) * 0.85; // what is barely lit falls into shadow; only what the light finds shows
     float clear = c.a;
     vec3 k = c.rgb / max(clear, 0.004);
     return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
@@ -157,12 +158,22 @@ void main() {
             // The light in the water, under its surface
             float bass = song * (0.95 * low.x * low.x + 0.20 * low.y + 0.45 * kick);
             float stir = clamp(length(n - calm) * 14.0, 0.0, 1.0) + near * 0.8 + spread * 0.55;
-            vec2 wv = w + n * 30.0, wd = w * 0.92 + n * 75.0 + vec2(13.0, 7.0); // the deeper the light, the more the waves bend it
+            vec2 wv = w + n * 30.0; // the light in the water, bent by the waves
             float v1 = texture(grain, wv * 0.0125 + vec2(t * 0.0016, -t * 0.0012)).r, v2 = texture(grain, wv * 0.0290 + vec2(-t * 0.0030, t * 0.0022) + v1 * 0.10).g;
             float thread = max(1.0 - abs(v1 * 1.1 + v2 * 0.9 - 1.0) * 10.0, 0.0); thread *= thread * thread;
-            float d1 = texture(grain, wd * 0.0110 + vec2(-t * 0.0011, t * 0.0009)).g;
-            float under = max(1.0 - abs(d1 * 2.0 - 1.0) * 4.0, 0.0); under *= under;
-            float bedGlow = 0.12 + 0.88 * smoothstep(0.30, 0.85, d1) * (0.55 + 0.45 * v1); // the bed itself glows in the cover's color, in patches; every beat lights the whole lake from below
+            // The bed glows, and is seen through the water. It shelves up to the banks (where land is near
+            // on the map) and falls away to some 8 m out in the lake. Seen from above, the waves bend it more
+            // the deeper it lies; the water dims it along the way the light comes up, and softens it.
+            float shelf = uv.y < 1.0 ? textureLod(lit, uv, 4.0).a * 0.6 + textureLod(lit, uv, 6.0).a * 0.8 : 0.0;
+            float depth = mix(4.0, 0.30, smoothstep(0.0, 0.50, shelf)) + 5.0 * near; // meters
+            float cosI = EYE / sqrt(EYE * EYE + dist * dist), sinT = sqrt(1.0 - cosI * cosI) / 1.33;
+            float path = depth / sqrt(1.0 - sinT * sinT); // the way up through the water, as it is bent at the surface
+            vec2 wb = w + n * (3.0 + 9.0 * depth) * dist / EYE * 0.08; // where on the bed this is, through the waves
+            float soft = log2(1.0 + depth * 0.6); // the deeper, the more the water blurs it
+            float pebble = texture(grain, wb * 0.42, soft).b, vein = texture(grain, wb * 0.11 + vec2(t * 0.0009, -t * 0.0007), soft * 0.7).r;
+            vein = max(1.0 - abs(vein * 2.0 - 1.0) * 5.0, 0.0); vein *= vein; // veins of brighter light in the bed
+            float stones = smoothstep(0.40, 0.60, pebble); // stones, with dark silt between
+            float bedGlow = (0.12 + 0.88 * stones) * (0.30 + 2.2 * vein) * exp(-path * 0.16);
             float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
             spark = smoothstep(0.34, 0.62, spark) * far;
             float pulse = 0.0; // every drum sends a ring of light out over the lake from under the fall
@@ -170,10 +181,9 @@ void main() {
             pulse *= song;
             float through = (1.0 - mirror) * 1.35; // light from under the surface gets out where it is not reflected
             vec3 tone_ = mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2));
-            vec3 glow = (tone_ * 1.2 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + vec3(0.35, 0.48, 0.55) * thread * thread * (0.08 + 0.4 * bass)
+            vec3 glow = (tone_ * 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + vec3(0.35, 0.48, 0.55) * thread * thread * (0.08 + 0.4 * bass)
                     + tone_ * spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass)
-                    + mix(tone_, hue2, 0.5) * under * (0.015 + 0.16 * bass + 0.35 * pulse)
-                    + mix(hue, hue2, 0.25) * bedGlow * (0.014 + 0.17 * bass + 0.40 * pulse)) * through * 0.55 * smoothstep(0.0, 90.0, down);
+                    + mix(hue, hue2, 0.25) * bedGlow * (0.045 + 0.40 * bass + 0.70 * pulse)) * through * 0.55 * smoothstep(0.0, 90.0, down);
             // Foam and spray drift out from under the fall
             if (spread > 0.06) {
                 // Streaks of it ride out over the whole lake, thinning as they go
@@ -200,7 +210,7 @@ void main() {
             if (lb.a > 0.004) shown = mix(shown, land(lb, texture(toneBelow, b), m), lb.a);
             shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
             vec3 deep = vec3(0.0012, 0.0026, 0.0040) + hue * 0.0045 + hue2 * 0.0012; // the water itself has the cover's color
-            col = mix(deep, shown * 0.72, mirror); // dark water gives back less than a mirror
+            col = mix(deep, shown * 0.55, mirror); // dark water gives back less than a mirror
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
             col += (hue * lights.x + hue2 * lights.y * 0.6) * glint * 0.035;
@@ -283,7 +293,7 @@ void main() {
     col += written(p);
 #endif
     col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
-    col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.72 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
+    col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.45 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
     col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
 
     col = 1.0 - exp(-col * 2.3);

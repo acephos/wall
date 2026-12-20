@@ -54,7 +54,7 @@ Item {
     asynchronous: true
     visible: false
   }
-  Plate { id: litMap; name: scene.side + "-lit" }
+  Plate { id: litMap; name: scene.side + "-lit"; mipmap: true } // blurred, it says how near the bank is
   Plate { id: toneMap; name: scene.side + "-tone" }
   Plate { id: lifeMap; name: scene.side + "-life" }
   Plate { id: litBelowMap; name: scene.side + "-below-lit" }
