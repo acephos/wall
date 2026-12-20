@@ -844,8 +844,8 @@ Item {
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
-          // Clock
-          Item { id: above; readonly property real drop: root.tallLayout ? 860 : (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
+          // Clock / top clearance — staged walls keep chats strictly below LinkLine (y = 1176)
+          Item { id: above; readonly property real drop: root.staged ? 1096 : root.pour ? 860 : (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
           Item {
             id: dial
             visible: !root.tallLayout
@@ -890,7 +890,7 @@ Item {
             }
           }
           // Where the clock was; the cover stands here
-          Item { readonly property real room: root.tallLayout ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { readonly property real room: root.staged ? (root.solo ? 220 : 0) : root.pour ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
           Item { Layout.fillHeight: true; Layout.minimumHeight: root.solo ? 24 : 66 }
 

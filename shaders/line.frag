@@ -1,6 +1,12 @@
 #version 440
-// The line of light between the walls: the line, the song so far, the pulse
-// that crosses and this machine's node. LinkLine.qml says where they are.
+// The continuous cross-monitor player & link line.
+// style 0: classic calm line
+// style 1: clockwork — taut brass harpsichord wire + engraved ticks + rotating sun-wheel playhead
+// style 2: prism     — chromatic 3-filament refracted laser fiber + diamond crystal playhead
+// style 3: mercury   — glossy liquid-mercury wave filament + trailing specular bead playhead
+// style 4: tectonic  — live volcanic seismograph trace + incandescent magma epicenter playhead
+// style 5: synapse   — dual myelinated neural strands firing action potentials + pulsing ganglion playhead
+
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -8,57 +14,227 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec2 size;
-    float node;       // x of the node
-    float nodeFirst;  // 1: the line runs right from the node, 0: left to it
+    float fromX;      // world X offset of this screen
+    float node;       // x of this monitor's endpoint node
+    float nodeFirst;  // 1: line runs right from node, 0: left to node
     float linked;
     float song;
-    float head;       // x of how far the song is
-    float pulse;      // x of the pulse
-    float way;        // 1 rightward, -1 leftward, 0 no pulse
-    float near;       // how close the pulse is to the node, 0 to 1
+    float head;       // local x of playhead
+    float pulse;      // local x of idle sync pulse
+    float way;        // 1 rightward, -1 leftward, 0 none
+    float near;       // proximity of idle pulse to node
+    float style;      // 0..5
+    float t;
+    float kick;
+    float snap;
+    float voice;
+    float loud;
+    vec4 low;
+    vec4 high;
+    vec4 string0;
+    vec4 string1;
+    vec4 string2;
+    vec4 waves;
+    vec4 claps;
     vec4 ink;
     vec4 accent;
 };
 
-const vec4 PALE = vec4(1.0, 0.953, 0.839, 1.0); // #fff3d6
-const vec4 DARK = vec4(0.071, 0.063, 0.055, 1.0); // #12100e
+const vec4 PALE = vec4(1.0, 0.965, 0.88, 1.0);
+const vec4 DARK = vec4(0.055, 0.050, 0.048, 1.0);
+const float PI = 3.14159265;
 
 vec4 light = vec4(0.0);
 void lay(vec4 color, float cover) {
-    color *= cover * qt_Opacity;
+    color *= clamp(cover, 0.0, 1.0) * qt_Opacity;
     light = color + light * (1.0 - color.a);
+}
+
+float hash11(float x) {
+    return fract(sin(x * 127.1) * 43758.5453);
+}
+
+// Smooth standing-wave string displacement driven by World.qml's plucked notes & 8 FFT bands.
+float acousticWave(float wx, float along, float env) {
+    // Low/mid/high note string harmonics (same world X across both monitors!)
+    float s0 = (string0.x * sin(wx * 0.0055) + string0.y * sin(wx * 0.0110) + string0.z * sin(wx * 0.0165)) * 13.0;
+    float s1 = (string1.x * sin(wx * 0.014 + 1.2) + string1.y * sin(wx * 0.023 - 0.7) + string1.z * sin(wx * 0.032)) * 11.0;
+    float s2 = (string2.x * sin(wx * 0.036 + 2.1) + string2.y * sin(wx * 0.052) + string2.z * sin(wx * 0.068)) * 8.0;
+
+    // Continuous multi-band traveling harmonic wave so it NEVER goes flat between note onsets
+    float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0075 - t * 6.5) * 14.0;
+    float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.019 + t * 9.2) * 10.5;
+    float treb = (high.x * 0.6 + high.y * 0.8 + snap * 1.1) * sin(wx * 0.048 - t * 16.0) * 6.5;
+
+    // Kick ripple traveling outward from playhead
+    float kWave = 0.0;
+    float dHead = abs((wx - fromX) - head);
+    for (int i = 0; i < 2; i++) {
+        float age = waves[i];
+        if (age >= 0.0 && age < 1.4) {
+            float rad = age * 1250.0;
+            kWave += sin((dHead - rad) * 0.045) * exp(-abs(dHead - rad) * 0.009) * smoothstep(1.4, 0.05, age) * 16.0;
+        }
+    }
+
+    // Clamp amplitude gracefully near screen endpoints so the wire stays anchored to the nodes!
+    float anchor = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.96, along);
+    return clamp((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env, -34.0, 34.0);
 }
 
 void main() {
     vec2 p = vec2(qt_TexCoord0.x * size.x, (qt_TexCoord0.y - 0.5) * size.y);
-    float px = fwidth(p.x);
-    float high = abs(p.y);
-    // Most of the strip is empty
-    if (high > 2.0 && abs(p.x - node) > 24.0 && abs(p.x - (song > 0.5 ? head : pulse)) > 28.0) discard;
+    float px = max(fwidth(p.x), 0.75);
     float first = nodeFirst > 0.5 ? node : 0.0;
     float last = nodeFirst > 0.5 ? size.x : node;
+    float wx = fromX + p.x;
+    float along = clamp((wx - 93.0) / 3117.0, 0.0, 1.0);
+    bool inSpan = (p.x >= first && p.x <= last);
 
-    if (high < 2.0) {
-        if (p.x > first && p.x < last) {
-            float along = (p.x - first) / (last - first);
-            // Away: the line fades out before it reaches the other screen.
-            if (high < 1.0) lay(linked > 0.5 ? accent * (song > 0.5 ? 0.28 : 0.55) : ink * 0.3 * (nodeFirst > 0.5 ? 1.0 - along : along), 1.0);
+    // Classic style 0 (calm wall) — original fast path
+    if (style < 0.5) {
+        float highY = abs(p.y);
+        if (highY > 2.5 && abs(p.x - node) > 24.0 && abs(p.x - (song > 0.5 ? head : pulse)) > 28.0) discard;
+        if (highY < 2.0 && inSpan) {
+            float locAlong = (p.x - first) / max(last - first, 1.0);
+            if (highY < 1.0) lay(linked > 0.5 ? accent * (song > 0.5 ? 0.28 : 0.55) : ink * 0.3 * (nodeFirst > 0.5 ? 1.0 - locAlong : locAlong), 1.0);
             if (song > 0.5 && p.x < head) lay(accent, 1.0);
+            float behind = (pulse - p.x) * way;
+            if (behind > 0.0 && behind < 420.0) lay(PALE * (1.0 - behind / 420.0), 1.0);
         }
-        float behind = (pulse - p.x) * way;
-        if (behind > 0.0 && behind < 420.0) lay(PALE * (1.0 - behind / 420.0), 1.0);
+        if (song > 0.5) {
+            float d = length(p - vec2(head, 0.0));
+            lay(accent * 0.30, exp(-d * d / 130.0));
+            lay(PALE, clamp(0.5 - (d - 7.0) / px, 0.0, 1.0));
+        }
+        if (way != 0.0) lay(PALE, clamp(0.5 - (length(p - vec2(pulse, 0.0)) - 5.0) / px, 0.0, 1.0));
+        float d = length(p - vec2(node, 0.0));
+        lay(accent * 0.32 * near, clamp(0.5 - (d - 23.0) / px, 0.0, 1.0));
+        float r = song > 0.5 ? 5.0 : 9.0;
+        vec4 fill = linked > 0.5 ? accent : mix(DARK, ink * 0.5, clamp(0.5 + (d - r + 3.0) / px, 0.0, 1.0));
+        lay(fill, clamp(0.5 - (d - r) / px, 0.0, 1.0));
+        fragColor = light;
+        return;
     }
-    if (song > 0.5) {
-        float d = length(p - vec2(head, 0.0));
-        lay(accent * 0.30, exp(-d * d / 130.0)); // a soft glow
-        lay(PALE, clamp(0.5 - (d - 7.0) / px, 0.0, 1.0));
-    }
-    if (way != 0.0) lay(PALE, clamp(0.5 - (length(p - vec2(pulse, 0.0)) - 5.0) / px, 0.0, 1.0));
 
-    float d = length(p - vec2(node, 0.0));
-    lay(accent * 0.32 * near, clamp(0.5 - (d - 23.0) / px, 0.0, 1.0));
-    float r = song > 0.5 ? 5.0 : 9.0;
-    vec4 fill = linked > 0.5 ? accent : mix(DARK, ink * 0.5, clamp(0.5 + (d - r + 3.0) / px, 0.0, 1.0));
-    lay(fill, clamp(0.5 - (d - r) / px, 0.0, 1.0));
+    // =========================================================================
+    // BESPOKE REACTIVE PLAYER LINES FOR THE 5 ARCHITECTURAL STAGE WALLS
+    // =========================================================================
+    bool played = song > 0.5 && p.x <= head;
+    float playEnv = song > 0.5 ? (played ? 1.0 : 0.26) : 0.08;
+    float yOff = inSpan ? acousticWave(wx, along, playEnv) : 0.0;
+    float headY = song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0;
+
+    if (inSpan) {
+        if (style < 1.5) {
+            // 1. CLOCKWORK: Taut vibrating brass wire + engraved vernier ticks along played span
+            float dLine = abs(p.y - yOff);
+            float core = smoothstep(2.6 + 1.4 * kick, 0.6, dLine);
+            float glow = exp(-dLine * 0.16) * (played ? 0.55 + 0.55 * loud : 0.16);
+            // Precision vernier tick marks along the baseline
+            float tickPos = fract(wx / 28.0);
+            float isMajor = step(0.8, fract(wx / 140.0));
+            float tickH = isMajor > 0.5 ? 8.5 : 4.5;
+            float tick = smoothstep(0.08, 0.02, abs(tickPos - 0.5)) * smoothstep(tickH, tickH - 1.5, abs(p.y));
+            lay(accent, tick * (played ? 0.52 : 0.16));
+            lay(accent, glow);
+            lay(mix(accent, PALE, played ? 0.55 + 0.35 * voice : 0.12), core * (played ? 1.0 : 0.38));
+        } else if (style < 2.5) {
+            // 2. PRISM: 3 refracted chromatic spectral laser filaments oscillating with low / mid / high
+            float yR = yOff * 1.18 + sin(wx * 0.015 - t * 7.0) * (3.5 + 8.0 * low.y) * playEnv;
+            float yG = yOff;
+            float yB = yOff * 0.84 - sin(wx * 0.024 + t * 10.5) * (3.5 + 8.0 * high.x) * playEnv;
+            float dR = abs(p.y - yR), dG = abs(p.y - yG), dB = abs(p.y - yB);
+            vec3 spec = vec3(1.0, 0.32, 0.42) * (smoothstep(2.4, 0.5, dR) + exp(-dR * 0.18) * 0.45)
+                      + vec3(0.32, 0.96, 0.72) * (smoothstep(2.4, 0.5, dG) + exp(-dG * 0.18) * 0.45)
+                      + vec3(0.42, 0.68, 1.00) * (smoothstep(2.4, 0.5, dB) + exp(-dB * 0.18) * 0.45);
+            lay(vec4(spec, clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0)), played ? 1.0 : 0.34);
+        } else if (style < 3.5) {
+            // 3. MERCURY: Thick glossy undulating liquid-mercury filament with specular crest highlights
+            float ripple = sin(wx * 0.022 - t * 6.2) * (3.0 + 7.5 * low.y) * playEnv;
+            float dy = p.y - (yOff * 0.85 + ripple);
+            float thickness = (played ? 3.8 + 2.8 * kick + 2.2 * voice : 1.8);
+            float body = smoothstep(thickness + 1.5, thickness - 1.2, abs(dy));
+            float spec = smoothstep(1.8, 0.2, abs(dy + thickness * 0.35)) * (0.65 + 0.55 * snap);
+            float aura = exp(-abs(dy) * 0.13) * (played ? 0.50 + 0.45 * loud : 0.14);
+            lay(accent, aura);
+            lay(mix(accent * 0.85, PALE, 0.35), body * (played ? 0.95 : 0.38));
+            lay(vec4(1.0), spec * (played ? 0.92 : 0.25));
+        } else if (style < 4.5) {
+            // 4. TECTONIC: Razor-sharp live volcanic seismograph trace with micro-tremor jitter
+            float tremor = (hash11(floor(wx * 0.16) + floor(t * 24.0)) - 0.5) * (6.0 + 18.0 * snap + 14.0 * high.y) * playEnv;
+            float dy = abs(p.y - clamp(yOff * 1.12 + tremor, -36.0, 36.0));
+            float trace = smoothstep(2.4 + 1.6 * kick, 0.4, dy);
+            float heat = exp(-dy * 0.14) * (played ? 0.62 + 0.55 * kick : 0.15);
+            lay(accent, heat);
+            lay(mix(accent, PALE, clamp(abs(yOff) / 22.0 + 0.25 * voice, 0.0, 1.0)), trace * (played ? 1.0 : 0.36));
+        } else {
+            // 5. SYNAPSE: Dual intertwined neural axon strands + traveling action-potential sparks
+            float braid = sin(wx * 0.018 - t * 4.5) * (5.0 + 7.0 * voice + 5.0 * low.z) * playEnv;
+            float dA = abs(p.y - (yOff * 0.8 + braid));
+            float dB = abs(p.y - (yOff * 0.8 - braid));
+            float pulseRun = played ? exp(-abs(fract((wx - t * 680.0) / 420.0) - 0.5) * 14.0) * (0.45 + 0.85 * kick) : 0.0;
+            vec4 strandA = mix(accent, vec4(0.37, 0.95, 1.0, 1.0), 0.35);
+            vec4 strandB = mix(accent, vec4(1.0, 0.35, 0.72, 1.0), 0.45);
+            lay(strandA, (smoothstep(2.2, 0.5, dA) + exp(-dA * 0.16) * 0.42) * (played ? 0.95 : 0.32));
+            lay(strandB, (smoothstep(2.0, 0.5, dB) + exp(-dB * 0.16) * 0.36) * (played ? 0.88 : 0.24));
+            lay(PALE, smoothstep(3.5, 0.5, min(dA, dB)) * pulseRun);
+        }
+
+        // Idle cross-monitor sync pulse when no song is playing
+        if (way != 0.0) {
+            float behind = (pulse - p.x) * way;
+            if (behind > 0.0 && behind < 420.0) {
+                lay(PALE, (1.0 - behind / 420.0) * smoothstep(2.5, 0.5, abs(p.y - yOff)) * 0.85);
+            }
+            float dp = length(p - vec2(pulse, yOff));
+            lay(PALE, smoothstep(6.0, 3.0, dp));
+        }
+    }
+
+    // =========================================================================
+    // SIGNATURE PLAYHEAD RIDING THE LIVE WAVE AT (head, headY)
+    // =========================================================================
+    if (song > 0.5 && abs(p.x - head) < 46.0) {
+        vec2 hp = p - vec2(head, headY);
+        float hd = length(hp);
+        // Ambient halo pulsing with kick + voice
+        lay(accent, exp(-hd * hd / (220.0 + 280.0 * kick)) * (0.48 + 0.52 * voice + 0.45 * kick));
+        if (style < 1.5) {
+            // Clockwork: rotating miniature 8-tooth brass escapement wheel
+            float ang = atan(hp.y, hp.x) - t * 2.4;
+            float r = 9.0 + 2.5 * smoothstep(-0.3, 0.3, cos(ang * 8.0)) + 2.5 * kick;
+            lay(accent, smoothstep(r + 1.2, r - 1.0, hd));
+            lay(PALE, smoothstep(4.2, 2.2, hd));
+        } else if (style < 2.5) {
+            // Prism: crisp diamond crystal jewel
+            float diam = abs(hp.x) + abs(hp.y) - (11.5 + 4.0 * kick);
+            lay(PALE, smoothstep(1.4, -1.0, diam));
+            lay(accent, smoothstep(2.8, 0.0, abs(diam - 3.5)) * 0.75);
+        } else if (style < 3.5) {
+            // Mercury: gleaming specular liquid-metal bead
+            float r = 9.5 + 3.5 * kick;
+            lay(mix(accent, PALE, 0.55), smoothstep(r + 1.2, r - 1.2, hd));
+            lay(vec4(1.0), smoothstep(4.2, 1.0, length(hp + vec2(2.8, 2.8))));
+        } else if (style < 4.5) {
+            // Tectonic: sharp epicenter cross + volcanic core
+            float ring = smoothstep(2.2, 0.0, abs(hd - (13.0 + 5.0 * kick)));
+            lay(accent, ring * 0.9);
+            lay(PALE, smoothstep(6.5 + 2.5 * kick, 3.0, hd));
+        } else {
+            // Synapse: pulsing neural ganglion + outer electric ring
+            float ring = smoothstep(2.2, 0.0, abs(hd - (12.5 + 5.5 * voice)));
+            lay(accent, ring * 0.92);
+            lay(PALE, smoothstep(7.0 + 3.0 * kick, 2.5, hd));
+        }
+    }
+
+    // Monitor endpoint anchor node
+    float dNode = length(p - vec2(node, 0.0));
+    lay(accent * 0.35 * near, clamp(0.5 - (dNode - 23.0) / px, 0.0, 1.0));
+    float nr = song > 0.5 ? 5.5 : 8.5;
+    vec4 nFill = linked > 0.5 ? accent : mix(DARK, ink * 0.5, clamp(0.5 + (dNode - nr + 3.0) / px, 0.0, 1.0));
+    lay(nFill, clamp(0.5 - (dNode - nr) / px, 0.0, 1.0));
+
     fragColor = light;
 }

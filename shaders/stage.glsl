@@ -91,6 +91,30 @@ vec3 sampleCoverTint(vec2 p) {
     return mix(vec3(1.0), c, tint * 0.68);
 }
 
+// Extracts the most saturated dominant color from the blurred album cover texture.
+vec3 sampleCoverAccent(vec3 fallback) {
+    if (tint <= 0.001) return fallback;
+    vec2 pts[5] = vec2[5](vec2(0.5, 0.5), vec2(0.25, 0.30), vec2(0.75, 0.30), vec2(0.28, 0.72), vec2(0.72, 0.72));
+    vec3 best = fallback;
+    float bestScore = -1.0;
+    for (int i = 0; i < 5; i++) {
+        vec3 s = texture(cover, pts[i]).rgb;
+        float hi = max(s.r, max(s.g, s.b));
+        float lo = min(s.r, min(s.g, s.b));
+        float sat = (hi - lo) / max(hi, 0.001);
+        float score = sat * (0.35 + 0.65 * hi);
+        if (score > bestScore) {
+            bestScore = score;
+            best = s;
+        }
+    }
+    float l = dot(best, vec3(0.299, 0.587, 0.114));
+    vec3 vivid = max(vec3(0.04), l + (best - l) * 1.65);
+    float peak = max(vivid.r, max(vivid.g, vivid.b));
+    vivid = peak > 0.08 ? vivid * (0.94 / peak) : fallback;
+    return mix(fallback, vivid, tint * 0.92);
+}
+
 vec3 sampleCoverGlow(vec2 p) {
     if (tint <= 0.001) return vec3(0.0);
     vec2 uv = clamp(p / vec2(3294.0, 1920.0), 0.02, 0.98);

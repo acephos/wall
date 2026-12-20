@@ -1,9 +1,11 @@
 import QtQuick
 import qs.Commons
 
-// One line of light that runs across both monitors. Each wall draws its own
-// part of it. A pulse crosses every few seconds, timed by the system clock, so
-// it leaves one screen as it enters the other.
+// One continuous line of light that runs across both monitors.
+// For the 5 new architectural walls (clockwork, prism, mercury, tectonic, synapse),
+// this renders a bespoke, theme-matched, real-time audio-reactive musical line
+// (notes, bass strings, vocal swells, kick shockwaves, and signature playheads)
+// spanning seamlessly from omace across the gap into acephos.
 Item {
   id: line
 
@@ -20,6 +22,16 @@ Item {
   property color ink: "white"
   property color accent: "white"
 
+  readonly property int style: {
+    var lk = world && world.wall ? world.wall.look : ""
+    if (lk === "clockwork") return 1
+    if (lk === "prism") return 2
+    if (lk === "mercury") return 3
+    if (lk === "tectonic") return 4
+    if (lk === "synapse") return 5
+    return 0
+  }
+
   readonly property bool crossing: visible && linked && !song && world.pulse >= 0
   readonly property real pulse: crossing ? total * world.pulse - from : 0
 
@@ -29,12 +41,11 @@ Item {
   opacity: linked ? 1 : 0.6
   Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
 
-  // One shader draws all of it: moving Rectangles would have the renderer sort
-  // and upload the wall's text again for every frame.
   ShaderEffect {
     visible: !line.given
-    y: -28; width: parent.width; height: 58
+    y: -56; width: parent.width; height: 112
     property vector2d size: Qt.vector2d(width, height)
+    property real fromX: line.from
     property real node: line.nodeX
     property real nodeFirst: line.nodeFirst ? 1 : 0
     property real linked: line.linked ? 1 : 0
@@ -43,6 +54,19 @@ Item {
     property real pulse: line.pulse
     property real way: !line.crossing ? 0 : line.world.rightward ? 1 : -1
     property real near: line.crossing ? Math.max(0, 1 - Math.abs(line.pulse - line.nodeX) / 260) : 0
+    property real style: line.style
+    property real t: line.world.t
+    property real kick: line.world.kick
+    property real snap: line.world.snap
+    property real voice: line.world.voice
+    property real loud: line.world.loud
+    property vector4d low: line.world.low
+    property vector4d high: line.world.high
+    property vector4d string0: line.world.string0
+    property vector4d string1: line.world.string1
+    property vector4d string2: line.world.string2
+    property vector4d waves: line.world.waves
+    property vector4d claps: line.world.claps
     property color ink: line.ink
     property color accent: line.accent
     fragmentShader: Qt.resolvedUrl("shaders/line.frag.qsb")

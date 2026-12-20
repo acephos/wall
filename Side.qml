@@ -35,7 +35,7 @@ Item {
   readonly property var chats: feed.agents.active.slice(0, 2)
   readonly property int more: feed.agents.total - chats.length
   readonly property real margin: 84
-  readonly property real rise: wall.tallLayout ? 58 : 0 // the architectural stage leaves more room below
+  readonly property real rise: wall.pour ? 58 : 0 // ribbons hide LinkLine; staged walls keep LinkLine cleanly above chats
 
   component Label: Text {
     textFormat: Text.PlainText
@@ -174,10 +174,10 @@ Item {
     shown: side.duet
   }
 
-  // Level with the main wall's date and weather
+  // Level with the main wall's date and weather — cleanly above the reactive LinkLine
   Item {
     x: side.margin; width: side.width - 2 * side.margin
-    y: side.lineY - 86 - side.rise + (side.wall.tallLayout && side.duet ? 26 : 0); height: 53
+    y: side.lineY - 96 - side.rise + (side.wall.pour && side.duet ? 26 : 0); height: 53
     Label {
       visible: !side.duet
       anchors.verticalCenter: parent.verticalCenter
@@ -222,10 +222,10 @@ Item {
     ink: side.wall.ink; accent: side.wall.accent; world: side.wall.world
   }
 
-  // This machine's chats
+  // This machine's chats — cleanly below the reactive LinkLine with zero overlap
   Row {
     id: chatRow
-    x: side.margin; y: side.lineY + 40 - side.rise
+    x: side.margin; y: side.lineY + (side.wall.staged ? 54 : 40) - side.rise
     width: side.width - 2 * side.margin
     spacing: 96
     Repeater {
