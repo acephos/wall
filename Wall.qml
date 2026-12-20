@@ -71,7 +71,7 @@ Item {
       onRead: function(line) {
         try {
           var message = JSON.parse(line)
-          if (message.beat) world.hear(message)
+          if (message.beats) message.beats.forEach(world.hear)
           else root.link = message
         } catch (error) { console.warn("wall: bad link line") }
       }
@@ -169,6 +169,7 @@ Item {
   property double anchorPosMs: 0
   property double anchorWallMs: 0
   property int livePosMs: 0
+  readonly property int songSecond: Math.floor(livePosMs / 1000) // the texts change only with this
 
   function syncPosition(force) {
     if (!musicPlayer) return
@@ -191,9 +192,10 @@ Item {
   readonly property int activeLineIndex: {
     if (lyricsStatus !== "synced" || lyricsLines.length === 0) return -1
     var target = livePosMs + 250
+    var lines = lyricsLines // read once, this runs for every frame
     var idx = -1
-    for (var i = 0; i < lyricsLines.length; i++) {
-      if (lyricsLines[i].at <= target) idx = i
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].at <= target) idx = i
       else break
     }
     return idx
@@ -345,6 +347,29 @@ Item {
     font.family: root.face
     font.pixelSize: 30
     wrapMode: Text.Wrap
+  }
+
+  // Text that stands still, drawn once into a picture. Every frame then shows
+  // it with one quad instead of one for each style of text. `of` must not move
+  // while `still`, and lies at whole pixels.
+  component Still: ShaderEffectSource {
+    property Item of: null
+    property bool still: true
+    sourceItem: still ? of : null
+    sourceRect: Qt.rect(-24, -24, width, height) // with what reaches outside its box
+    hideSource: still
+    visible: still && of.visible
+    width: of.width + 48; height: Math.ceil(of.height) + 48
+  }
+
+  // A Rectangle that grows would have the renderer sort everything again
+  component SongFill: ShaderEffect {
+    anchors.fill: parent
+    property vector2d size: Qt.vector2d(width, height)
+    property real radius: 3
+    property real filled: visible && root.trackLengthMs > 0 ? width * Math.min(1, root.livePosMs / root.trackLengthMs) : 0
+    property color color: root.accent
+    fragmentShader: Qt.resolvedUrl("shaders/bar.frag.qsb")
   }
 
   component RoundedArt: Item {
@@ -650,6 +675,9 @@ Item {
         // 1. IDLE WALL (unchanged calm clock + weather + agent threads)
         // ============================================================
         ColumnLayout {
+          id: idle
+          // Not over a cover's light: the fine edges of text come out a shade off there.
+          readonly property bool resting: panel.unit === 1 && !root.musicActive && opacity === 1 && clockLift.value === 0
           anchors { fill: parent; leftMargin: 84; rightMargin: 84; topMargin: 84; bottomMargin: 76 }
           spacing: 0
           opacity: root.musicActive && !root.duet ? 0 : 1
@@ -785,11 +813,15 @@ Item {
           // Machine
           Rectangle { Layout.fillWidth: true; implicitHeight: 2; color: Util.alpha(root.ink, 0.22) }
           MetricGrid {
+            id: readings
             Layout.fillWidth: true
             Layout.topMargin: 30
             machine: root.feed.machine
           }
         }
+
+        Still { of: dial; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
+        Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         // The cover, between the clock and the line
         RoundedArt {
@@ -938,17 +970,13 @@ Item {
                       id: lyricsBar
                       implicitHeight: 6; radius: 3
                       color: Util.alpha(root.ink, 0.16)
-                      Rectangle {
-                        height: parent.height; radius: 3
-                        color: root.accent
-                        width: root.trackLengthMs > 0 ? parent.width * Math.min(1, root.livePosMs / root.trackLengthMs) : 0
-                      }
+                      SongFill { radius: 3 }
                     }
 
                     RowLayout {
                       Layout.fillWidth: true
                       Label {
-                        text: root.formatDuration(root.livePosMs)
+                        text: root.formatDuration(root.songSecond * 1000)
                         font.pixelSize: 21; opacity: 0.56
                         font.features: ({ "tnum": 1 })
                       }
@@ -1105,17 +1133,13 @@ Item {
                   id: coverBar
                   implicitHeight: 7; radius: 4
                   color: Util.alpha(root.ink, 0.18)
-                  Rectangle {
-                    height: parent.height; radius: 4
-                    color: root.accent
-                    width: root.trackLengthMs > 0 ? parent.width * Math.min(1, root.livePosMs / root.trackLengthMs) : 0
-                  }
+                  SongFill { radius: 4 }
                 }
 
                 RowLayout {
                   Layout.fillWidth: true
                   Label {
-                    text: root.formatDuration(root.livePosMs)
+                    text: root.formatDuration(root.songSecond * 1000)
                     font.pixelSize: 24; opacity: 0.58
                     font.features: ({ "tnum": 1 })
                   }

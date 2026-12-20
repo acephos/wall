@@ -20,80 +20,28 @@ Item {
   property color ink: "white"
   property color accent: "white"
 
-  // Every six seconds it takes 2.6 to cross, by the shared time.
-  readonly property real beat: world.t % 6
-  readonly property bool crossing: linked && !song && beat < 2.6
-  readonly property bool rightward: Math.floor(world.t / 6) % 2 === 0
-  readonly property real pulse: !crossing ? -1000 : total * (rightward ? beat / 2.6 : 1 - beat / 2.6)
-  readonly property real near: crossing ? Math.max(0, 1 - Math.abs(pulse - from - nodeX) / 260) : 0
+  readonly property bool crossing: linked && !song && world.pulse >= 0
+  readonly property real pulse: crossing ? total * world.pulse - from : 0
 
   height: 2
   opacity: linked ? 1 : 0.6
   Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
 
-  Rectangle {
-    x: line.nodeFirst ? line.nodeX : 0
-    width: line.nodeFirst ? line.width - x : line.nodeX
-    height: parent.height
-    // Away: the line fades out before it reaches the other screen.
-    gradient: Gradient {
-      orientation: Gradient.Horizontal
-      GradientStop { position: 0; color: Util.alpha(line.linked ? line.accent : line.ink, line.linked ? (line.song ? 0.28 : 0.55) : line.nodeFirst ? 0.3 : 0) }
-      GradientStop { position: 1; color: Util.alpha(line.linked ? line.accent : line.ink, line.linked ? (line.song ? 0.28 : 0.55) : line.nodeFirst ? 0 : 0.3) }
-    }
-  }
-
-  // While a song plays the line is its progress, filling from one wall to the other.
-  Rectangle {
-    x: line.nodeFirst ? line.nodeX : 0; y: -1
-    width: Math.max(0, Math.min(line.head, line.nodeFirst ? line.width : line.nodeX) - x); height: 4
-    visible: line.song
-    color: line.accent
-  }
-  Rectangle {
-    x: line.head - width / 2; y: 1 - height / 2
-    width: 54; height: 54; radius: 27
-    visible: line.song
-    color: Util.alpha(line.accent, 0.28)
-  }
-  Rectangle {
-    x: line.head - width / 2; y: 1 - height / 2
-    width: 22; height: 22; radius: 11
-    visible: line.song
-    color: "#fff3d6"
-  }
-
-  Item {
-    anchors.fill: parent
-    visible: line.crossing
-    Rectangle {
-      width: 420; height: 4; y: -1
-      x: line.pulse - line.from - (line.rightward ? width : 0)
-      gradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: line.rightward ? 0 : 1; color: "transparent" }
-        GradientStop { position: line.rightward ? 1 : 0; color: "#fff3d6" }
-      }
-    }
-    Rectangle {
-      width: 10; height: 10; radius: 5; y: -4
-      x: line.pulse - line.from - 5
-      color: "#fff3d6"
-    }
-  }
-
-  Rectangle {
-    x: line.nodeX - width / 2
-    anchors.verticalCenter: parent.verticalCenter
-    width: 46; height: 46; radius: 23
-    color: Util.alpha(line.accent, 0.32 * line.near)
-  }
-  Rectangle {
-    x: line.nodeX - width / 2
-    anchors.verticalCenter: parent.verticalCenter
-    width: line.song ? 10 : 18; height: width; radius: width / 2
-    color: line.linked ? line.accent : "#12100e"
-    border.width: line.linked ? 0 : 3
-    border.color: Util.alpha(line.ink, 0.5)
+  // One shader draws all of it: moving Rectangles would have the renderer sort
+  // and upload the wall's text again for every frame.
+  ShaderEffect {
+    y: -28; width: parent.width; height: 58
+    property vector2d size: Qt.vector2d(width, height)
+    property real node: line.nodeX
+    property real nodeFirst: line.nodeFirst ? 1 : 0
+    property real linked: line.linked ? 1 : 0
+    property real song: line.song ? 1 : 0
+    property real head: line.song ? line.head : 0
+    property real pulse: line.pulse
+    property real way: !line.crossing ? 0 : line.world.rightward ? 1 : -1
+    property real near: line.crossing ? Math.max(0, 1 - Math.abs(line.pulse - line.nodeX) / 260) : 0
+    property color ink: line.ink
+    property color accent: line.accent
+    fragmentShader: Qt.resolvedUrl("shaders/line.frag.qsb")
   }
 }

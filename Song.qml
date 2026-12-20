@@ -14,8 +14,8 @@ Item {
   readonly property bool lyrics: lines.length > 0
   readonly property int current: {
     if (!synced) return -1
-    var found = -1
-    for (var i = 0; i < lines.length && lines[i].at <= position + 250; i++) found = i
+    var found = -1, all = lines, target = position + 250 // read once, this runs for every frame
+    for (var i = 0; i < all.length && all[i].at <= target; i++) found = i
     return found
   }
 

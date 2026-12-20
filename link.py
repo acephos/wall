@@ -45,9 +45,9 @@ def checked(state):
     return out
 
 
-def beat(message):
+def beats(message):
     """One moment of the music: loudness in eight bands."""
-    return {"at": number(message["at"], 1e14), "beat": [number(level, 100) for level in message["beat"][:8]]}
+    return {"beats": [{"at": number(one["at"], 1e14), "beat": [number(level, 100) for level in one["beat"][:8]]} for one in message["beats"][:4]]}
 
 
 def tell(linked):
@@ -88,8 +88,8 @@ async def talk(reader, writer):
     try:
         while line := await asyncio.wait_for(reader.readline(), SILENT):
             message = json.loads(line)
-            if "beat" in message:
-                print(json.dumps(beat(message)), flush=True)
+            if "beats" in message:
+                print(json.dumps(beats(message)), flush=True)
                 continue
             if "back" in message:
                 pings.append(round((time.monotonic() - float(message["back"])) * 1000))
@@ -156,9 +156,9 @@ async def main():
     while line := await stdin.readline():
         try:
             message = json.loads(line)
-            if "beat" in message:
+            if "beats" in message:
                 if send_now:
-                    send_now(beat(message))
+                    send_now(beats(message))
                 continue
             mine = checked(message)
             changed.set()

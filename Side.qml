@@ -20,6 +20,7 @@ Item {
   // And while it plays a song, this one is the stage.
   readonly property bool duet: link.shown && music !== null
   property int position: 0
+  readonly property int second: Math.floor(position / 1000)
   function follow() {
     position = !music ? 0 : music.playing ? Math.max(0, Date.now() - music.began) : music.at
     wall.sidePosition = music && music.length > 0 ? position / music.length : 0
@@ -154,7 +155,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, 900)
         font.features: ({ "tnum": 1 })
-        text: side.duet ? side.duration(side.position) + " / " + side.duration(side.music.length)
+        text: side.duet ? side.duration(side.second * 1000) + " / " + side.duration(side.music.length)
           : side.wall.t(side.wall.bonded ? "linked" : "away").arg(side.wall.conf.peerName)
         font.pixelSize: 34; font.weight: Font.Medium
         opacity: side.wall.bonded ? 1 : 0.6

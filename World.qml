@@ -12,6 +12,10 @@ Item {
   property bool running: false
 
   property real t: 0
+  // Every six seconds a pulse takes 2.6 to run along the line, there and back
+  // by turns: how far it is, 0 to 1, or -1 in between.
+  readonly property bool rightward: Math.floor(t / 6) % 2 === 0
+  readonly property real pulse: t % 6 >= 2.6 ? -1 : rightward ? t % 6 / 2.6 : 1 - t % 6 / 2.6
   property real bond: wall.bonded ? 1 : 0
   readonly property vector2d touch: Qt.vector2d(1080 + wall.gap / 2, 700)
   property real energy: Math.min(1, (wall.feed.agents.total + wall.link.busy) / 4)
@@ -77,6 +81,7 @@ Item {
     heard.push(beat)
     if (heard.length > 60) heard.shift()
   }
+  property var unsent: []
   property var bands: [0, 0, 0, 0, 0, 0, 0, 0]
 
   Process {
@@ -88,7 +93,11 @@ Item {
         if (levels.length < 8 || levels.some(isNaN)) return
         var beat = { at: Date.now(), beat: levels }
         world.hear(beat)
-        world.wall.send(beat)
+        // In pairs: half the messages, and still well ahead of the lag.
+        world.unsent.push(beat)
+        if (world.unsent.length < 2) return
+        world.wall.send({ beats: world.unsent })
+        world.unsent = []
       }
     }
   }
