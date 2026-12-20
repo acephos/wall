@@ -35,7 +35,7 @@ void main() {
     vec3 c = INK * aFb;
     float a = aFb;
 
-    float aArt = mask * op;
+    float aArt = op; // the picture itself ends in whole pixels, under its soft rim
     c = texture(src, uv).rgb * aArt + c * (1.0 - aArt);
     a = aArt + a * (1.0 - aArt);
 
