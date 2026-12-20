@@ -9,13 +9,14 @@ Item {
   property vector2d off: Qt.vector2d(0, 0) // its place in the world
   property vector2d home: Qt.vector2d(0, 0)
 
+  property real middle: 0 // 1: centered in its place, over a song's cover
   // Room around the digits for their shadow and sway
   readonly property int room: 48
   Item {
     id: sheet
     x: -eerie.room; y: -eerie.room; width: eerie.width + 2 * eerie.room; height: eerie.height + 2 * eerie.room
     Text {
-      x: eerie.room + 4
+      x: eerie.room + 4 + eerie.middle * ((eerie.width - implicitWidth + 14) / 2 - 4)
       textFormat: Text.PlainText
       renderType: Text.CurveRendering
       text: eerie.text

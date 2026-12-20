@@ -12,7 +12,7 @@ layout(binding = 1) uniform sampler2D digits;
 
 void main() {
     vec2 p = off + uv * size;
-    vec2 sway = vec2(sin(p.y * 0.013 + t * 0.7) + 0.5 * sin(p.y * 0.041 - t * 1.1), 0.6 * sin(p.x * 0.011 - t * 0.6)) * (2.6 + song * (6.0 * loud + 16.0 * kick));
+    vec2 sway = vec2(wsin(p.y * 0.013 + t * 0.7) + 0.5 * wsin(p.y * 0.041 - t * 1.1), 0.6 * wsin(p.x * 0.011 - t * 0.6)) * (2.6 + song * (6.0 * loud + 16.0 * kick));
     float ink = texture(digits, uv + sway / size).a;
     // its shadow on the skin, so it stands clear of the eyes behind it
     float under = texture(digits, uv + (sway - vec2(5.0, 9.0)) / size).a;

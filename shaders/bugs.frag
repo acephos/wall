@@ -8,7 +8,7 @@ layout(location = 0) out vec4 fragColor;
 void main() {
     float a;
     if (tone.a > 0.5) {
-        float beat = 0.35 + 0.65 * abs(sin(t * 41.0)); // wings
+        float beat = 0.35 + 0.65 * abs(wsin(t * 41.0)); // wings
         float d = length(at);
         float halo = exp(-d * 0.085) * smoothstep(64.0, 40.0, d) * 0.75;
         vec2 wing = vec2(abs(at.x) - 11.0 * beat, at.y + 7.0) / vec2(11.0 * beat + 1.0, 9.0);

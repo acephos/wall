@@ -772,6 +772,7 @@ Item {
                 Layout.fillWidth: true; Layout.preferredHeight: 310
                 wall: root
                 text: Qt.formatTime(clock.date, "HH:mm")
+                middle: clockLift.value
                 off: Qt.vector2d(84, 676 - 592 * clockLift.value)
                 home: Qt.vector2d(540, 640)
               }
@@ -872,6 +873,11 @@ Item {
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         // The cover, between the clock and the line
+        Rectangle { // the dimming lets a little through; not the eyes
+          visible: root.strange && root.duet
+          x: 280; y: 424; width: 520; height: 520; radius: 28
+          color: root.paper
+        }
         RoundedArt {
           x: (1080 - width) / 2; y: 424; width: 520; height: 520
           cornerRadius: 28

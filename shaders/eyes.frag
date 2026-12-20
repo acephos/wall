@@ -19,7 +19,7 @@ vec3 wet(float x) { // the colors of the irises
         : x < 4.0 ? vec3(1.0, 0.72, 0.10) : x < 5.0 ? vec3(0.95, 0.20, 0.62) : vec3(0.42, 0.34, 1.0);
 }
 vec3 hide(vec2 p, float x) { // and of the skin: it runs from one into the other
-    float a = sin(p.x * 0.0031 + 1.3 * sin(p.y * 0.0027 + t * 0.05) + t * 0.07) , b = sin(p.y * 0.0037 - 1.1 * sin(p.x * 0.0019) - t * 0.06);
+    float a = wsin(p.x * 0.0031 + 1.3 * wsin(p.y * 0.0027 + t * 0.05) + t * 0.07) , b = wsin(p.y * 0.0037 - 1.1 * sin(p.x * 0.0019) - t * 0.06);
     vec3 one = mix(vec3(0.46, 0.10, 0.24), vec3(0.10, 0.27, 0.38), 0.5 + 0.5 * a);
     return mix(one, vec3(0.34, 0.12, 0.50), 0.30 + 0.30 * b) * (0.75 + 0.5 * x);
 }
@@ -48,20 +48,21 @@ vec3 strings(vec2 p) {
         whip += exp(-d * d / 16000.0) * exp(-waves[i] * 2.4) * sin(d * 0.034);
     }
     float level = spectrum(p.x);
-    bool played = p.x < head;
+    float played = smoothstep(head + 14.0, head - 50.0, p.x);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 5; i++) {
         float n = float(i), b = heard(i + 1);
         float k = (0.0058 + 0.0041 * n) * (1.0 + 0.4 * turn), a = p.x * k + (i % 2 == 0 ? 1.0 : -1.0) * t * (5.0 + 2.6 * n) + n * 1.9;
-        float swing = (sin(a) * (0.25 + b) + 0.5 * sin(a * 2.7 + t * 9.0) * level) * 0.95 + whip * (1.5 - 0.2 * n);
+        float swing = (wsin(a) * (0.25 + b) + 0.5 * wsin(a * 2.7 + t * 9.0) * level) * 0.95 + whip * (1.5 - 0.2 * n);
         float at = held * from.y * (swing * (0.35 + 0.9 * loud) * (swing < 0.0 ? 1.7 : 0.55));
-        float slope = held * from.y * cos(a) * (0.25 + b) * k * 1.4 * (0.35 + 0.9 * loud);
+        float slope = held * from.y * wcos(a) * (0.25 + b) * k * 1.4 * (0.35 + 0.9 * loud);
         float d = abs(y - at) / sqrt(1.0 + slope * slope);
         float core = smoothstep(2.4 + 1.6 * kick, 0.6, d), glow = exp(-d * 0.11) * (0.16 + 0.5 * level + 0.45 * kick);
-        vec3 hue = mix(acid(n * 0.17 + u * 0.5 - t * 0.05 + turn), vec3(1.0, 0.95, 0.84), played ? 0.25 : 0.0);
-        sum += hue * (core + glow) * (played ? 1.0 : 0.30) * (1.0 - 0.1 * n);
+        vec3 hue = mix(acid(n * 0.17 + u * 0.5 - t * 0.05 + turn), vec3(1.0, 0.95, 0.84), 0.25 * played);
+        sum += hue * (core + glow) * mix(0.30, 1.0, played) * (1.0 - 0.1 * n);
     }
-    return sum;
+    float tails = smoothstep(-30.0, 30.0, p.x - from.x) * smoothstep(30.0, -30.0, p.x - ends);
+    return sum * tails * smoothstep(-3.6 * from.y - 30.0, -2.6 * from.y - 20.0, y) * smoothstep(1.4 * from.y + 14.0, 0.8 * from.y + 8.0, y);
 }
 
 // The singing mouth: sing.w opens it around the words, whose height is in lipsTall
@@ -91,8 +92,8 @@ void main() {
             show += acid(strikes[i] * 0.0017 + far * 0.0003) * (ring * 0.20 + exp(-abs(d) * 0.07) * fade * 0.42);
         }
         // Northern lights rise from the line, as high as it sounds there.
-        float level = spectrum(p.x + 46.0 * sin(p.y * 0.008 + t * 2.0)), up = lineY - p.y;
-        float curtain = 0.62 + 0.38 * sin(p.x * 0.031 + 2.2 * sin(p.y * 0.006 - t * 1.3) + t * 1.7);
+        float level = spectrum(p.x + 46.0 * wsin(p.y * 0.008 + t * 2.0)), up = lineY - p.y;
+        float curtain = 0.62 + 0.38 * wsin(p.x * 0.031 + 2.2 * wsin(p.y * 0.006 - t * 1.3) + t * 1.7);
         float tall = up > 0.0 ? exp(-up / (40.0 + 620.0 * level * level)) : exp(up / (30.0 + 90.0 * level));
         show += acid(p.x * 0.00032 + t * 0.03 - up * 0.0004) * tall * curtain * level * (0.50 + 0.5 * kick);
         show += strings(p);
@@ -118,10 +119,10 @@ void main() {
     // The flesh is never still.
     float sway = 15.0 + song * (26.0 * loud + 24.0 * kick) + 34.0 * mood.w;
     // Waves over waves, so no row of eyes stays a row
-    vec2 w = p + vec2(62.0, 50.0) * sin(p.yx * vec2(0.0041, 0.0047) + vec2(t * 0.11, 1.7 - t * 0.09));
-    w += vec2(30.0, 34.0) * sin(w.yx * vec2(0.0123, 0.0111) + vec2(2.1 - t * 0.17, t * 0.14));
-    w += sway * vec2(sin(p.y * 0.0062 + t * 0.7) + 0.5 * sin(p.y * 0.0231 - t * 1.1),
-                     sin(p.x * 0.0057 - t * 0.6) + 0.5 * sin(p.x * 0.0213 + t * 0.9));
+    vec2 w = p + vec2(62.0, 50.0) * wsin(p.yx * vec2(0.0041, 0.0047) + vec2(t * 0.11, 1.7 - t * 0.09));
+    w += vec2(30.0, 34.0) * wsin(w.yx * vec2(0.0123, 0.0111) + vec2(2.1 - t * 0.17, t * 0.14));
+    w += sway * vec2(wsin(p.y * 0.0062 + t * 0.7) + 0.5 * wsin(p.y * 0.0231 - t * 1.1),
+                     wsin(p.x * 0.0057 - t * 0.6) + 0.5 * wsin(p.x * 0.0213 + t * 0.9));
     if (song > 0.0) { // a hit throws the whole skin at you, a little askew
         vec2 a = w - home;
         float turned = song * kick * (turn - 0.5) * 0.16, big = 1.0 - 0.13 * song * kick;
@@ -247,7 +248,7 @@ void main() {
     float m = max(0.0, 1.0 - q.x * q.x / 0.774);
     float top, low_;
     if (mouth) {
-        float say = song > 0.5 ? 0.06 + 1.15 * band + 0.5 * kick : 0.10 + 0.34 * energy * abs(sin(t * 7.0 + r.x * 9.0) * sin(t * 2.3 + r.z * 5.0));
+        float say = song > 0.5 ? 0.06 + 1.15 * band + 0.5 * kick : 0.10 + 0.34 * energy * abs(wsin(t * 7.0 + r.x * 9.0) * wsin(t * 2.3 + r.z * 5.0));
         say = max(say, mood.z * 0.8) * lids;
         if (great.y < 8.0) say *= 0.2;
         top = 0.16 * m - 0.10 - say * 0.34 * m;
@@ -321,7 +322,7 @@ void main() {
             vec2 to = seen - c;
             vec2 look = to / sqrt(dot(to, to) + (giant ? 250000.0 : 32000.0));
             float spin = t * 7.0 + (c.x + c.y) * 0.004;
-            look = mix(look, vec2(cos(spin), sin(spin)) * 0.9, mood.x);
+            look = mix(look, vec2(wcos(spin), wsin(spin)) * 0.9, mood.x);
             vec2 wild = four(dice(block, int(t * 2.6 + r.x * 4.0) + 5000)).xy * 2.0 - 1.0;
             look = mix(look, wild, mood.z);
             // They dance: all the same way with a hit, then back to the bugs.
@@ -338,8 +339,8 @@ void main() {
             if (d < R + px * 2.0) {
                 float a = atan(i.y, i.x);
                 float deep = d / R;
-                float fiber = 0.5 + 0.5 * sin(a * 24.0 + 2.2 * sin(a * 7.0 + r.x * 20.0) + deep * 5.0);
-                if (giant) fiber = fiber * 0.6 + 0.4 * (0.5 + 0.5 * sin(a * 71.0 + 3.0 * sin(a * 13.0) - deep * 11.0 + t));
+                float fiber = 0.5 + 0.5 * wsin(a * 24.0 + 2.2 * wsin(a * 7.0 + r.x * 20.0) + deep * 5.0);
+                if (giant) fiber = fiber * 0.6 + 0.4 * (0.5 + 0.5 * wsin(a * 71.0 + 3.0 * wsin(a * 13.0) - deep * 11.0 + t));
                 vec3 iris = mix(tint.brg * 0.5 + tint * 0.6, tint, smoothstep(0.35, 0.75, deep)) * (0.42 + 0.75 * fiber);
                 iris *= smoothstep(1.02, 0.80, deep) * 0.9 + 0.1;
                 // Pupils: round, a cat's, a goat's

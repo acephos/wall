@@ -33,6 +33,12 @@ layout(std140, binding = 0) uniform buf {
 };
 
 const float PI = 3.14159265;
+// Old chips lose their precision on large angles, late in the hour.
+float turns(float x) { return x - 6.2831853 * floor(x * 0.15915494); }
+vec2 turns(vec2 x) { return x - 6.2831853 * floor(x * 0.15915494); }
+float wsin(float x) { return sin(turns(x)); }
+vec2 wsin(vec2 x) { return sin(turns(x)); }
+float wcos(float x) { return cos(turns(x)); }
 
 uint pcg(uint v) {
     v = v * 747796405u + 2891336453u;
@@ -56,10 +62,10 @@ vec2 bug(float s, int k) {
     float f = fract(s), way = smoothstep(0.12, 0.86, f);
     vec2 p = mix(perch(i, k), perch(i + 1, k), way);
     float flight = sin(PI * way);
-    p += vec2(sin(s * 8.3), cos(s * 6.7)) * 26.0;
-    p += vec2(cos(s * 17.0), sin(s * 17.0)) * 74.0 * flight;
+    p += vec2(wsin(s * 8.3), wcos(s * 6.7)) * 26.0;
+    p += vec2(wcos(s * 17.0), wsin(s * 17.0)) * 74.0 * flight;
     // Music throws them about.
-    p += song * (30.0 * loud + 60.0 * kick) * vec2(sin(s * 31.0 + float(k) * 2.0), cos(s * 27.0 + float(k)));
+    p += song * (30.0 * loud + 60.0 * kick) * vec2(wsin(s * 31.0 + float(k) * 2.0), wcos(s * 27.0 + float(k)));
     return p;
 }
 // The first is always there, another comes with every chat at work, and all come for a song.
