@@ -1,8 +1,8 @@
 import QtQuick
 import qs.Commons
 
-// The side wall's stage while the main wall plays a song: its lyrics, or its
-// title when there are none.
+// The side wall's stage while the main wall plays a song: its lyrics. Without
+// any, the light and the strings have it to themselves.
 Item {
   id: stage
   property var wall: null
@@ -22,26 +22,6 @@ Item {
   opacity: shown ? 1 : 0
   visible: opacity > 0.01
   Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
-
-  Text {
-    anchors.fill: parent
-    textFormat: Text.PlainText
-    renderType: Text.CurveRendering
-    text: stage.music ? stage.music.title : ""
-    color: stage.wall.brightInk
-    font.family: stage.wall.face
-    font.weight: Font.Bold
-    font.pixelSize: 210
-    font.letterSpacing: -6
-    fontSizeMode: Text.Fit
-    minimumPixelSize: 72
-    lineHeight: 0.92
-    wrapMode: Text.Wrap
-    elide: Text.ElideRight
-    verticalAlignment: Text.AlignBottom
-    opacity: stage.lyrics ? 0 : 1
-    Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
-  }
 
   Item {
     id: view

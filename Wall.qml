@@ -329,7 +329,7 @@ Item {
 
   component Digits: Text {
     textFormat: Text.PlainText
-    renderType: Text.NativeRendering
+    renderType: Text.CurveRendering // sharp at every size, it shrinks for a song
     font.family: root.face
     font.pixelSize: 390
     font.letterSpacing: -18
@@ -626,10 +626,10 @@ Item {
       // The song under its cover, left out of the dimming so it stands clear of
       // the cover's light.
       Column {
-        x: 84 * panel.unit; y: 1012 * panel.unit; z: 1
+        x: 84 * panel.unit; y: 978 * panel.unit; z: 1
         width: 912
         scale: panel.unit; transformOrigin: Item.TopLeft
-        spacing: 2
+        spacing: 8
         opacity: !root.side && root.duet ? 1 : 0
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -679,29 +679,40 @@ Item {
 
           // Clock
           Item { id: above; readonly property real drop: (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
-          RowLayout {
-            spacing: 56
-            Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
-            Digits { text: Qt.formatTime(clock.date, "mm"); color: root.ink; font.weight: Font.Thin }
-          }
-          RowLayout {
+          Item {
+            id: dial
+            readonly property real size: 1 - 0.24 * clockLift.value // a little smaller over a cover
             Layout.fillWidth: true
-            Layout.topMargin: 20
-            Label {
-              Layout.fillWidth: true
-              text: clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
-              font.pixelSize: 44; font.weight: Font.Medium
+            implicitHeight: dialRows.implicitHeight * size
+            ColumnLayout {
+              id: dialRows
+              width: parent.width
+              spacing: 0
+              scale: dial.size; transformOrigin: Item.Top
+              RowLayout {
+                spacing: 18 // ends at the right margin
+                Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
+                Digits { text: Qt.formatTime(clock.date, "mm"); color: root.ink; font.weight: Font.Thin }
+              }
+              RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 20
+                Label {
+                  Layout.fillWidth: true
+                  text: clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
+                  font.pixelSize: 44; font.weight: Font.Medium
+                }
+                Label {
+                  visible: !!root.feed.weather.temp
+                  text: root.feed.weather.icon || ""
+                  font.family: Style.font.family; font.pixelSize: 44; color: root.accent
+                }
+                Label { visible: !!root.feed.weather.temp; text: root.feed.weather.temp || ""; font.pixelSize: 44; font.weight: Font.Medium }
+              }
             }
-            Label {
-              visible: !!root.feed.weather.temp
-              text: root.feed.weather.icon || ""
-              font.family: Style.font.family; font.pixelSize: 44; color: root.accent
-            }
-            Label { visible: !!root.feed.weather.temp; text: root.feed.weather.temp || ""; font.pixelSize: 44; font.weight: Font.Medium }
           }
-
           // Where the clock was; the cover stands here
-          Item { readonly property real room: root.lineY - 500 - above.drop; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { readonly property real room: root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
           Item { Layout.fillHeight: true; Layout.minimumHeight: 66 }
 
@@ -803,7 +814,7 @@ Item {
 
         // The cover, between the clock and the line
         RoundedArt {
-          x: (1080 - width) / 2; y: 506; width: 484; height: 484
+          x: (1080 - width) / 2; y: 424; width: 520; height: 520
           cornerRadius: 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
           opacity: root.duet ? 1 : 0

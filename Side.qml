@@ -150,7 +150,7 @@ Item {
       spacing: 16
       Label {
         anchors.verticalCenter: parent.verticalCenter
-        text: side.music ? "\u{F075A}" : side.wall.bonded ? "\u{F0337}" : "\u{F0338}"
+        text: side.duet ? "\u{F075A}" : side.wall.bonded ? "\u{F0337}" : "\u{F0338}"
         font.family: Style.font.family; font.pixelSize: 34
         color: side.wall.bonded ? side.wall.accent : side.wall.ink
         opacity: side.wall.bonded ? 1 : 0.6
@@ -160,13 +160,12 @@ Item {
         width: Math.min(implicitWidth, 900)
         font.features: ({ "tnum": 1 })
         text: side.duet ? side.duration(side.position) + " / " + side.duration(side.music.length)
-          : side.music ? side.wall.t("nowPlaying").arg(side.music.title).arg(side.music.artist)
           : side.wall.t(side.wall.bonded ? "linked" : "away").arg(side.wall.conf.peerName)
         font.pixelSize: 34; font.weight: Font.Medium
         opacity: side.wall.bonded ? 1 : 0.6
       }
       Label {
-        visible: side.wall.bonded && !side.music
+        visible: side.wall.bonded && !side.duet
         anchors.verticalCenter: parent.verticalCenter
         text: side.wall.t("delay").arg(Commons.I18n.formatNumber(side.link.ms))
         font.pixelSize: 34; font.features: ({ "tnum": 1 }); opacity: 0.55

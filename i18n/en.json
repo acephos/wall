@@ -34,7 +34,6 @@
   "away": "%1 is away",
   "delay": "%1 ms",
   "battery": "Battery",
-  "nowPlaying": "%1 — %2",
   "gpu": "GPU",
   "diskUsed": "Disk used"
 }

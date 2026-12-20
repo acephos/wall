@@ -49,4 +49,4 @@ vec2 ring(vec2 p, vec2 o, float age, float width) {
 float minuteAge() { return mod(t, 60.0); }
 float minutePower() { return mod(t, 3600.0) < 30.0 ? 1.8 : 1.0; }
 // The clock stands below the painting, and above the cover during a song.
-#define CLOCK vec2(540.0, mix(915.0, 240.0, song))
+#define CLOCK vec2(540.0, mix(915.0, 204.0, song))
