@@ -8,10 +8,15 @@ layout(location = 1) flat in vec4 v_minBurst;
 layout(location = 2) flat in vec4 v_newsBurst;
 layout(location = 3) flat in vec2 v_clock;
 layout(location = 4) flat in vec4 v_scales;
-#if !defined(MODE_SONG)
-layout(location = 5) flat in vec4 v_minRing;
-layout(location = 6) flat in vec4 v_newsRing;
-layout(location = 7) flat in float v_glowScale;
+
+#if defined(MODE_JOINED)
+layout(location = 5) flat in vec2 v_rotB;
+layout(location = 6) flat in vec4 v_pEven;
+layout(location = 7) flat in vec4 v_pOdd;
+#elif defined(MODE_SONG)
+layout(location = 5) flat in vec4 v_strConst;
+#elif defined(MODE_FULL)
+layout(location = 5) flat in float v_glowScale;
 #endif
 layout(location = 0) out vec4 fragColor;
 
@@ -30,18 +35,19 @@ const vec3 PALE = vec3(1.0, 0.93, 0.78);
 const vec3 ROSE = vec3(1.0, 0.36, 0.46);
 const vec3 PAPER = vec3(0.071, 0.063, 0.055);
 
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.y * b.x + a.x * b.y); }
+
 #if !defined(MODE_SONG)
-vec2 bendFast(vec2 p, vec4 rp) {
-    if (rp.y <= 0.0) return vec2(0.0);
-    vec2 diff = p - rp.zw;
+vec2 bendFast(vec2 p, vec2 o, float rad, float fadePow) {
+    if (fadePow <= 0.0) return vec2(0.0);
+    vec2 diff = p - o;
     float d2 = dot(diff, diff);
-    float hi = rp.x + 360.0;
-    float lo = max(0.0, rp.x - 360.0);
+    float hi = rad + 360.0;
+    float lo = max(0.0, rad - 360.0);
     if (d2 > hi * hi || d2 < lo * lo) return vec2(0.0);
     float dist = sqrt(d2);
-    float d = dist - rp.x;
-    float u = d * (1.0 / 90.0);
-    float str = exp(-u * u) * rp.y;
+    float u = (dist - rad) * (1.0 / 90.0);
+    float str = exp(-u * u) * fadePow;
     return normalize(diff + 0.001) * (str * u * -46.0);
 }
 #endif
@@ -78,9 +84,14 @@ vec3 joined(vec2 q, vec2 uv) {
         suv = (q + sway * 26.0 * wind - off) / size;
     }
     vec3 color = texture(together, suv).rgb;
-    if (v_glowScale > 0.0) {
+#if defined(MODE_JOINED)
+    float gs = v_scales.w;
+#else
+    float gs = v_glowScale;
+#endif
+    if (gs > 0.0) {
         float far = length(q - touch);
-        color *= 1.0 + vec3(1.25, 0.85, 0.45) * exp(-far * (1.0 / 260.0)) * v_glowScale;
+        color *= 1.0 + vec3(1.25, 0.85, 0.45) * exp(-far * (1.0 / 260.0)) * gs;
     }
     return color;
 }
@@ -91,7 +102,77 @@ float pow18(float x) {
     float x8 = x4 * x4;
     return x8 * x8 * x2;
 }
+#endif
 
+#if defined(MODE_JOINED)
+vec3 threadsFast(vec2 p) {
+    vec2 d = p - touch;
+    if (abs(d.y) > 480.0) return vec3(0.0);
+    float far = abs(d.x) / (d.x < 0.0 ? 1050.0 : 1750.0);
+    if (far > 1.0) return vec3(0.0);
+    vec3 light = vec3(0.0);
+    float open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
+    float middle = -95.0 * far;
+    // All 7 threads lie within +-0.94*open of middle; skip loop far outside.
+    if (abs(d.y - middle) < 0.94 * open + 250.0) {
+        float seen = smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far);
+        float a0 = far * 4.0 - t * 0.30;
+        float da = far * 1.1 - t * 0.05 + 0.9;
+        float b0 = far * 13.0 - t * 0.75;
+        vec2 ca = vec2(cos(a0), sin(a0));
+        vec2 rA = vec2(cos(da), sin(da));
+        vec2 cb = vec2(cos(b0), sin(b0));
+        float px = d.x * (1.0 / 150.0);
+        vec2 cp = vec2(cos(px), sin(px));
+        vec2 pe = cmul(cp, v_pEven.xy);
+        vec2 po = cmul(cp, v_pOdd.xy);
+        float eBase = 0.26 + 0.25 * energy;
+        float openSlope = open * (1.0 / 1400.0);
+        float kA = 4.0;
+        for (int i = 0; i < 7; i++) {
+            float y = middle + open * (0.74 * ca.y + 0.20 * cb.y);
+            float slope = openSlope * (0.74 * ca.x * kA + 2.6 * cb.x);
+            float offDist = abs(d.y - y) * inversesqrt(1.0 + slope * slope);
+            float sinP;
+            if ((i & 1) == 0) {
+                sinP = pe.y;
+                pe = cmul(pe, v_pEven.zw);
+            } else {
+                sinP = po.y;
+                po = cmul(po, v_pOdd.zw);
+            }
+            float pulse = pow18(0.5 + 0.5 * sinP);
+            light += mix(GOLD, PALE, pulse) * (smoothstep(2.3, 0.4, offDist) * (eBase + 1.5 * pulse)
+                + (0.03 + 0.34 * pulse) / (1.0 + offDist * offDist * 0.035));
+            ca = cmul(ca, rA);
+            cb = cmul(cb, v_rotB);
+            kA += 1.1;
+        }
+        light *= seen;
+    }
+    float r2 = dot(d, d);
+    if (r2 < 1550.0 * 1550.0) {
+        float r = sqrt(r2);
+        float ang = atan(d.y, d.x);
+        if (v_scales.x > 0.0 && r < 950.0) {
+            float rn = noise(vec2(ang * 4.0 + 10.0, t * 0.9));
+            float rays = rn * rn * rn;
+            light += (PALE * exp(-r * (1.0 / 34.0)) * 1.5 + GOLD * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x;
+        }
+        if (v_scales.y > 0.0) {
+            vec2 polar = vec2(ang * 9.0, r / 30.0 - t * 2.6);
+            float h = hash(floor(polar));
+            if (h >= 0.84 - 0.1 * energy) {
+                vec2 f = (fract(polar) - 0.5) * vec2(r / 9.0, 30.0);
+                light += PALE * exp(-dot(f, f) * 0.12) * exp(-r / 210.0) * 1.6 * v_scales.y;
+            }
+        }
+    }
+    return light;
+}
+#endif
+
+#if defined(MODE_FULL)
 vec3 threads(vec2 p) {
     vec2 d = p - touch;
     float far = abs(d.x) / (d.x < 0.0 ? 1050.0 : 1750.0);
@@ -114,10 +195,10 @@ vec3 threads(vec2 p) {
     }
     light *= seen;
     float r2 = dot(d, d);
-    if (r2 < 1950.0 * 1950.0) {
+    if (r2 < 1550.0 * 1550.0) {
         float r = sqrt(r2);
         float ang = atan(d.y, d.x);
-        if (v_scales.x > 0.0 && r < 1150.0) {
+        if (v_scales.x > 0.0 && r < 950.0) {
             float rn = noise(vec2(ang * 4.0 + 10.0, t * 0.9));
             float rays = rn * rn * rn;
             light += (PALE * exp(-r * (1.0 / 34.0)) * 1.5 + GOLD * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x;
@@ -163,7 +244,58 @@ vec3 crown(vec2 p) {
 }
 #endif
 
-#if defined(MODE_SONG) || defined(MODE_FULL)
+#if defined(MODE_SONG)
+vec3 stringsFast(vec2 p) {
+    float y = p.y - lineY;
+    if (abs(y) > 130.0 || p.x < from.x || p.x > ends) return vec3(0.0);
+    float invSpan = v_strConst.y;
+    float k0 = v_strConst.z;
+    float dk = v_strConst.w;
+    float s = (p.x - from.x) * invSpan;
+    float held = smoothstep(0.0, 0.04, s) * smoothstep(1.0, 0.96, s);
+    float played = smoothstep(head + 3.0, head - 3.0, p.x);
+
+    float sPi = s * 3.14159;
+    float s131 = s * 1.31;
+    float a0 = sPi * k0 - t * 1.2;
+    float da = sPi * dk - t * 0.5;
+    float b0 = s131 * k0 + t * 2.1;
+    float db = s131 * dk + t * 0.3 + 1.0;
+    vec2 ca = vec2(cos(a0), sin(a0));
+    vec2 rA = vec2(cos(da), sin(da));
+    vec2 cb = vec2(cos(b0), sin(b0));
+    vec2 rB = vec2(cos(db), sin(db));
+
+    float baseAmp = held * from.y;
+    float slopeScale = 0.65 * 3.14159 * invSpan;
+    float k = k0;
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < 6; i++) {
+        float n = float(i);
+        float loud = i < 4 ? low[i] : high[i - 4];
+        float amp = baseAmp * loud * (1.0 - n * 0.1);
+        float move = (ca.y * 0.65 + cb.y * 0.35) * amp;
+        float slope = ca.x * k * slopeScale * amp;
+        float d = abs(y - move) * inversesqrt(1.0 + slope * slope);
+        light += mix(GOLD, PALE, n * (1.0 / 6.0)) * (smoothstep(2.2, 0.3, d) * 0.55 + 0.10 * loud / (1.0 + d * d * 0.02)) * (0.30 + loud);
+        ca = cmul(ca, rA);
+        cb = cmul(cb, rB);
+        k += dk;
+    }
+    float past = p.x - head;
+    if (low.x > 0.001 && abs(past) < 520.0) {
+        vec2 g = vec2((p.x + t * 60.0) / 24.0, y / 24.0 + (y > 0.0 ? -t : t) * 1.6);
+        float h = hash(floor(g));
+        if (h >= 0.72) {
+            vec2 f = fract(g) - 0.5;
+            light += PALE * exp(-dot(f, f) * 40.0) * exp(-past * past / 26000.0) * smoothstep(110.0, 10.0, abs(y)) * low.x * 1.5;
+        }
+    }
+    return light * mix(0.35, 1.0, played);
+}
+#endif
+
+#if defined(MODE_FULL)
 vec3 strings(vec2 p) {
     float y = p.y - lineY;
     if (abs(y) > 130.0 || p.x < from.x || p.x > ends) return vec3(0.0);
@@ -250,8 +382,9 @@ void main() {
 #else
     vec2 q = p;
     vec2 uv = qt_TexCoord0;
-    if (v_minRing.y > 0.0 || v_newsRing.y > 0.0) {
-        q = p + bendFast(p, v_minRing) + bendFast(p, v_newsRing);
+    if (v_minBurst.y > 0.0 || v_newsBurst.y > 0.0) {
+        q = p + bendFast(p, v_clock, v_minBurst.x, v_minBurst.y * 1.25)
+              + bendFast(p, news.xy, v_newsBurst.x, v_newsBurst.y * (1.2 / 1.1));
         uv = (q - off) / size;
     }
 #if defined(MODE_JOINED)
@@ -288,11 +421,11 @@ void main() {
     // 2. Light effects
     vec3 light = dust(p);
 #if defined(MODE_JOINED)
-    light += threads(p);
+    light += threadsFast(p);
 #elif defined(MODE_ALONE)
     light += crown(p);
 #elif defined(MODE_SONG)
-    light += strings(p);
+    light += stringsFast(p);
 #else
     if (song < 1.0) {
         vec3 shape = vec3(0.0);
