@@ -609,8 +609,8 @@ Item {
         scale: panel.unit; transformOrigin: Item.TopLeft
         world: root.world
         halo: Qt.vector4d(738, 300, 235, 0)
-        shade: !root.musicActive ? Qt.vector4d(0.10, 0.15, 0.80, 0.94) : root.duet ? Qt.vector4d(0.30, 0.36, 0.74, 0.90) : Qt.vector4d(0.62, 0.72, 0.88, 0.96)
-        stops: root.musicActive && !root.duet ? Qt.vector4d(0.38, 0.68, root.world.dim, 0) : Qt.vector4d(0.30, 0.60, root.world.dim, 0)
+        shade: !root.musicActive ? Qt.vector4d(0.10, 0.15, 0.80, 0.94) : root.duet ? Qt.vector4d(0.30, 0.36, 0.80, 0.90) : Qt.vector4d(0.62, 0.72, 0.88, 0.96)
+        stops: root.musicActive ? Qt.vector4d(root.duet ? 0.28 : 0.38, root.duet ? 0.54 : 0.68, root.world.dim, 0) : Qt.vector4d(0.30, 0.60, root.world.dim, 0)
         fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
       }
 
@@ -621,6 +621,35 @@ Item {
         scale: panel.width / 2160
         transformOrigin: Item.TopLeft
         sourceComponent: Side { wall: root; active: panel.visible }
+      }
+
+      // The song under its cover, left out of the dimming so it stands clear of
+      // the cover's light.
+      Column {
+        x: 84 * panel.unit; y: 1012 * panel.unit; z: 1
+        width: 912
+        scale: panel.unit; transformOrigin: Item.TopLeft
+        spacing: 2
+        opacity: !root.side && root.duet ? 1 : 0
+        visible: opacity > 0.01
+        Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
+        Label {
+          width: parent.width; height: 66
+          horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+          text: root.trackTitle
+          color: "#fffaf0"
+          font.pixelSize: 54; font.weight: Font.Bold; font.letterSpacing: -0.5
+          fontSizeMode: Text.HorizontalFit; minimumPixelSize: 38
+          wrapMode: Text.NoWrap; maximumLineCount: 1; elide: Text.ElideRight
+        }
+        Label {
+          width: parent.width
+          horizontalAlignment: Text.AlignHCenter
+          text: root.trackArtist
+          color: "#e6c583"
+          font.pixelSize: 34; font.weight: Font.DemiBold
+          wrapMode: Text.NoWrap; maximumLineCount: 1; elide: Text.ElideRight
+        }
       }
 
       Item {
@@ -774,7 +803,7 @@ Item {
 
         // The cover, between the clock and the line
         RoundedArt {
-          x: (1080 - width) / 2; y: 514; width: 596; height: 596
+          x: (1080 - width) / 2; y: 506; width: 484; height: 484
           cornerRadius: 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
           opacity: root.duet ? 1 : 0

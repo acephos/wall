@@ -139,18 +139,6 @@ Item {
   Item {
     x: side.margin; width: side.width - 2 * side.margin
     y: side.lineY - 86; height: 53
-    Row {
-      visible: side.duet
-      anchors.verticalCenter: parent.verticalCenter
-      spacing: 22
-      Label {
-        visible: side.music !== null && side.music.lines.length > 0
-        width: Math.min(implicitWidth, 1000)
-        text: side.music ? side.music.title : ""
-        color: side.wall.brightInk; font.pixelSize: 44; font.weight: Font.DemiBold
-      }
-      Label { width: Math.min(implicitWidth, 600); text: side.music ? side.music.artist : ""; font.pixelSize: 44; font.weight: Font.Medium; opacity: 0.7 }
-    }
     Label {
       visible: !side.duet
       anchors.verticalCenter: parent.verticalCenter
