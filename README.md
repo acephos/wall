@@ -18,6 +18,20 @@ machines from the same clock (`world.glsl`); run `shaders/build.sh` after
 changing one. A layer or ShaderEffectSource around anything that moves doubles
 the frames drawn, which omace's graphics chip cannot afford.
 
+`Effect.qml` paints picture, light and shading in one opaque pass. It picks a
+shader for the scene (`wall_joined`, `wall_alone`, `wall_song`; with `_w` while a
+wave crosses; `wall_full` in between), all from `wall_vert.glsl` and
+`wall_frag.glsl`. What is the same for every pixel of a frame belongs in the
+vertex part. `Dust.qml` draws only the specks, `line.frag` the line between the
+walls, `bar.frag` a song's progress and `art.frag` its cover.
+
+To keep the processor cool: an Item that moves or grows has the renderer sort
+and upload all text again for that frame, so moving things are shaders. Text
+that stands still is drawn once into a picture (`Still` in `Wall.qml`), except
+over a cover's light, where its fine edges would come out a shade off. Rows of
+readings and chats are made again only when they differ (`rows`); updating a
+Text in place also loses those fine edges.
+
 `omace-gpu.service` measures omace's graphics load for the wall. The two hands
 are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons);
 `art/compose.py` laid them out around the gap.
