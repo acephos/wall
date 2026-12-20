@@ -1,5 +1,6 @@
-#version 440
-#extension GL_GOOGLE_include_directive : enable
+// Shared fragment shader for the merged single-pass opaque wall shader.
+// Combines paint, cover atmosphere, light, text shading, and night dimming in
+// one pass so there is no full-screen alpha blend.
 #include "world.glsl"
 
 layout(location = 0) in vec2 qt_TexCoord0;
@@ -7,11 +8,82 @@ layout(location = 1) flat in vec4 v_minBurst;
 layout(location = 2) flat in vec4 v_newsBurst;
 layout(location = 3) flat in vec2 v_clock;
 layout(location = 4) flat in vec4 v_scales;
+#if !defined(MODE_SONG)
+layout(location = 5) flat in vec4 v_minRing;
+layout(location = 6) flat in vec4 v_newsRing;
+layout(location = 7) flat in float v_glowScale;
+#endif
 layout(location = 0) out vec4 fragColor;
+
+#if defined(MODE_ALONE) || defined(MODE_FULL)
+layout(binding = 1) uniform sampler2D picture;
+#endif
+#if defined(MODE_JOINED) || defined(MODE_FULL)
+layout(binding = 2) uniform sampler2D together;
+#endif
+#if defined(MODE_SONG) || defined(MODE_FULL)
+layout(binding = 3) uniform sampler2D cover;
+#endif
 
 const vec3 GOLD = vec3(1.0, 0.76, 0.38);
 const vec3 PALE = vec3(1.0, 0.93, 0.78);
 const vec3 ROSE = vec3(1.0, 0.36, 0.46);
+const vec3 PAPER = vec3(0.071, 0.063, 0.055);
+
+#if !defined(MODE_SONG)
+vec2 bendFast(vec2 p, vec4 rp) {
+    if (rp.y <= 0.0) return vec2(0.0);
+    vec2 diff = p - rp.zw;
+    float d2 = dot(diff, diff);
+    float hi = rp.x + 360.0;
+    float lo = max(0.0, rp.x - 360.0);
+    if (d2 > hi * hi || d2 < lo * lo) return vec2(0.0);
+    float dist = sqrt(d2);
+    float d = dist - rp.x;
+    float u = d * (1.0 / 90.0);
+    float str = exp(-u * u) * rp.y;
+    return normalize(diff + 0.001) * (str * u * -46.0);
+}
+#endif
+
+#if defined(MODE_ALONE) || defined(MODE_FULL)
+vec3 alone(vec2 q, vec2 uv) {
+    vec2 local = q - off;
+    float across = (local.x - drips.x) / drips.y;
+    float down = (local.y - drips.z) / drips.w;
+    if (abs(across) >= 1.15 || down <= 0.0 || down >= 1.0) return texture(picture, uv).rgb;
+    float wet = smoothstep(1.15, 0.7, abs(across)) * smoothstep(0.0, 0.10, down) * smoothstep(1.0, 0.75, down);
+    if (wet < 0.001) return texture(picture, uv).rgb;
+    float streak = noise(vec2(local.x / drips.y * 16.0, 0.0));
+    float run = (0.35 + 1.1 * streak) * 0.075 * drips.w / size.y * wet;
+    float sway = (noise(vec2(local.y / drips.w * 7.0 - t * 0.5, across * 3.0)) - 0.5) * 0.10 * drips.y / size.x * wet;
+    float one = fract(t / 6.0 + streak * 0.37), two = fract(one + 0.5);
+    vec3 a = texture(picture, uv + vec2(sway, -run * (one - 0.5))).rgb;
+    vec3 b = texture(picture, uv + vec2(sway, -run * (two - 0.5))).rgb;
+    vec3 color = mix(a, b, abs(one * 2.0 - 1.0));
+    float g = 0.5 + 0.5 * sin(down * 16.0 - t * 1.5 + streak * 40.0);
+    float g2 = g * g;
+    float g4 = g2 * g2;
+    float glint = g4 * g4 * g4 * g2;
+    return color * (1.0 + glint * wet * 0.9);
+}
+#endif
+
+#if defined(MODE_JOINED) || defined(MODE_FULL)
+vec3 joined(vec2 q, vec2 uv) {
+    float wind = smoothstep(620.0, 1300.0, q.x - touch.x);
+    vec2 suv = uv;
+    if (wind > 0.0) {
+        vec2 sway = vec2(noise(q / 210.0 + vec2(-t * 0.55, t * 0.13)), noise(q / 180.0 + vec2(-t * 0.6, 7.0))) - 0.5;
+        suv = (q + sway * 26.0 * wind - off) / size;
+    }
+    vec3 color = texture(together, suv).rgb;
+    if (v_glowScale > 0.0) {
+        float far = length(q - touch);
+        color *= 1.0 + vec3(1.25, 0.85, 0.45) * exp(-far * (1.0 / 260.0)) * v_glowScale;
+    }
+    return color;
+}
 
 float pow18(float x) {
     float x2 = x * x;
@@ -20,15 +92,6 @@ float pow18(float x) {
     return x8 * x8 * x2;
 }
 
-float pow26(float x) {
-    float x2 = x * x;
-    float x4 = x2 * x2;
-    float x8 = x4 * x4;
-    return x8 * x8 * x8 * x2;
-}
-
-// What passes between the hands: a spark in the gap, and threads of light that
-// run through it and open out over both screens.
 vec3 threads(vec2 p) {
     vec2 d = p - touch;
     float far = abs(d.x) / (d.x < 0.0 ? 1050.0 : 1750.0);
@@ -44,7 +107,6 @@ vec3 threads(vec2 p) {
         float y = middle + open * (0.74 * sin(a) + 0.20 * sin(b));
         float slope = open * (0.74 * cos(a) * (4.0 + 1.1 * n) + 0.20 * cos(b) * 13.0) * (1.0 / 1400.0);
         float off = abs(d.y - y) * inversesqrt(1.0 + slope * slope);
-        // Pulses pass through the gap: in on one screen, out on the other.
         float way = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
         float pulse = pow18(0.5 + 0.5 * sin(d.x * (1.0 / 150.0) - way * t * (1.6 + 0.1 * n + energy) + n * 2.0));
         light += mix(GOLD, PALE, pulse) * (smoothstep(2.3, 0.4, off) * (0.26 + 0.25 * energy + 1.5 * pulse)
@@ -61,7 +123,6 @@ vec3 threads(vec2 p) {
             light += (PALE * exp(-r * (1.0 / 34.0)) * 1.5 + GOLD * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x;
         }
         if (v_scales.y > 0.0) {
-            // Sparks shed by it
             vec2 polar = vec2(ang * 9.0, r / 30.0 - t * 2.6);
             float h = hash(floor(polar));
             if (h >= 0.84 - 0.1 * energy) {
@@ -72,8 +133,16 @@ vec3 threads(vec2 p) {
     }
     return light;
 }
+#endif
 
-// Alone, the light gathers into a crown around the head.
+#if defined(MODE_ALONE) || defined(MODE_FULL)
+float pow26(float x) {
+    float x2 = x * x;
+    float x4 = x2 * x2;
+    float x8 = x4 * x4;
+    return x8 * x8 * x8 * x2;
+}
+
 vec3 crown(vec2 p) {
     vec2 d = p - halo.xy;
     float r2 = dot(d, d);
@@ -92,8 +161,9 @@ vec3 crown(vec2 p) {
     }
     return light;
 }
+#endif
 
-// During a song the line itself is the threads: strings that sound along it.
+#if defined(MODE_SONG) || defined(MODE_FULL)
 vec3 strings(vec2 p) {
     float y = p.y - lineY;
     if (abs(y) > 130.0 || p.x < from.x || p.x > ends) return vec3(0.0);
@@ -113,7 +183,6 @@ vec3 strings(vec2 p) {
         float d = abs(y - move) * inversesqrt(1.0 + slope * slope);
         light += mix(GOLD, PALE, n * (1.0 / 6.0)) * (smoothstep(2.2, 0.3, d) * 0.55 + 0.10 * loud / (1.0 + d * d * 0.02)) * (0.30 + loud);
     }
-    // Sparks thrown off the playhead by the beat
     float past = p.x - head;
     if (low.x > 0.001 && abs(past) < 520.0) {
         vec2 g = vec2((p.x + t * 60.0) / 24.0, y / 24.0 + (y > 0.0 ? -t : t) * 1.6);
@@ -125,8 +194,8 @@ vec3 strings(vec2 p) {
     }
     return light * mix(0.35, 1.0, played);
 }
+#endif
 
-// Dust drifting through both rooms
 vec3 dust(vec2 p) {
     float swayX = 30.0 * sin(t * 0.2 + p.y * 0.004);
     vec3 light = vec3(0.0);
@@ -167,14 +236,64 @@ vec3 burstFast(vec2 p, vec2 o, vec4 bp, vec3 tint) {
         bx = exp(-db * db) * bp.w;
     }
     vec3 light = tint * (ax * 0.75 + bx * 0.22);
-    // Dust lights up as the front passes.
     if (bx > 0.02) light += PALE * step(0.955, hash(floor(p / 7.0))) * bx * 1.3;
     return light;
 }
 
 void main() {
     vec2 p = off + qt_TexCoord0 * size;
+
+    // 1. Background (paint and/or blurred song cover)
+    vec3 bg;
+#if defined(MODE_SONG)
+    bg = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+#else
+    vec2 q = p;
+    vec2 uv = qt_TexCoord0;
+    if (v_minRing.y > 0.0 || v_newsRing.y > 0.0) {
+        q = p + bendFast(p, v_minRing) + bendFast(p, v_newsRing);
+        uv = (q - off) / size;
+    }
+#if defined(MODE_JOINED)
+    bg = halo.w > 0.5 ? joined(q, uv) : PAPER;
+#elif defined(MODE_ALONE)
+    bg = halo.w > 0.5 ? alone(q, uv) : PAPER;
+#else
+    float coverAlpha = stops.w;
+    if (coverAlpha >= 1.0) {
+        bg = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+    } else {
+        vec3 paintColor = PAPER;
+        if (halo.w > 0.5) {
+            if (bond <= 0.0) paintColor = alone(q, uv);
+            else if (bond >= 1.0) paintColor = joined(q, uv);
+            else {
+                float grain = noise(p / 130.0) * 0.6 + noise(p / 34.0) * 0.28 + noise(p / 9.0) * 0.12;
+                float front = bond * 1.5 - length(p - touch) / 2300.0 - grain * 0.42;
+                paintColor = front > 0.0 ? joined(q, uv) : alone(q, uv);
+                paintColor *= smoothstep(0.0, 0.035, abs(front));
+                paintColor += vec3(1.0, 0.55, 0.16) * exp(-abs(front) * 75.0) * 1.5 + vec3(1.0, 0.85, 0.6) * exp(-abs(front) * 260.0);
+            }
+        }
+        bg = clamp(paintColor, 0.0, 1.0);
+        if (coverAlpha > 0.0) {
+            vec3 cov = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+            bg = mix(bg, cov, coverAlpha);
+        }
+    }
+#endif
+    bg = clamp(bg, 0.0, 1.0);
+#endif
+
+    // 2. Light effects
     vec3 light = dust(p);
+#if defined(MODE_JOINED)
+    light += threads(p);
+#elif defined(MODE_ALONE)
+    light += crown(p);
+#elif defined(MODE_SONG)
+    light += strings(p);
+#else
     if (song < 1.0) {
         vec3 shape = vec3(0.0);
         if (bond > 0.0) shape += threads(p);
@@ -182,14 +301,16 @@ void main() {
         light += shape * (1.0 - song);
     }
     if (song > 0.0) light += strings(p) * song;
+#endif
     if (v_minBurst.y > 0.0 || v_minBurst.w > 0.0) light += burstFast(p, v_clock, v_minBurst, GOLD);
     if (v_newsBurst.y > 0.0 || v_newsBurst.w > 0.0) light += burstFast(p, news.xy, v_newsBurst, news.w > 1.5 ? ROSE : GOLD);
-    // In the same pass, the shading behind the text and the night dimming
+
+    // 3. Text shading and night dimming, applied analytically in the same opaque pass
     float y = qt_TexCoord0.y;
     float dark = y < stops.x ? mix(shade.x, shade.y, y / stops.x)
         : y < stops.y ? mix(shade.y, shade.z, (y - stops.x) / (stops.y - stops.x))
         : mix(shade.z, shade.w, (y - stops.y) / (1.0 - stops.y));
     float dim = 1.0 - stops.z;
-    vec3 paper = vec3(0.071, 0.063, 0.055);
-    fragColor = vec4((light + paper * dark) * dim, 1.0 - (1.0 - dark) * dim) * qt_Opacity;
+    vec3 outRgb = (mix(bg, PAPER, dark) + light) * dim;
+    fragColor = vec4(outRgb, 1.0) * qt_Opacity;
 }

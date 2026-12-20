@@ -581,25 +581,10 @@ Item {
         visible: false
         layer.enabled: !root.side
       }
-      Effect {
-        visible: !root.side && painting.status === Image.Ready && !(root.musicActive && air.opacity === 1)
-        width: 1080; height: panel.height / panel.unit
-        scale: panel.unit; transformOrigin: Item.TopLeft
-        world: root.world
-        picture: painting
-        together: adam
-        halo: Qt.vector4d(738, 300, 235, 0)
-        drips: Qt.vector4d(734, 112, 330, 1450)
-        vertexShader: Qt.resolvedUrl("shaders/paint.vert.qsb")
-        fragmentShader: Qt.resolvedUrl("shaders/paint.frag.qsb")
-      }
-
-      // The cover's light while music plays
+      // The cover's light while music plays (blurred once, sampled by Effect)
       Atmosphere {
         id: air
-        visible: !root.side && opacity > 0.01
-        width: 1080; height: panel.height / panel.unit
-        scale: panel.unit; transformOrigin: Item.TopLeft
+        visible: !root.side
         art: root.musicActive ? root.displayArtUrl : ""
         on: root.musicActive
       }
@@ -609,11 +594,13 @@ Item {
         width: 1080; height: panel.height / panel.unit
         scale: panel.unit; transformOrigin: Item.TopLeft
         world: root.world
-        halo: Qt.vector4d(738, 300, 235, 0)
+        picture: painting
+        together: adam
+        cover: air.source
+        halo: Qt.vector4d(738, 300, 235, painting.status === Image.Ready ? 1 : 0)
+        drips: Qt.vector4d(734, 112, 330, 1450)
         shade: !root.musicActive ? Qt.vector4d(0.10, 0.15, 0.80, 0.94) : root.duet ? Qt.vector4d(0.30, 0.36, 0.80, 0.90) : Qt.vector4d(0.62, 0.72, 0.88, 0.96)
-        stops: root.musicActive ? Qt.vector4d(root.duet ? 0.28 : 0.38, root.duet ? 0.54 : 0.68, root.world.dim, 0) : Qt.vector4d(0.30, 0.60, root.world.dim, 0)
-        vertexShader: Qt.resolvedUrl("shaders/light.vert.qsb")
-        fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
+        stops: root.musicActive ? Qt.vector4d(root.duet ? 0.28 : 0.38, root.duet ? 0.54 : 0.68, root.world.dim, air.fade) : Qt.vector4d(0.30, 0.60, root.world.dim, air.fade)
       }
 
       Loader {

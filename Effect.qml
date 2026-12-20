@@ -1,6 +1,6 @@
 import QtQuick
 
-// One of the shared shaders, seen through this screen.
+// One single opaque pass for paint, cover light, world light, shading and dimming.
 ShaderEffect {
   property var world: null
   property vector2d off: Qt.vector2d(0, 0)
@@ -11,6 +11,7 @@ ShaderEffect {
   property vector4d stops: Qt.vector4d(0.3, 0.6, 0, 0)
   property var picture: null
   property var together: null
+  property var cover: null
 
   readonly property real t: world.t
   readonly property real bond: world.bond
@@ -24,5 +25,14 @@ ShaderEffect {
   readonly property vector4d news: world.news
   readonly property vector2d touch: world.touch
   readonly property vector2d from: world.from
-  blending: picture === null
+
+  readonly property string variant:
+    song >= 1.0 && stops.w >= 1.0 ? "wall_song"
+    : song <= 0.0 && stops.w <= 0.0 && bond >= 1.0 ? "wall_joined"
+    : song <= 0.0 && stops.w <= 0.0 && bond <= 0.0 ? "wall_alone"
+    : "wall_full"
+
+  vertexShader: Qt.resolvedUrl("shaders/" + variant + ".vert.qsb")
+  fragmentShader: Qt.resolvedUrl("shaders/" + variant + ".frag.qsb")
+  blending: false
 }

@@ -77,23 +77,9 @@ Item {
     layer.enabled: true
     layer.textureSize: Qt.size(2560, 1440)
   }
-  Effect {
-    anchors.fill: parent
-    visible: painting.status === Image.Ready
-    world: side.wall.world
-    picture: painting
-    together: god
-    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
-    drips: Qt.vector4d(1500, 92, 190, 1000)
-    vertexShader: Qt.resolvedUrl("shaders/paint.vert.qsb")
-    fragmentShader: Qt.resolvedUrl("shaders/paint.frag.qsb")
-    // Nothing to paint under a song's light
-    opacity: side.music && air.opacity === 1 ? 0 : 1
-  }
-  // One light across both screens
+  // One light across both screens (blurred once, sampled by Effect)
   Atmosphere {
     id: air
-    anchors.fill: parent
     art: side.music ? side.music.art : ""
     on: side.music !== null
     fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
@@ -101,13 +87,15 @@ Item {
   Effect {
     anchors.fill: parent
     world: side.wall.world
+    picture: painting
+    together: god
+    cover: air.source
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
-    halo: Qt.vector4d(1080 + side.wall.gap + 1490, side.wall.conf.drop + 190, 178, 0)
+    halo: Qt.vector4d(1080 + side.wall.gap + 1490, side.wall.conf.drop + 190, 178, painting.status === Image.Ready ? 1 : 0)
+    drips: Qt.vector4d(1500, 92, 190, 1000)
     // The main wall's shading, continued at the same heights
     shade: side.music ? Qt.vector4d(0.33, 0.36, 0.74, 0.82) : Qt.vector4d(0.13, 0.15, 0.80, 0.87)
-    stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, 0)
-    vertexShader: Qt.resolvedUrl("shaders/light.vert.qsb")
-    fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
+    stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, air.fade)
   }
 
   Item {
