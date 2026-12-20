@@ -20,26 +20,40 @@ Item {
   property var shell: null
   property var feed: ({ agents: { active: [], total: 0, last: "", today: 0 }, weather: {}, machine: {}, note: "", wallpaper: "" })
   // Asked of Hyprland itself with every change: Quickshell's own idea of the
-  // focused workspace has been wrong after a restart, and the wall stayed away.
-  property int windows: 0
-  readonly property bool shown: windows === 0
+  // workspaces has been wrong after a restart, and the wall stayed away. It is
+  // the wall's own monitor that counts, not the one in use: a laptop has two.
+  property var covered: ({}) // by monitor, whether something is open on it
+  readonly property string monitor: {
+    var names = Object.keys(covered)
+    return conf.monitor || names.filter(function(name) { return !/^(eDP|LVDS)/.test(name) })[0] || names[0] || ""
+  }
+  readonly property bool shown: !covered[monitor]
   Process {
     id: askWindows
     running: true
-    command: ["hyprctl", "activeworkspace", "-j"]
-    stdout: StdioCollector { onStreamFinished: try { root.windows = JSON.parse(text).windows || 0 } catch (error) {} }
+    command: ["sh", "-c", "hyprctl monitors -j; echo ---; hyprctl workspaces -j"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        try {
+          var parts = text.split("\n---\n"), open = {}, found = {}
+          JSON.parse(parts[1]).forEach(function(space) { open[space.name] = space.windows })
+          JSON.parse(parts[0]).forEach(function(at) { found[at.name] = (open[at.activeWorkspace.name] || 0) > 0 || (at.specialWorkspace.name !== "" && open[at.specialWorkspace.name] > 0) })
+          if (JSON.stringify(found) !== JSON.stringify(root.covered)) root.covered = found
+        } catch (error) {}
+      }
+    }
     onExited: if (askAgain.due) askAgain.restart()
   }
   Timer {
     id: askAgain
     property bool due: false
-    interval: 20
+    interval: 12
     onTriggered: if (!askWindows.running) { due = false; askWindows.running = true }
   }
   Connections {
     target: Hyprland
     function onRawEvent(event) {
-      if (["workspace", "focusedmon", "openwindow", "closewindow", "movewindow"].indexOf(event.name) < 0) return
+      if (["workspace", "focusedmon", "openwindow", "closewindow", "movewindow", "activespecial", "monitoradded", "monitorremoved", "moveworkspace"].indexOf(event.name) < 0) return
       askAgain.due = true
       askAgain.restart()
     }
@@ -49,7 +63,7 @@ Item {
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
   // "port", "drop"}. Without it, this is a main wall on its own.
   property var conf: {
-    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm" }
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm", sync: 0, monitor: "" }
     try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
   }
   FileView { id: confFile; path: Quickshell.env("WALL_CONF") || Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
@@ -57,7 +71,7 @@ Item {
   readonly property real lineY: 1176 // where the line between the walls crosses the main one
   readonly property real gap: 54     // between the two pictures, in the same units
 
-  property var link: ({ linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", news: null, music: null })
+  property var link: ({ linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", skew: 0, news: null, music: null })
   // "calm" is the painting, "eyes" the strange one. The main wall decides for
   // both; the side keeps the last it was told.
   property string told: ""
@@ -71,6 +85,7 @@ Item {
   property bool bonded: false
   onLinkChanged: {
     if (link.look) told = link.look
+    if (link.linked && Math.abs(link.skew - skew) > 3) skew = link.skew
     if (link.linked) { apart.stop(); bonded = true }
     else if (bonded && !apart.running) apart.start()
   }
@@ -83,13 +98,14 @@ Item {
     news: world.mine,
     music: musicActive ? {
       title: trackTitle, artist: trackArtist, art: displayArtUrl, length: trackLengthMs, playing: playerIsPlaying,
-      began: Math.round(anchorWallMs - anchorPosMs), at: playerIsPlaying ? 0 : livePosMs,
+      began: startMs, at: playerIsPlaying ? 0 : livePosMs,
       lyrics: hasLyrics ? lyricsStatus : "", lines: hasLyrics ? lyricsLines : []
     } : null
   })
   // Both walls are up, so a song is shown across the two of them. On its own,
   // the main wall shows all of it.
   readonly property bool duet: musicActive && link.linked && link.shown
+  readonly property bool solo: pour && !side && musicActive && !duet && hasLyrics // the words move here
   readonly property bool songAcross: side ? link.music !== null && link.shown : duet
   property var songBar: null // the progress bar in view on the main wall
   readonly property bool songLight: side ? link.music !== null : musicActive
@@ -105,13 +121,18 @@ Item {
       onRead: function(line) {
         try {
           var message = JSON.parse(line)
-          if (message.beats) message.beats.forEach(world.hear)
+          if (message.beats) {
+            message.beats.forEach(world.hear)
+            root.began = message.began
+            root.beganAt = Date.now()
+            world.delay = message.delay
+          }
           else root.link = message
         } catch (error) { console.warn("wall: bad link line") }
       }
     }
     onExited: {
-      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", news: null, music: null }
+      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", skew: 0, news: null, music: null }
       linkRetry.start()
     }
   }
@@ -119,6 +140,9 @@ Item {
 
   function send(message) { if (linkProcess.running) linkProcess.write(JSON.stringify(message) + "\n") }
   readonly property alias world: world
+  // One clock for both walls: the main machine's. link.py finds how far off ours is.
+  property real skew: 0
+  function now() { return side ? Date.now() + skew : Date.now() }
   property real sungHeight: 100
   property bool singing: false // a line of the lyrics is being sung now
   property real sidePosition: 0 // the song's, as the side wall follows it
@@ -135,8 +159,8 @@ Item {
 
   // Colors picked from the painting, not from the theme
   // Several chats, or a note, leave one line of detail for each chat.
-  readonly property bool compact: feed.agents.active.length > (feed.note ? 0 : 2)
-  readonly property var chats: feed.agents.active.slice(0, feed.note ? 1 : feed.agents.total > 4 ? 3 : 4)
+  readonly property bool compact: solo || feed.agents.active.length > (feed.note ? 0 : 2)
+  readonly property var chats: feed.agents.active.slice(0, feed.note ? 1 : solo ? 2 : feed.agents.total > 4 ? 3 : 4)
   // Rows for a ScriptModel, which makes again only those that differ: most
   // news changes one reading, not every text on the wall.
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
@@ -177,14 +201,23 @@ Item {
     return null
   }
 
-  // Keep the music view steady for 4s across brief track-change pauses so
-  // skipping songs never flickers back to the idle clock and lyrics start
-  // fetching the instant MPRIS metadata arrives (while audio is still buffering).
+  // A skip also looks like a pause, but the player names the next song with it.
+  // So a pause ends the music view at once, unless the song changed (it is
+  // loading) or had just ended (the next one is about to come).
   property bool pauseHold: false
+  property bool loading: false
+  property string playedTitle: ""
   Timer {
     id: pauseHoldTimer
-    interval: 4000
-    onTriggered: root.pauseHold = false
+    interval: 180
+    onTriggered: {
+      var ended = root.trackLengthMs > 0 && root.livePosMs > root.trackLengthMs - 2500
+      if (!root.loading && (ended || root.trackTitle !== root.playedTitle)) {
+        root.loading = true
+        interval = ended ? 2500 : 8000
+        restart()
+      } else root.pauseHold = false
+    }
   }
 
   readonly property var musicPlayer: {
@@ -220,11 +253,30 @@ Item {
   property int livePosMs: 0
   readonly property int songSecond: Math.floor(livePosMs / 1000) // the texts change only with this
 
+  // When the song would have begun, by the main machine's clock. ear.c finds it
+  // to some ms; what the player itself says can be a second old.
+  property double began: 0
+  property double beganAt: 0 // when that was last heard
+  property double startMs: 0 // the same for the other wall, told again only for a jump
+  readonly property string playerBus: musicPlayer ? String(musicPlayer.dbusName || "") : ""
+  function settle(when) {
+    beganAt = Date.now()
+    anchorPosMs = 0
+    anchorWallMs = when + conf.sync
+  }
+  onAnchorWallMsChanged: start()
+  onAnchorPosMsChanged: start()
+  function start() {
+    if (side) return
+    began = Math.round(anchorWallMs - anchorPosMs)
+    if (Math.abs(began - startMs) > 1500) startMs = began
+  }
+
   function syncPosition(force) {
-    if (!musicPlayer) return
+    if (!musicPlayer || (!force && Date.now() - beganAt < 4000)) return
     var reported = Math.max(0, Math.round((musicPlayer.position || 0) * 1000))
     var now = Date.now()
-    if (force || Math.abs(reported - livePosMs) > 650) {
+    if (force || Math.abs(reported - livePosMs) > 1200) {
       anchorPosMs = reported
       anchorWallMs = now
       livePosMs = reported
@@ -240,7 +292,7 @@ Item {
 
   readonly property int activeLineIndex: {
     if (lyricsStatus !== "synced" || lyricsLines.length === 0) return -1
-    var target = livePosMs + 250
+    var target = livePosMs + 200
     var lines = lyricsLines // read once, this runs for every frame
     var idx = -1
     for (var i = 0; i < lines.length; i++) {
@@ -283,14 +335,20 @@ Item {
     if (playerIsPlaying) pauseHold = true
     updateLyricsForTrack()
   }
-  onTrackKeyChanged: updateLyricsForTrack()
+  onTrackKeyChanged: {
+    if (playerIsPlaying) playedTitle = trackTitle
+    updateLyricsForTrack()
+  }
 
   onPlayerIsPlayingChanged: {
     if (playerIsPlaying) {
       pauseHoldTimer.stop()
       pauseHold = true
+      playedTitle = trackTitle
       syncPosition(true)
     } else if (pauseHold) {
+      loading = false
+      pauseHoldTimer.interval = 180
       pauseHoldTimer.restart()
     }
   }
@@ -614,7 +672,7 @@ Item {
       readonly property real unit: width / 1080
 
       screen: modelData
-      visible: root.shown
+      visible: !root.covered[modelData.name]
       color: root.paper
       surfaceFormat.opaque: true
       anchors { top: true; bottom: true; left: true; right: true }
@@ -661,6 +719,12 @@ Item {
             cover: air.source
             shade: !root.musicActive ? Qt.vector4d(0.0, 0.12, 1, 1) : root.duet ? Qt.vector4d(0.10, 0.22, 1, 1) : Qt.vector4d(0.42, 0.60, 1, 1)
             stops: Qt.vector4d(0.46, 0.67, root.world.dim, air.fade)
+          }
+          Backdrop {
+            visible: root.pour && air.fade > 0
+            width: 1080; height: panel.height / panel.unit
+            scale: panel.unit; transformOrigin: Item.TopLeft
+            world: root.world; cover: air.source; fade: air.fade
           }
           Ribbons {
             visible: root.pour
@@ -755,7 +819,7 @@ Item {
           readonly property bool resting: panel.unit === 1 && !root.musicActive && opacity === 1 && clockLift.value === 0
           anchors { fill: parent; leftMargin: 84; rightMargin: 84; topMargin: 84; bottomMargin: 76 }
           spacing: 0
-          opacity: root.musicActive && !root.duet ? 0 : 1
+          opacity: root.musicActive && !root.duet && !root.pour ? 0 : 1
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
@@ -805,9 +869,9 @@ Item {
             }
           }
           // Where the clock was; the cover stands here
-          Item { readonly property real room: root.pour ? (root.duet ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { readonly property real room: root.pour ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
-          Item { Layout.fillHeight: true; Layout.minimumHeight: 66 }
+          Item { Layout.fillHeight: true; Layout.minimumHeight: root.solo ? 24 : 66 }
 
           // Agents
           Repeater {
@@ -886,7 +950,7 @@ Item {
         Loader {
           active: root.pour
           anchors.fill: parent
-          sourceComponent: Tower { wall: root; now: clock.date; duet: root.duet; title: root.trackTitle; artist: root.trackArtist }
+          sourceComponent: Tower { wall: root; now: clock.date; playing: root.musicActive; solo: root.solo; position: root.livePosMs; title: root.trackTitle; artist: root.trackArtist }
         }
 
         // The cover, between the clock and the line, or beside the ribbons
@@ -899,7 +963,7 @@ Item {
           x: root.pour ? 84 : (1080 - width) / 2; y: root.pour ? 84 : 424; width: root.pour ? 392 : 520; height: width
           cornerRadius: root.pour ? 6 : 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
-          opacity: root.duet ? 1 : 0
+          opacity: root.duet || (root.pour && root.musicActive) ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
         }
@@ -923,7 +987,7 @@ Item {
         ColumnLayout {
           anchors { fill: parent; leftMargin: 80; rightMargin: 80; topMargin: 56; bottomMargin: 64 }
           spacing: 0
-          opacity: root.musicActive && !root.duet ? 1 : 0
+          opacity: root.musicActive && !root.duet && !root.pour ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 

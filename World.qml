@@ -57,13 +57,13 @@ Item {
   Behavior on bond { NumberAnimation { duration: Style.duration(3200); easing.type: Easing.InOutSine } }
   Behavior on energy { NumberAnimation { duration: Style.duration(1200) } }
   Behavior on alarm { NumberAnimation { duration: Style.duration(900); easing.type: Easing.OutCubic } }
-  Behavior on song { NumberAnimation { duration: Style.duration(700); easing.type: Easing.OutCubic } }
+  Behavior on song { NumberAnimation { duration: Style.duration(world.wall.pour ? 380 : 700); easing.type: Easing.OutCubic } }
 
   // ---- News: a wave that starts on one machine and rolls over both ----
   property var mine: ({ at: 0, kind: 1, x: 0 })
   readonly property var latest: wall.link.news && wall.link.news.at > mine.at ? wall.link.news : mine
   // A little ahead, so the other machine hears of it before it starts.
-  function tell(kind, x) { mine = { at: Date.now() + 600, kind: kind, x: x } }
+  function tell(kind, x) { mine = { at: wall.now() + 600, kind: kind, x: x } }
 
   property int seenTotal: -1
   property int seenWaiting: 0
@@ -83,45 +83,47 @@ Item {
   }
   readonly property bool met: bond === 1
   // The hands have just met.
-  onMetChanged: if (met && !wall.side) tell(1, 1080 + wall.gap / 2)
+  onMetChanged: if (met && !wall.side && !wall.pour) tell(1, 1080 + wall.gap / 2)
 
-  // ---- Music: loudness in eight bands, heard on omace ----
-  // Bluetooth sound arrives late, so the picture waits for it on both screens.
-  readonly property int lag: 230
+  // ---- Music, as ear.c hears it on the main machine ----
+  // Each frame is { at, beat: eight bands, kick, note, snap, pitch, clap }, with the
+  // moment it sounded. It reaches the room later, by as much as the speaker
+  // needs; both walls wait for that moment, less the time a picture takes.
+  property real delay: 140
+  readonly property real lag: Math.max(85, delay + (wall.side ? 0 : wall.conf.sync) - 25)
   property var heard: []
-  function hear(beat) {
-    heard.push(beat)
+  property var hits: []  // drums: { at, x: where on the line, power }
+  property var notes: [] // { at, pitch, power }
+  property var sharp: ({ at: 0, power: 0 }) // the last high sound due, and those to come
+  property var sharps: []
+  property var clapped: [] // snares and claps: { at, x: where they fold the ribbons, power }
+  function hear(frame) {
+    var b = frame.beat
+    heard.push(frame)
     if (heard.length > 60) heard.shift()
-    if (wall.lively) listen(beat)
-    if (wall.pour) keep(beat)
+    if (b[8] > 0) { hits.push({ at: frame.at, x: 60 + (frame.at * 7919 % 3173), power: b[8] / 100 }); if (hits.length > 8) hits.shift() }
+    if (b[9] > 0) { notes.push({ at: frame.at, pitch: b[11] / 100, power: b[9] / 100 }); if (notes.length > 12) notes.shift() }
+    if (b[12] > 0) { clapped.push({ at: frame.at, x: 150 + (frame.at * 6151 % 2700), power: b[12] / 100 }); if (clapped.length > 8) clapped.shift() }
+    if (b[10] > 0) { sharps.push({ at: frame.at, power: b[10] / 100 }); if (sharps.length > 8) sharps.shift() }
   }
-  // Drum hits, found in the beats themselves, so both walls find the same ones
-  // at the same time: { at, x: where on the line it strikes, power }.
-  property var hits: []
-  property var ear: ({ bass: 20, top: 20, lastBass: 0, lastTop: 0, hit: 0, tick: 0 })
-  property double ticked: 0 // the last sharp sound, a snare or a hat
-  function listen(beat) {
-    var b = beat.beat, bass = Math.max(b[0], b[1], b[2]), top = (b[5] + b[6] + b[7]) / 3
-    // Never more than three a second: it should thump, not strobe.
-    if (bass > 34 && bass > ear.bass * 1.16 && bass > ear.lastBass + 5 && beat.at - ear.hit > 340) {
-      ear.hit = beat.at
-      hits.push({ at: beat.at + lag, x: 60 + (beat.at * 7919 % 3173), power: Math.min(1, 0.45 + bass / 180) })
-      if (hits.length > 8) hits.shift()
-    }
-    if (top > 16 && top > ear.top * 1.3 && top > ear.lastTop + 4 && beat.at - ear.tick > 260) {
-      ear.tick = beat.at
-      ticked = beat.at + lag
-    }
-    ear.bass += (bass - ear.bass) * 0.09
-    ear.top += (top - ear.top) * 0.09
-    ear.lastBass = bass
-    ear.lastTop = top
-  }
-  property vector4d waves: Qt.vector4d(-1, -1, -1, -1)  // seconds since the last four hits
+  property vector4d waves: Qt.vector4d(-1, -1, -1, -1)  // seconds since the last four drums
   property vector4d strikes: Qt.vector4d(0, 0, 0, 0)    // and where they struck
-  property real kick: 0  // the last one, dying away
+  // Every blow keeps what it struck swinging until it dies away: these are the
+  // sums of that, by the exact answer of a damped string to a blow, so both
+  // walls see the same without telling each other. See shaders/ribbons.vert.
+  property vector4d drum: Qt.vector4d(0, 0, 0, 0)     // the light, middle and heavy ribbons lifted, and all aside
+  property vector4d string0: Qt.vector4d(0, 0, 0, 0)  // the string of the low notes, in each of its four shapes
+  property vector4d string1: Qt.vector4d(0, 0, 0, 0)  // the middle ones
+  property vector4d string2: Qt.vector4d(0, 0, 0, 0)  // and the high ones
+  property vector4d lamp0: Qt.vector4d(0, 0, 0, 0)    // the last two low notes: how bright, and their pitch
+  property vector4d lamp1: Qt.vector4d(0, 0, 0, 0)
+  property vector4d lamp2: Qt.vector4d(0, 0, 0, 0)
+  property vector4d claps: Qt.vector4d(0, 0, 0, 0)    // the last two claps: how far they wring, and where
+  function swings(age, hertz, damping) { return Math.exp(-age * damping) * Math.sin(age * hertz * 2 * Math.PI) }
+  property real kick: 0  // the last drum, dying away
   property real snap: 0  // the same for the sharp sounds
-  property real turn: 0  // a throw of the dice for each hit
+  property real turn: 0  // a throw of the dice for each drum
+  property real spark: 0 // and for each sharp sound
   property real loud: 0
   property real voice: 0 // how hard is being sung, against the last seconds
   property real calm: 0.3
@@ -129,100 +131,108 @@ Item {
   property real tall: wall.sungHeight / 2
   Behavior on tall { NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
   Behavior on mouth { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
+  property var bands: [0, 0, 0, 0, 0, 0, 0, 0]
+  // What sounds in the room at `now`: between the two frames around it, so
+  // nothing has to be smoothed and nothing comes late.
+  function sense(now) {
+    while (heard.length > 1 && heard[1].at <= now) heard.shift()
+    var a = heard[0], b = heard[1], next = []
+    var live = a && a.at <= now && now - a.at < 300
+    var part = live && b ? (now - a.at) / Math.max(1, b.at - a.at) : 0
+    for (var i = 0; i < 8; i++) next.push(!live ? bands[i] * 0.9 : (a.beat[i] + (b ? (b.beat[i] - a.beat[i]) * part : 0)) / 100)
+    bands = next
+    low = Qt.vector4d(next[0], next[1], next[2], next[3])
+    high = Qt.vector4d(next[4], next[5], next[6], next[7])
+  }
   function pound(now) {
-    var ages = [-1, -1, -1, -1], at = [0, 0, 0, 0], slot = 0, punch = 0
-    for (var i = hits.length - 1; i >= 0 && slot < 4; i--) {
-      var age = (now - hits[i].at) / 1000
+    var ages = [-1, -1, -1, -1], at = [0, 0, 0, 0], slot = 0, punch = 0, i, age
+    for (i = hits.length - 1; i >= 0 && slot < 4; i--) {
+      age = (now - hits[i].at) / 1000
       if (age < 0) continue
       if (slot === 0) {
-        punch = hits[i].power * Math.min(1, age / 0.03) * Math.exp(-age * 5.5)
+        punch = hits[i].power * Math.exp(-age * 6)
         turn = (hits[i].at * 104729 % 9973) / 9973
       }
-      if (age < 1.5) { ages[slot] = age; at[slot] = hits[i].x }
+      if (age < 2) { ages[slot] = age; at[slot] = hits[i].x }
       slot++
     }
     waves = Qt.vector4d(ages[0], ages[1], ages[2], ages[3])
     strikes = Qt.vector4d(at[0], at[1], at[2], at[3])
     kick = punch
-    var since = (now - ticked) / 1000
-    snap = since < 0 || since > 2 ? 0 : Math.exp(-since * 8)
+    var lifted = [0, 0, 0, 0]
+    for (i = 0; i < hits.length; i++) {
+      age = (now - hits[i].at) / 1000
+      if (age < 0 || age > 2) continue
+      lifted[0] += swings(age, 2.53, 5.2)
+      lifted[1] += swings(age, 2.31, 5.2)
+      lifted[2] += swings(age, 1.9, 5.2)
+      lifted[3] += swings(age, 2.7, 4.6)
+    }
+    drum = Qt.vector4d(lifted[0], lifted[1], lifted[2], lifted[3])
+    var strings = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], lamps = [[], [], []]
+    for (i = notes.length - 1; i >= 0; i--) {
+      age = (now - notes[i].at) / 1000
+      if (age < 0 || age > 2) continue
+      var pitch = notes[i].pitch, third = Math.min(2, Math.floor(pitch * 3)), shape = strings[third]
+      // A higher note has it swing in shorter waves, and faster
+      shape[0] += 0.74 * Math.max(0, 1 - pitch * 2) * swings(age, 4.6, 3.4)
+      shape[1] += 0.74 * (1 - Math.abs(pitch * 2 - 1)) * swings(age, 6.0, 3.4)
+      shape[2] += 0.74 * Math.max(0, pitch * 2 - 1) * swings(age, 7.4, 3.4)
+      shape[3] += 0.18 * swings(age, 11.3, 6.5)
+      if (lamps[third].length < 4) lamps[third].push((1 - Math.exp(-age * 45)) * Math.exp(-age * 3), pitch)
+    }
+    string0 = Qt.vector4d(strings[0][0], strings[0][1], strings[0][2], strings[0][3])
+    string1 = Qt.vector4d(strings[1][0], strings[1][1], strings[1][2], strings[1][3])
+    string2 = Qt.vector4d(strings[2][0], strings[2][1], strings[2][2], strings[2][3])
+    lamps = lamps.map(function(s) { return Qt.vector4d(s[0] || 0, s[1] || 0, s[2] || 0, s[3] || 0) })
+    lamp0 = lamps[0]
+    lamp1 = lamps[1]
+    lamp2 = lamps[2]
+    var fold = [0, 0, 0, 0]
+    for (i = clapped.length - 1, slot = 0; i >= 0 && slot < 2; i--) {
+      age = (now - clapped[i].at) / 1000
+      if (age < 0) continue
+      if (age < 2) { fold[slot * 2] = 2.3 * swings(age, 2.1, 4.4); fold[slot * 2 + 1] = clapped[i].x }
+      slot++
+    }
+    claps = Qt.vector4d(fold[0], fold[1], fold[2], fold[3])
+    while (sharps.length && sharps[0].at <= now) { sharp = sharps.shift(); spark = sharp.at * 7919 % 997 }
+    // Followed, not set: a light ribbon has some weight too.
+    age = (now - sharp.at) / 1000
+    var ring = age < 0 || age > 2 ? 0 : sharp.power * Math.exp(-age * 7)
+    snap += (ring - snap) * (ring > snap ? 0.62 : 0.5)
     var sung = (bands[3] + bands[4] + bands[5]) / 3
     calm += (sung - calm) * 0.02
     var want = Math.max(0, Math.min(1, (sung - calm * 0.5) / Math.max(0.12, calm) * 0.7))
-    voice += (want - voice) * (want > voice ? 0.6 : 0.25)
+    voice += (want - voice) * (want > voice ? 0.8 : 0.35)
     loud += (Math.max(bands[1], bands[2], bands[3], bands[4]) - loud) * 0.12
   }
-  // ---- What was heard lately, for the ribbons to carry along ----
-  // Every twentieth of a second by the clock, so both walls carry the same.
-  property var kept: ({})
-  property double newest: 0
-  property real phase: 0
-  property var past: { var none = Qt.matrix4x4(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0); return [none, none, none, none, none, none, none, none] }
-  function keep(beat) {
-    var step = Math.floor(beat.at / 50), had = kept[step]
-    kept[step] = had ? had.map(function(level, i) { return Math.max(level, beat.beat[i]) }) : beat.beat
-  }
-  function recall(now) {
-    var step = Math.floor(now / 50)
-    phase = now / 50 - step
-    if (step === newest) return
-    newest = step
-    for (var old in kept) if (old < step - 60) delete kept[old]
-    // Three levels to a number, sixteen numbers to a matrix
-    var all = [], last = null
-    for (var j = 47; j >= 0; j--) { // a step without news keeps a little of the one before
-      last = kept[step - j] || (last ? last.map(function(level) { return level * 0.86 }) : [0, 0, 0, 0, 0, 0, 0, 0])
-      for (var b = 0; b < 8; b++) all[j * 8 + b] = Math.round(Math.max(0, Math.min(100, last[b])) * 2.5)
-    }
-    var made = []
-    for (var m = 0; m < 8; m++) {
-      var n = []
-      for (var i = 0; i < 16; i++) { var at = (m * 16 + i) * 3; n.push(all[at] + 256 * all[at + 1] + 65536 * all[at + 2]) }
-      made.push(Qt.matrix4x4(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14], n[15]))
-    }
-    past = made
-  }
-  property var unsent: []
-  property var bands: [0, 0, 0, 0, 0, 0, 0, 0]
 
   Process {
     running: !world.wall.side && world.wall.musicActive && world.wall.playerIsPlaying && world.wall.shown
-    command: ["cava", "-p", decodeURIComponent(String(Qt.resolvedUrl("cava.conf")).replace("file://", ""))]
+    command: [decodeURIComponent(String(Qt.resolvedUrl("ear.sh")).replace("file://", "")), world.wall.playerBus]
     stdout: SplitParser {
       onRead: function(line) {
-        var levels = line.split(";").slice(0, 8).map(Number)
-        if (levels.length < 8 || levels.some(isNaN)) return
-        var beat = { at: Date.now(), beat: levels }
-        world.hear(beat)
-        // In pairs: half the messages, and still well ahead of the lag.
-        world.unsent.push(beat)
-        if (world.unsent.length < 2) return
-        world.wall.send({ beats: world.unsent })
-        world.unsent = []
+        try { var told = JSON.parse(line) } catch (error) { return }
+        if (told.beat) {
+          world.hear(told)
+          world.wall.send({ beats: [told], began: world.wall.began, delay: Math.round(world.delay + world.wall.conf.sync) })
+        } else if (told.began) world.wall.settle(told.began)
+        else if (told.delay !== undefined) world.delay = told.delay
       }
     }
   }
 
   function tick() {
-    var now = Date.now()
+    var now = wall.now()
     t = (now % 3600000) / 1000
     var since = (now - latest.at) / 1000
     news = Qt.vector4d(latest.x, lineY, since < 5 ? since : -1, latest.kind)
     if (!wall.side) wall.advance()
     if (song > 0) {
       place()
-      var target = null
-      while (heard.length && heard[0].at <= now - lag) target = heard.shift()
-      var next = []
-      for (var i = 0; i < 8; i++) {
-        var level = target ? target.beat[i] / 100 : bands[i] * 0.93
-        next.push(level > bands[i] ? bands[i] + (level - bands[i]) * 0.7 : bands[i] + (level - bands[i]) * 0.22)
-      }
-      bands = next
-      low = Qt.vector4d(next[0], next[1], next[2], next[3])
-      high = Qt.vector4d(next[4], next[5], next[6], next[7])
-      if (wall.lively) pound(now)
-      if (wall.pour) recall(now - lag)
+      sense(now - lag)
+      if (wall.lively) pound(now - lag)
     }
   }
   Timer {

@@ -9,6 +9,7 @@ import json, socket, sys, threading, time
 
 EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 400_000
 mine, peer, pings = {}, {}, []
+clocks = []    # (how long the answer took, how far their clock is ahead), in ms
 current = None  # the connection to the other wall
 shown = None
 changed = threading.Event()
@@ -51,8 +52,9 @@ def checked(state):
 
 
 def beats(message):
-    """One moment of the music: loudness in eight bands."""
-    return {"beats": [{"at": number(one["at"], 1e14), "beat": [number(level, 100) for level in one["beat"][:8]]} for one in message["beats"][:4]]}
+    """Moments of the music, when its song began and how late the speaker is."""
+    return {"beats": [{"at": number(one["at"], 1e14), "beat": [number(level, 100) for level in one["beat"][:13]]} for one in message["beats"][:4]],
+            "began": number(message.get("began"), 1e14), "delay": number(message.get("delay"), 2000)}
 
 
 def say(message):
@@ -66,7 +68,10 @@ def tell(linked):
     # Small changes in the delay are not worth a redraw.
     if shown and shown["linked"] and linked and abs(shown["ms"] - ms) <= max(3, shown["ms"] * 0.4):
         ms = shown["ms"]
-    now = {"linked": linked, "ms": ms if linked else 0, **(peer if linked else GONE)}
+    skew = round(min(clocks)[1]) if clocks else 0
+    if shown and abs(shown["skew"] - skew) <= 4:
+        skew = shown["skew"]
+    now = {"linked": linked, "ms": ms if linked else 0, "skew": skew, **(peer if linked else GONE)}
     if now != shown:
         shown = now
         say(now)
@@ -106,6 +111,7 @@ def talk(connection):
     if before:
         end(before)
     pings.clear()
+    clocks.clear()
     peer = GONE
     connection.settimeout(SILENT)
     connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -118,12 +124,16 @@ def talk(connection):
                 say(beats(message))
                 continue
             if "back" in message:
-                pings.append(round((time.monotonic() - float(message["back"])) * 1000))
+                took = (time.monotonic() - float(message["back"])) * 1000
+                pings.append(round(took))
                 del pings[:-7]
+                # The quickest answers tell best what their clock said halfway.
+                clocks.append((took, float(message["clock"]) - (time.time() * 1000 - took / 2)))
+                del clocks[:-20]
             else:
                 if "state" in message:
                     peer = checked(message["state"])
-                send(connection, {"back": message["at"]})
+                send(connection, {"back": message["at"], "clock": time.time() * 1000})
             if pings:
                 tell(True)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):

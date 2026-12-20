@@ -43,12 +43,18 @@ bug flies for every chat at work, a chat that waits turns every eye red and at
 you, and with each minute one great eye opens across both monitors. `Eerie.qml` is its clock, in Instrument Serif
 (open licence, cut down to the digits).
 
-For a song, `World.qml` finds the drum hits in cava's beats (`listen`); both
-walls get the same beats, so they find the same hits. Everything in the shaders
-moves by `kick`, `snap`, `loud` and `voice`. Hits are at least 340 ms apart, so
-it thumps and does not strobe. The lyrics are sung word by word in the great
-mouth; `lyrics.py` takes their times from BetterLyrics, lrc.red, YouTube Music
-(the very recording that plays) or LRCLIB.
+The music is heard by `ear.c` on the main machine (built by `shaders/build.sh`,
+run by `ear.sh`): every 20 ms the loudness of eight bands, and the moments a
+drum, a note or a sharp sound begins, each stamped with when it sounded. The
+speaker is later than that by `delay`, which PipeWire knows; both walls show a
+sound at that moment by one clock, the main machine's, which `link.py` finds to a
+few ms. `ear.c` also finds where the song is: players tell it about once a
+second, so what counts is the moment it changes. If a speaker is later than it
+says, `wall sync MS` in `wall.json` moves effects and lyrics together.
+
+The eyes move by `kick`, `snap`, `loud` and `voice`; their lyrics are sung word
+by word in the great mouth. `lyrics.py` takes the times from BetterLyrics,
+lrc.red, YouTube Music (the very recording that plays) or LRCLIB.
 
 `ribbons` is made for the two monitors as they stand, one tall and one wide:
 eight silk ribbons fall down the tall one, turn a quarter circle around the
@@ -56,8 +62,11 @@ middle of the gap (`HUB` in `shaders/ribbons.glsl`) and run out level over the
 wide one. `Ribbons.qml` is one mesh, shaped in the vertex shader, so it costs a
 fraction of the other looks. A place on it is a lane and `u`, the way along the
 bundle, which both walls share. During a song each ribbon is a band of the
-sound: `World.recall` packs the last 2.4 seconds into eight matrices and the
-ribbons carry them along, drum hits run down them as whips, the bright edge is
+sound: the bass swells the three heavy ones, the notes in the middle pluck the
+next three like strings and light them at their pitch, the treble shivers in the
+last two and throws glints, and a clap folds all of them over at one place.
+All of it moves at once everywhere; sound that travelled along them looked late.
+`Backdrop.qml` is the cover's light behind them, kept dark. The bright edge is
 the song's place, and the ribbons part for the line that is sung. `Tower.qml`
-is the tall wall's column beside them. Alone, the tall wall lets them fall
-straight; with a song it keeps them at its edge.
+is the tall wall's column beside them. When the other wall is covered or away,
+the words of a song move below the turn on the tall one.

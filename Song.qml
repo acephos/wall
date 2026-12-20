@@ -9,12 +9,14 @@ Item {
   property var music: null
   property int position: 0
   property bool shown: false
+  property int size: 98      // of the words
+  readonly property real part: size / 98
   readonly property var lines: music ? music.lines : []
   readonly property bool synced: music !== null && music.lyrics === "synced"
   readonly property bool lyrics: lines.length > 0
   readonly property int current: {
     if (!synced) return -1
-    var found = -1, all = lines, target = position + 250 // read once, this runs for every frame
+    var found = -1, all = lines, target = position + 200 // read once, this runs for every frame
     for (var i = 0; i < all.length && all[i].at <= target; i++) found = i
     return found
   }
@@ -26,9 +28,9 @@ Item {
     var most = next ? next.at : line.at + 6000
     return line.end > line.at ? Math.min(line.end, most) : Math.min(most, line.at + 900 + line.text.length * 130)
   }
-  readonly property bool centered: synced && wall !== null && wall.lively // in the great mouth, or between the ribbons
-  Binding { target: stage.wall; property: "sungHeight"; value: stage.synced && rows.count > 0 && rows.itemAt(Math.max(0, stage.current)) ? rows.itemAt(Math.max(0, stage.current)).height : 100; when: stage.wall !== null && stage.wall.side }
-  Binding { target: stage.wall; property: "singing"; value: stage.voiced; when: stage.wall !== null && stage.wall.side }
+  property bool centered: synced && wall !== null && wall.lively // in the great mouth, or between the ribbons
+  Binding { target: stage.wall; property: "sungHeight"; value: stage.synced && rows.count > 0 && rows.itemAt(Math.max(0, stage.current)) ? rows.itemAt(Math.max(0, stage.current)).height : 100; when: stage.wall !== null && (stage.wall.side || stage.shown) }
+  Binding { target: stage.wall; property: "singing"; value: stage.voiced; when: stage.wall !== null && (stage.wall.side || stage.shown) }
   // Its words, each with the moment it begins. Without those, by their length.
   function wordsOf(index) {
     var line = lines[index], text = line.text, marks = line.words || [], out = []
@@ -61,7 +63,7 @@ Item {
       Column {
         id: column
         width: parent.width
-        spacing: stage.centered ? 118 : stage.synced ? 44 : 18
+        spacing: stage.centered ? 118 : stage.synced ? Math.round(44 * stage.part) : 18
         readonly property real goal: {
           if (stage.synced) {
             var line = rows.count > 0 ? rows.itemAt(Math.max(0, stage.current)) : null
@@ -97,7 +99,7 @@ Item {
             readonly property int sung: { // how many words have begun
               if (!now) return index < stage.current ? words.length : 0
               var n = 0
-              while (n < words.length && words[n].at <= stage.position + 120) n++
+              while (n < words.length && words[n].at <= stage.position + 40) n++
               return n
             }
             Item {
@@ -141,19 +143,19 @@ Item {
                   textFormat: Text.PlainText
                   renderType: Text.CurveRendering
                   text: modelData.text
-                  rightPadding: modelData.gap ? 25 : 0
+                  rightPadding: modelData.gap ? Math.round(25 * stage.part) : 0
                   color: lead ? stage.wall.hot : stage.wall.brightInk
-                  Behavior on color { ColorAnimation { duration: Style.duration(260) } }
+                  Behavior on color { ColorAnimation { duration: Style.duration(word.lead ? 50 : 260) } }
                   opacity: !row.now || begun ? 1 : 0.42
-                  Behavior on opacity { NumberAnimation { duration: Style.duration(140) } }
+                  Behavior on opacity { NumberAnimation { duration: Style.duration(60) } }
                   font.family: stage.wall.face
                   font.weight: Font.Bold
-                  font.pixelSize: 98
-                  font.letterSpacing: row.latin ? -2.5 : 0
+                  font.pixelSize: stage.size
+                  font.letterSpacing: row.latin ? -2.5 * stage.part : 0
                   lineHeight: 1.04
                   // Thrown up as it is sung, and held up by the voice
                   property real jump: lead ? 1 : 0
-                  Behavior on jump { NumberAnimation { duration: Style.duration(word.lead ? 90 : 280); easing.type: Easing.OutCubic } }
+                  Behavior on jump { NumberAnimation { duration: Style.duration(word.lead ? 60 : 240); easing.type: Easing.OutCubic } }
                   transform: [
                     Scale { origin.x: (word.width - word.rightPadding) / 2; origin.y: word.height * 0.8; xScale: 1 + 0.05 * word.jump + 0.06 * word.voice; yScale: 1 + 0.05 * word.jump + 0.20 * word.voice },
                     Translate { y: -7 * word.jump - 10 * word.voice }
@@ -184,7 +186,7 @@ Item {
               color: stage.wall.ink
               opacity: 0.7
               font.family: stage.wall.face
-              font.pixelSize: stage.synced ? 44 : 28
+              font.pixelSize: stage.synced ? Math.round(44 * stage.part) : 28
               wrapMode: Text.Wrap
             }
           }

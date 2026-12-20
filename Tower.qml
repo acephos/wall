@@ -8,7 +8,9 @@ Item {
   id: tower
   property var wall: null
   property date now: new Date()
-  property bool duet: false
+  property bool playing: false
+  property bool solo: false // with the words of the song here too, below the turn
+  property int position: 0
   property string title: ""
   property string artist: ""
   readonly property real column: 392
@@ -61,7 +63,7 @@ Item {
   }
 
   Face {
-    shown: tower.duet
+    shown: tower.playing
     Column {
       x: 84; y: 522; width: tower.column
       spacing: 10
@@ -77,6 +79,8 @@ Item {
     }
     Item {
       x: 84; y: 972; width: tower.width - 168; height: 110
+      opacity: tower.solo ? 0 : 1
+      Behavior on opacity { NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
       Row {
         x: -7
         anchors.bottom: parent.bottom
@@ -96,6 +100,21 @@ Item {
           Line { text: tower.wall.feed.weather.temp || ""; font.pixelSize: 32 }
         }
       }
+    }
+    Row { // the time, small, in the hollow of the turn
+      x: 84; y: 792; spacing: 20
+      opacity: tower.solo ? 1 : 0
+      Behavior on opacity { NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+      Line { id: small; text: Qt.formatTime(tower.now, "HH:mm"); color: tower.wall.brightInk; font.pixelSize: 64; font.weight: Font.DemiBold; font.letterSpacing: -2; font.features: ({ "tnum": 1 }) }
+      Line { visible: text !== ""; anchors.baseline: small.baseline; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 34; opacity: 0.72 }
+    }
+    Song {
+      x: 84; y: 924; width: tower.width - 168; height: 450
+      wall: tower.wall
+      shown: tower.solo
+      music: tower.playing ? ({ lines: tower.wall.lyricsLines, lyrics: tower.wall.lyricsStatus, length: tower.wall.trackLengthMs }) : null
+      position: tower.position
+      centered: false; size: 72
     }
   }
 }

@@ -22,7 +22,7 @@ Item {
   property int position: 0
   readonly property int second: Math.floor(position / 1000)
   function follow() {
-    position = !music ? 0 : music.playing ? Math.max(0, Date.now() - music.began) : music.at
+    position = !music ? 0 : music.playing ? Math.max(0, wall.now() - (Date.now() - wall.beganAt < 2500 ? wall.began : music.began)) : music.at
     wall.sidePosition = music && music.length > 0 ? position / music.length : 0
   }
   onMusicChanged: follow()
@@ -96,6 +96,12 @@ Item {
     shade: side.music ? Qt.vector4d(0.26, 0.36, 1, 1) : Qt.vector4d(0.0, 0.10, 1, 1)
     stops: Qt.vector4d(0.46, 0.80, side.wall.world.dim, air.fade)
   }
+  Backdrop {
+    visible: side.wall.pour && air.fade > 0
+    anchors.fill: parent
+    world: side.wall.world; cover: air.source; fade: air.fade
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+  }
   Ribbons {
     visible: side.wall.pour
     anchors.fill: parent
@@ -160,7 +166,7 @@ Item {
   // Level with the main wall's date and weather
   Item {
     x: side.margin; width: side.width - 2 * side.margin
-    y: side.lineY - 86 - side.rise + (side.wall.pour && side.duet ? 20 : 0); height: 53
+    y: side.lineY - 86 - side.rise + (side.wall.pour && side.duet ? 26 : 0); height: 53
     Label {
       visible: !side.duet
       anchors.verticalCenter: parent.verticalCenter

@@ -13,39 +13,44 @@ Item {
   property bool sung: false  // timed lyrics are shown between them
 
   property real part: sung ? 1 : 0
-  Behavior on part { NumberAnimation { duration: Style.duration(900); easing.type: Easing.InOutCubic } }
-  property real slim: !level && world.song > 0 && !world.wall.songAcross ? 1 : 0
-  Behavior on slim { NumberAnimation { duration: Style.duration(700); easing.type: Easing.InOutCubic } }
+  Behavior on part { NumberAnimation { duration: Style.duration(500); easing.type: Easing.OutCubic } }
+  // How far the song's edge runs: over both walls, or over this one by itself
+  property real reach: level || world.wall.songAcross ? 2912 : 905
+  Behavior on reach { NumberAnimation { duration: Style.duration(450); easing.type: Easing.OutCubic } }
+  // Where the song was, kept while it fades away
+  property real place: 0
+  Binding { target: ribbons; property: "place"; value: ribbons.world.position; when: ribbons.world.wall.songLight; restoreMode: Binding.RestoreNone }
 
   ShaderEffect {
     anchors.fill: parent
     readonly property real t: ribbons.world.t
-    readonly property real bend: ribbons.level ? 1 : ribbons.world.bond * (1 - ribbons.slim)
-    readonly property real slim: ribbons.slim
     readonly property real part: ribbons.part
     readonly property real song: ribbons.world.song
     readonly property real energy: ribbons.world.energy
     readonly property real alarm: ribbons.world.alarm
-    readonly property real head: ribbons.world.position * (ribbons.slim > 0.5 ? 1920 : 2912)
+    readonly property real head: ribbons.place * ribbons.reach
     readonly property real kick: ribbons.world.kick
     readonly property real voice: ribbons.world.voice
-    readonly property real phase: ribbons.world.phase
-    readonly property real light: 0.92
+    readonly property real snap: ribbons.world.snap
+    readonly property real spark: ribbons.world.spark
+    readonly property real light: 0.90 + ribbons.world.song * (ribbons.world.loud - 0.5) * 0.16
     readonly property real tint: ribbons.tint
     readonly property vector2d off: ribbons.off
-    readonly property vector2d span: ribbons.level ? Qt.vector2d(790, 3030) : Qt.vector2d(-30, bend > 0.99 ? 880 : 1960)
+    readonly property vector2d span: ribbons.level ? Qt.vector2d(790, 3030) : Qt.vector2d(-30, 890)
     readonly property vector4d waves: ribbons.world.waves
     readonly property vector4d news: ribbons.world.news
-    readonly property matrix4x4 h0: ribbons.world.past[0]
-    readonly property matrix4x4 h1: ribbons.world.past[1]
-    readonly property matrix4x4 h2: ribbons.world.past[2]
-    readonly property matrix4x4 h3: ribbons.world.past[3]
-    readonly property matrix4x4 h4: ribbons.world.past[4]
-    readonly property matrix4x4 h5: ribbons.world.past[5]
-    readonly property matrix4x4 h6: ribbons.world.past[6]
-    readonly property matrix4x4 h7: ribbons.world.past[7]
+    readonly property vector4d low: ribbons.world.low
+    readonly property vector4d high: ribbons.world.high
+    readonly property vector4d drum: ribbons.world.drum
+    readonly property vector4d string0: ribbons.world.string0
+    readonly property vector4d string1: ribbons.world.string1
+    readonly property vector4d string2: ribbons.world.string2
+    readonly property vector4d lamp0: ribbons.world.lamp0
+    readonly property vector4d lamp1: ribbons.world.lamp1
+    readonly property vector4d lamp2: ribbons.world.lamp2
+    readonly property vector4d claps: ribbons.world.claps
     property var cover: ribbons.cover
-    mesh: GridMesh { resolution: Qt.size(1, 8 * 132 - 1) }
+    mesh: GridMesh { resolution: Qt.size(1, 8 * 190 - 1) }
     vertexShader: Qt.resolvedUrl("shaders/ribbons.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/ribbons.frag.qsb")
   }
