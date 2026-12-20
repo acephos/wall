@@ -2,8 +2,10 @@ import QtQuick
 import qs.Commons
 import qs.Commons as Commons
 
-// The portrait wall beside its falling ribbons: in the column left of them the
-// time, or the cover of a song. Below the turn everything has the full width.
+// The portrait wall's clock & track overlay beside the vertical visual shaft.
+// On most tall layouts (ribbons, clockwork, prism, tectonic, synapse) the column
+// stands on the left (x: 84); on `mercury` (alpine mountain & waterfall on the
+// left edge) it glides cleanly to the open night sky on the right (x: 604).
 Item {
   id: tower
   property var wall: null
@@ -14,6 +16,8 @@ Item {
   property string title: ""
   property string artist: ""
   readonly property real column: 392
+  readonly property bool onRight: wall !== null && wall.look === "mercury"
+  readonly property real colX: onRight ? 604 : 84
 
   component Line: Text {
     textFormat: Text.PlainText
@@ -45,14 +49,15 @@ Item {
 
   Face {
     shown: !tower.wall.musicActive
-    Pair { x: 67; y: 62; text: Qt.formatTime(tower.now, "HH"); font.weight: Font.Bold }
-    Pair { x: 67; y: 330; text: Qt.formatTime(tower.now, "mm"); font.weight: Font.Thin }
+    Pair { x: tower.onRight ? 604 : 67; width: tower.onRight ? tower.column : implicitWidth; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; y: 62; text: Qt.formatTime(tower.now, "HH"); font.weight: Font.Bold }
+    Pair { x: tower.onRight ? 604 : 67; width: tower.onRight ? tower.column : implicitWidth; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; y: 330; text: Qt.formatTime(tower.now, "mm"); font.weight: Font.Thin }
     Column {
-      x: 84; y: 640
+      x: tower.colX; y: 640; width: tower.column
       spacing: 4
-      Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd"); color: tower.wall.brightInk }
-      Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "d MMMM"); opacity: 0.72 }
+      Line { width: parent.width; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd"); color: tower.wall.brightInk }
+      Line { width: parent.width; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "d MMMM"); opacity: 0.72 }
       Row {
+        anchors.right: tower.onRight ? parent.right : undefined
         visible: !!tower.wall.feed.weather.temp
         topPadding: 18
         spacing: 14
@@ -65,19 +70,45 @@ Item {
   Face {
     shown: tower.playing
     Column {
-      x: 84; y: 522; width: tower.column
+      x: tower.colX; y: 504; width: tower.column
       spacing: 10
       Line {
         width: parent.width
+        horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft
         text: tower.title
         color: tower.wall.brightInk
-        font.pixelSize: 46; font.weight: Font.Bold; font.letterSpacing: -0.9
+        font.pixelSize: 44; font.weight: Font.Bold; font.letterSpacing: -0.9
         lineHeight: 1.04
         wrapMode: Text.Wrap; maximumLineCount: 3
       }
-      Line { width: parent.width; text: tower.artist; font.pixelSize: 31; opacity: 0.74; wrapMode: Text.Wrap; maximumLineCount: 2 }
+      Line {
+        width: parent.width
+        horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft
+        text: tower.artist; font.pixelSize: 30; opacity: 0.76
+        wrapMode: Text.Wrap; maximumLineCount: 2
+      }
     }
+    // Compact clock on the right sky column for mercury (never covers the waterfall or lake)
+    Column {
+      visible: tower.onRight && !tower.solo
+      x: 604; y: 696; width: tower.column
+      spacing: 2
+      Row {
+        anchors.right: parent.right
+        spacing: 8
+        Line { text: Qt.formatTime(tower.now, "HH"); color: tower.wall.brightInk; font.pixelSize: 92; font.weight: Font.Bold; font.letterSpacing: -4; font.features: ({ "tnum": 1 }) }
+        Line { text: Qt.formatTime(tower.now, "mm"); color: tower.wall.brightInk; font.pixelSize: 92; font.weight: Font.Thin; font.letterSpacing: -4; font.features: ({ "tnum": 1 }) }
+      }
+      Row {
+        anchors.right: parent.right
+        spacing: 12
+        Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd, d MMM"); font.pixelSize: 28; opacity: 0.78 }
+        Line { visible: !!tower.wall.feed.weather.temp; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 28; opacity: 0.85 }
+      }
+    }
+    // Standard full-width lower clock row for left-column tall walls
     Item {
+      visible: !tower.onRight
       x: 84; y: 972; width: tower.width - 168; height: 110
       opacity: tower.solo ? 0 : 1
       Behavior on opacity { NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }

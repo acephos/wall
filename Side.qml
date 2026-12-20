@@ -169,7 +169,10 @@ Item {
 
   Song {
     x: side.margin; width: side.width - 2 * side.margin
-    y: side.wall.tallLayout ? 168 : 56; height: side.wall.tallLayout ? 404 : side.lineY - 110 - y
+    // On Mercury (alpine aurora night sky), float lyrics cleanly in the upper starry sky
+    // so the mountain horizon, swaying pine forest, and mirror lake below stay unobstructed.
+    y: side.wall.look === "mercury" ? 64 : side.wall.tallLayout ? 168 : 56
+    height: side.wall.look === "mercury" ? 426 : side.wall.tallLayout ? 404 : side.lineY - 110 - y
     wall: side.wall; music: side.music; position: side.position
     shown: side.duet
   }
@@ -220,6 +223,7 @@ Item {
     linked: side.wall.bonded
     progress: side.duet && side.music.length > 0 ? side.position / side.music.length : -1
     ink: side.wall.ink; accent: side.wall.accent; world: side.wall.world
+    cover: air.source; tint: air.fade
   }
 
   // This machine's chats — cleanly below the reactive LinkLine with zero overlap

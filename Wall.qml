@@ -981,8 +981,8 @@ Item {
           color: root.paper
         }
         RoundedArt {
-          x: root.tallLayout ? 84 : (1080 - width) / 2; y: root.tallLayout ? 84 : 424; width: root.tallLayout ? 392 : 520; height: width
-          cornerRadius: root.tallLayout ? 6 : 28
+          x: root.look === "mercury" ? 604 : (root.tallLayout ? 84 : (1080 - width) / 2); y: root.tallLayout ? 84 : 424; width: root.tallLayout ? 392 : 520; height: width
+          cornerRadius: root.tallLayout ? 10 : 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
           opacity: root.duet || (root.tallLayout && root.musicActive) ? 1 : 0
           visible: opacity > 0.01
@@ -998,6 +998,7 @@ Item {
           linked: root.bonded
           progress: root.duet && root.trackLengthMs > 0 ? root.livePosMs / root.trackLengthMs : -1
           ink: root.ink; accent: root.accent; world: root.world
+          cover: air.source; tint: air.fade
         }
 
         Binding { target: root; property: "songBar"; value: root.hasLyrics ? lyricsBar : coverBar }

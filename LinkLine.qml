@@ -21,6 +21,8 @@ Item {
   readonly property real head: start + (total - start) * Math.min(1, Math.max(0, progress)) - from
   property color ink: "white"
   property color accent: "white"
+  property var cover: null
+  property real tint: 0
 
   readonly property int style: {
     var lk = world && world.wall ? world.wall.look : ""
@@ -69,6 +71,8 @@ Item {
     property vector4d claps: line.world.claps
     property color ink: line.ink
     property color accent: line.accent
+    property real tint: line.tint
+    property var cover: line.cover
     fragmentShader: Qt.resolvedUrl("shaders/line.frag.qsb")
   }
 }

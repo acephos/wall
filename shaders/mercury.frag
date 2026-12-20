@@ -5,267 +5,429 @@
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
-// Physically honest dual-monitor liquid mercury fountain & continuous mirror lake:
-//   - Architectural obsidian-chrome weir / spillway lip at top of omace (y = 74, x = 830)
-//   - Strictly vertical gravity-accelerated fall (A(y) * v(y) = const -> gentle surface-tension necking)
-//   - Plunges straight down into the continuous mirror lake on omace at PLUNGE = (830, 920)
-//   - Mirror lake spans BOTH monitors seamlessly (x in [0, 3294], y in [755, 1176])
-//   - Concentric 3D normal-mapped ripples & kick wave trains radiate visibly across omace AND cross the bezel across acephos!
+// Hyperrealistic Nordic / Alpine Night Scenery spanning BOTH monitors (3294 x 1920):
+//   - Left edge of omace (x in [0, 620]): towering snow-streaked alpine glacier mountain
+//   - Natural two-tier misty waterfall spilling from glacier notch (365, 470) -> plunge pool (440, 888)
+//   - Open starry night sky + album-accented volumetric Aurora Australis with brightening note/beat trails
+//   - Distant misty alpine mountain range + swaying conifer pine forests along both shorelines
+//   - Silky, non-noisy glassy mirror river/lake extending seamlessly from omace across acephos
+//     reflecting the live aurora, glacier, and swaying pines with smooth plunge ripples.
 
-const float WEIR_Y = 74.0;
-const float STREAM_X = 830.0;
-const float HORIZON = 755.0;
-const vec2 PLUNGE = vec2(830.0, 920.0);
+const float HORIZON = 868.0;
+const vec2 PLUNGE = vec2(440.0, 888.0);
 
-// Natural gravity width profile: widens slightly at the overflow meniscus, narrows subtly as v = sqrt(2gy) increases.
-float streamHalfW(float y) {
-    float drop = clamp((y - WEIR_Y) / (PLUNGE.y - WEIR_Y), 0.0, 1.0);
-    // Continuity equation: w ~ 1 / (1 + k * sqrt(drop)), plus slight flare right at impact collar
-    float neck = 138.0 / (1.0 + 0.24 * sqrt(drop + 0.04));
-    float flare = 18.0 * smoothstep(0.84, 1.0, drop);
-    return (neck + flare) * (1.0 + 0.10 * low.x + 0.08 * kick);
-}
-
-// Normal-mapped vertical liquid-mercury curtain heightfield with true gravity acceleration.
-float fallHeight(vec2 p, float halfW) {
-    float u = (p.x - STREAM_X) / max(halfW, 1.0); // -1..1 across stream
-    float drop = clamp((p.y - WEIR_Y) / (PLUNGE.y - WEIR_Y), 0.0, 1.0);
-    // Smooth cylindrical cross-section so edges catch authentic metallic Fresnel rim light
-    float dome = sqrt(max(0.0, 1.0 - u * u));
-
-    // Gravity stretches vertical fluid texture as fall velocity increases:
-    // Laminar glassy sheet near the weir lip -> silky braided turbulent streaks lower down.
-    float speed = 2.4 + 1.45 * loud + 0.55 * low.x;
-    float gravCoord = sqrt(max(0.0, p.y - WEIR_Y) + 18.0) * 0.52 - t * speed;
-
-    // Gentle low-frequency liquid curtain undulations (laminar near top, richer below)
-    float turb = smoothstep(0.04, 0.72, drop);
-    float w1 = fbm3(vec2(u * 2.6, gravCoord * 0.85));
-    float w2 = fbm3(vec2(u * 4.8 + (w1 - 0.5) * 1.45 * turb, gravCoord * 1.65 - t * 0.9));
-    // Vertical falling mercury silk threads driven subtly by FFT bands
-    float ribs = 0.0;
-    for (int i = 0; i < 5; i++) {
-        float su = (float(i) - 2.0) * 0.38 + 0.05 * turb * sin(gravCoord * 2.2 + float(i) * 1.9);
-        ribs += exp(-pow((u - su) / 0.14, 2.0)) * (0.14 + 0.42 * band(i));
-    }
-
-    // Bass / kick pressure swells racing straight down the waterfall into the plunge pool
-    float surge = 0.0;
-    for (int i = 0; i < 3; i++) {
-        float age = waves[i];
-        if (age >= 0.0 && age < 0.85) {
-            float sy = WEIR_Y + age * 1250.0;
-            surge += exp(-pow((p.y - sy) / 95.0, 2.0)) * smoothstep(0.85, 0.04, age);
-        }
-    }
-
-    float surface = mix(0.72 + 0.12 * w1, 0.42 + 0.62 * w2 + 0.22 * ribs, turb);
-    return dome * (surface + 0.28 * surge);
-}
-
-// Continuous 3D mirror lake heightfield spanning BOTH omace (x=0..1080) and acephos (x=1134..3294).
-// Every ripple radiates physically outward from the exact vertical impact point PLUNGE = (830, 920)!
-float lakeHeight(vec2 p) {
-    vec2 dp = p - PLUNGE;
-    // Perspective-foreshortened distance on the horizontal water plane
-    vec2 q = vec2(dp.x * 0.54, dp.y * 2.15);
-    float r = length(q);
-
-    // 1. Continuous gravity-fed waterfall impact waves propagating smoothly outward on BOTH screens
-    float cSpeed = 5.6 + 2.2 * loud;
-    float atten = 1.0 / (1.0 + r * 0.0022);
-    float primary = sin(r * 0.078 - t * cSpeed) * atten * (0.48 + 0.52 * low.y + 0.35 * loud);
-    float overtone = sin(r * 0.155 - t * (cSpeed * 1.42) + 0.9) * atten * exp(-r * 0.0012) * (0.20 + 0.32 * low.z);
-
-    // 2. Synchronized kick tsunami rings launched from PLUNGE on omace and sweeping across acephos!
-    float beatWaves = 0.0;
+float ridgeFbm(vec2 p) {
+    float v = 0.0, a = 0.55;
+    mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
     for (int i = 0; i < 4; i++) {
-        float age = waves[i];
-        if (age >= 0.0 && age < 3.4) {
-            float rad = age * 590.0;
-            float width = 52.0 + age * 26.0;
-            float env = exp(-pow((r - rad) / width, 2.0)) * smoothstep(3.4, 0.08, age);
-            beatWaves += cos((r - rad) * 0.115) * env * (1.35 + 0.65 * kick);
+        float n = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
+        v += a * n * n;
+        p = m * p * 2.04 + 13.7;
+        a *= 0.48;
+    }
+    return v;
+}
+
+// Secondary harmonious aurora color derived from primary cover accent.
+vec3 auroraSecondary(vec3 primary) {
+    vec3 idleSec = vec3(0.46, 0.24, 0.92);
+    // Gentle hue rotation of primary accent for rich two-tone aurora curtains
+    vec3 rot = vec3(primary.b * 0.85 + primary.r * 0.25, primary.r * 0.45 + primary.g * 0.55, primary.g * 0.75 + primary.b * 0.45);
+    return mix(idleSec, clamp(rot * 1.15, 0.0, 1.0), tint * 0.85);
+}
+
+// =========================================================================
+// 1. STARRY NIGHT SKY + ALBUM-ACCENTED VOLUMETRIC AURORA (reused for water reflection!)
+// =========================================================================
+vec3 renderSkyAndAurora(vec2 sp, vec3 aur1, vec3 aur2, float detail) {
+    float skyH = clamp(1.0 - sp.y / HORIZON, 0.0, 1.0);
+    // Deep alpine midnight sky gradient with soft mist glow toward horizon
+    vec3 zenith = vec3(0.010, 0.015, 0.032);
+    vec3 midSky = mix(vec3(0.022, 0.036, 0.068), aur1 * 0.09 + vec3(0.014, 0.020, 0.036), 0.55);
+    vec3 horSky = mix(vec3(0.042, 0.070, 0.112), aur1 * 0.20 + vec3(0.025, 0.035, 0.052), 0.65);
+    vec3 sky = mix(horSky, mix(midSky, zenith, smoothstep(0.28, 0.95, skyH)), smoothstep(0.0, 0.65, skyH));
+
+    // Crisp twinkling stars (skipped on low-detail water reflections for silky glassy smoothness)
+    if (detail > 0.5 && sp.y < HORIZON) {
+        vec2 sc = floor(sp * 0.085);
+        vec2 sf = fract(sp * 0.085) - 0.5;
+        float h = hash21(sc);
+        if (h > 0.945) {
+            vec2 offS = (vec2(hash21(sc + 7.1), hash21(sc + 19.3)) - 0.5) * 0.65;
+            float d = length(sf - offS);
+            float tw = 0.65 + 0.35 * sin(t * (1.8 + fract(h * 73.0) * 3.5) + h * 100.0);
+            float star = smoothstep(0.14, 0.02, d) * tw * smoothstep(0.06, 0.35, skyH);
+            sky += mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.92, 0.80), fract(h * 19.0)) * star * 0.95;
+        }
+        // Finer secondary star dust
+        vec2 sc2 = floor(sp * 0.17);
+        float h2 = hash21(sc2 + 41.0);
+        if (h2 > 0.968) {
+            float d2 = length(fract(sp * 0.17) - 0.5);
+            sky += vec3(0.75, 0.85, 1.0) * smoothstep(0.12, 0.02, d2) * 0.45 * smoothstep(0.1, 0.4, skyH);
         }
     }
 
-    // 3. Fine capillary surface texture & vocal shimmer across the full dual-monitor lake
-    float depth = max(14.0, p.y - HORIZON);
-    vec2 persp = vec2((p.x - PLUNGE.x) / (depth * 0.85 + 240.0), 180.0 / depth);
-    float micro = (fbm3(persp * vec2(4.2, 2.4) + vec2(t * 0.25, t * 0.35)) - 0.5) * (0.26 + 0.42 * snap + 0.38 * high.y);
-    float vocal = sin(r * 0.095 - t * 8.0) * exp(-abs(p.y - 905.0) * 0.011) * (0.38 * voice);
+    // 3 Sweeping Volumetric Aurora Curtains across both omace & acephos
+    float wx = sp.x / 3294.0;
+    vec3 aurora = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        // Smooth organic sweeping ribbon baseline across both monitors
+        float baseY = (290.0 + fi * 135.0)
+                    + sin(wx * (4.2 + fi * 1.4) + t * (0.11 + fi * 0.03) + fi * 2.1) * 92.0
+                    + cos(wx * 8.5 - t * 0.08 + fi * 1.3) * 38.0;
+        // Gentle vertical undulation with low-mid song energy (smooth, never choppy)
+        int bi = clamp(int(floor(wx * 7.99)), 0, 7);
+        float b = band(bi);
+        float curtainH = (165.0 + 45.0 * fi) * (0.78 + 0.42 * loud + 0.35 * voice + 0.30 * b);
+        float dy = baseY - sp.y; // > 0 means rising upward into the sky from the bright lower edge
 
-    return primary + overtone + beatWaves + micro + vocal;
+        // Sharp luminous lower aurora edge fading softly upward into vertical silk curtains
+        float lowerEdge = smoothstep(-28.0, 14.0, dy);
+        float upperFade = exp(-max(dy, 0.0) / max(curtainH, 40.0));
+        float verticalEnv = lowerEdge * upperFade;
+
+        if (verticalEnv > 0.004) {
+            // Vertical pleated light rays shimmering gracefully across the curtain
+            float pleatX = sp.x * (0.011 + fi * 0.004) + sin(sp.y * 0.004 + t * 0.25) * 1.6;
+            float rays = 0.48 + 0.52 * sin(pleatX - t * (0.45 + fi * 0.15) + vnoise(vec2(wx * 9.0 + t * 0.07, fi * 3.1)) * 4.0);
+            float fineRays = 0.65 + 0.35 * sin(sp.x * 0.032 + t * 0.7 + fi);
+
+            // Brightening note & beat trails gliding smoothly along the aurora ribbon!
+            float trailBoost = 0.0;
+            for (int w = 0; w < 3; w++) {
+                float age = waves[w];
+                if (age >= 0.0 && age < 2.8) {
+                    float travelX = fract(0.12 + age * (0.34 + fi * 0.05) + float(w) * 0.15);
+                    float dTrail = abs(wx - travelX);
+                    trailBoost += exp(-pow(dTrail / 0.11, 2.0)) * smoothstep(2.8, 0.12, age) * (0.75 + 0.55 * kick);
+                }
+            }
+            // Note-tone shimmer pockets driven by FFT bands across the sky width
+            float toneGlow = 0.35 + 0.85 * b + 0.55 * voice + 0.45 * snap * fineRays + trailBoost;
+
+            // Color shifts smoothly from vivid lower edge (aur1) to ethereal upper fringe (aur2)
+            float heightFrac = clamp(dy / (curtainH * 1.4), 0.0, 1.0);
+            vec3 cCurtain = mix(mix(aur1, vec3(0.95, 0.99, 1.0), 0.18 * (1.0 - heightFrac)), aur2, smoothstep(0.15, 0.88, heightFrac));
+            aurora += cCurtain * verticalEnv * rays * fineRays * toneGlow * (0.46 - fi * 0.08);
+        }
+    }
+
+    return sky + aurora;
+}
+
+// Distant alpine mountain ridge silhouette spanning both monitors across the horizon.
+float distantMountainY(float x) {
+    float wx = x / 3294.0;
+    float h = 58.0 + 78.0 * sin(wx * 7.5 + 0.8) * sin(wx * 7.5 + 0.8);
+    h += 54.0 * ridgeFbm(vec2(wx * 5.2, 1.3));
+    h += 28.0 * ridgeFbm(vec2(wx * 13.5, 4.7));
+    // Dip gently into a valley near the bezel/mid-acephos so the aurora & river breathe wide open
+    float valley = 1.0 - 0.38 * exp(-pow((wx - 0.52) / 0.24, 2.0));
+    return HORIZON - h * valley;
+}
+
+// Hero alpine glacier mountain anchored solidly on the LEFT EDGE of omace (x in [0, 620]).
+// Features a natural stepped rock notch around x = 365, y = 470 where the waterfall emerges!
+float heroMountainY(float x) {
+    if (x > 650.0) return HORIZON + 80.0;
+    // Steep alpine glacier silhouette rising to dramatic summit on left edge (x ~ 115, y ~ 205)
+    float u = clamp(x / 620.0, 0.0, 1.0);
+    float peak = 665.0 * exp(-pow((u - 0.16) / 0.34, 2.0));
+    // Secondary shoulder shelf around x = 365 where the glacier stream emerges
+    float shoulder = 395.0 * exp(-pow((u - 0.56) / 0.22, 2.0));
+    float crag = 68.0 * ridgeFbm(vec2(u * 6.5, 2.4)) * (1.0 - u * 0.7);
+    // Natural carved valley notch right at u = 0.59 (x ~ 365) for the waterfall spillway
+    float notch = 62.0 * exp(-pow((u - 0.59) / 0.075, 2.0));
+    float baseH = max(peak, shoulder) + crag - notch;
+    // Smooth slope tapering cleanly into the water at x ~ 610
+    float slopeFade = smoothstep(1.0, 0.78, u);
+    return HORIZON + 24.0 - baseH * slopeFade;
+}
+
+// Organic swaying conifer pine forest mask along a given baseline `baseY`.
+// Returns 1.0 inside dark swaying pine silhouette, 0.0 outside.
+float pineForest(vec2 p, float baseY, float xMin, float xMax, float spacing, float maxH, float seedOff, float windAmp) {
+    if (p.x < xMin - 40.0 || p.x > xMax + 40.0 || p.y > baseY + 18.0 || p.y < baseY - maxH - 25.0) return 0.0;
+    float treeMask = 0.0;
+    float baseCell = floor(p.x / spacing);
+    // Check 3 neighboring tree cells so trees can overlap naturally & sway smoothly across cell bounds
+    for (int d = -1; d <= 1; d++) {
+        float cell = baseCell + float(d);
+        float cx = (cell + 0.5) * spacing;
+        if (cx < xMin || cx > xMax) continue;
+        float r1 = hash21(vec2(cell, seedOff));
+        float r2 = hash21(vec2(cell, seedOff + 31.7));
+        if (r1 < 0.18) continue; // natural organic gaps in the forest
+        cx += (r2 - 0.5) * spacing * 0.55;
+        float h = maxH * (0.48 + 0.52 * r1);
+        float hFromBase = baseY - p.y;
+        if (hFromBase < -4.0 || hFromBase > h + 4.0) continue;
+
+        float hn = clamp(hFromBase / h, 0.0, 1.0); // 0 at trunk root, 1 at needle tip
+        // Silky continuous wind + music sway (pure smooth harmonics, ZERO choppy kick jumps!)
+        float phase = t * (1.15 + 0.35 * r2) + cell * 1.7 + seedOff;
+        float sway = (sin(phase) * 0.65 + sin(phase * 1.85 + 1.2) * 0.35) * windAmp * h;
+        // Quadratic cantilever bend: root stays firmly planted, spire sways gracefully!
+        float tx = (p.x - cx) - sway * hn * hn;
+
+        // Tiered conifer pine bough silhouette (authentic jagged spruce tiers tapering to spire)
+        float tier = fract(hn * (5.0 + floor(r2 * 3.0)));
+        float boughW = h * (0.24 + 0.06 * r2) * (1.0 - hn * 0.88) * (0.58 + 0.48 * (1.0 - tier));
+        float trunk = smoothstep(3.2, 1.0, abs(tx)) * step(hn, 0.22);
+        float foliage = smoothstep(boughW + 1.8, boughW - 1.8, abs(tx)) * smoothstep(0.06, 0.14, hn);
+        treeMask = max(treeMask, max(trunk, foliage));
+    }
+    return treeMask;
 }
 
 void main() {
     vec2 p = off + qt_TexCoord0 * size;
 
-    // Album-cover-driven iridescent liquid mercury palette (liquid silver-chrome when idle)
-    vec3 idleMercury = vec3(0.62, 0.74, 0.84);
-    vec3 accentCol = sampleCoverAccent(idleMercury);
-    vec3 alertCol = vec3(1.0, 0.18, 0.24);
-    accentCol = mix(accentCol, alertCol, alarm * 0.85);
-    vec3 chromeHi = mix(vec3(0.94, 0.97, 1.0), accentCol * 0.55 + vec3(0.60), 0.48 * tint);
-    vec3 deepCol = mix(vec3(0.014, 0.018, 0.024), accentCol * 0.075 + vec3(0.010), 0.78 * tint);
+    // Vivid album-cover-accented Aurora palette (classic Nordic emerald & violet when idle)
+    vec3 idleAur = vec3(0.16, 0.90, 0.68);
+    vec3 aur1 = sampleCoverAccent(idleAur);
+    vec3 alertCol = vec3(1.0, 0.20, 0.24);
+    aur1 = mix(aur1, alertCol, alarm * 0.82);
+    vec3 aur2 = auroraSecondary(aur1);
 
-    vec3 col = deepCol + sampleCoverGlow(p) * 1.10;
+    // Smooth non-choppy wind sway amplitude responding gracefully to rolling song loudness & bass
+    float windAmp = 0.042 + 0.088 * smoothstep(0.0, 1.0, loud * 1.15) + 0.032 * voice;
 
-    // Atmospheric horizon glow stretching continuously across BOTH monitors at y = HORIZON
-    float horizGlow = exp(-abs(p.y - HORIZON) * 0.0058);
-    col += mix(accentCol, chromeHi, 0.25) * horizGlow * (0.22 + 0.34 * loud + 0.40 * voice);
+    // -------------------------------------------------------------------------
+    // A. NIGHT SKY & AURORA ABOVE HORIZON
+    // -------------------------------------------------------------------------
+    vec3 col = renderSkyAndAurora(p, aur1, aur2, 1.0);
 
-    // =========================================================================
-    // 1. CONTINUOUS 3D NORMAL-MAPPED MIRROR LAKE ACROSS BOTH OMACE & ACEPHOS
-    // =========================================================================
-    float inLake = smoothstep(HORIZON - 8.0, HORIZON + 14.0, p.y) * smoothstep(lineY + 25.0, lineY - 12.0, p.y);
-    if (inLake > 0.001) {
-        float eps = 5.5;
-        float hC = lakeHeight(p);
-        float hX = lakeHeight(p + vec2(eps, 0.0));
-        float hY = lakeHeight(p + vec2(0.0, eps));
-        vec3 N = normalize(vec3(-(hX - hC) * 1.65, -(hY - hC) * 2.25, 1.0));
-        vec3 V = vec3(0.0, -0.34, 0.94);
-        float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
+    // -------------------------------------------------------------------------
+    // B. DISTANT ALPINE MOUNTAIN RANGE ALONG THE HORIZON (both omace & acephos)
+    // -------------------------------------------------------------------------
+    float farY = distantMountainY(p.x);
+    if (p.y > farY - 4.0 && p.y < HORIZON + 20.0) {
+        float mMask = smoothstep(farY - 2.0, farY + 3.0, p.y);
+        float depthFog = smoothstep(farY, HORIZON + 12.0, p.y);
+        vec3 farRock = mix(vec3(0.022, 0.032, 0.052), aur1 * 0.11 + vec3(0.018, 0.024, 0.038), 0.55);
+        // Delicate moonlit & aurora rim glow along the distant peaks
+        float rim = exp(-max(p.y - farY, 0.0) * 0.075) * (0.28 + 0.35 * loud);
+        vec3 farCol = mix(farRock + aur1 * rim * 0.45, mix(vec3(0.032, 0.048, 0.074), aur1 * 0.16, 0.5), depthFog * 0.55);
+        col = mix(col, farCol, mMask);
+    }
 
-        vec3 L1 = normalize(vec3(-0.28, -0.75, 0.60));
-        vec3 L2 = normalize(vec3(0.55, -0.42, 0.72));
-        float spec1 = pow(max(0.0, dot(reflect(-L1, N), V)), 24.0);
-        float spec2 = pow(max(0.0, dot(reflect(-L2, N), V)), 9.0);
-        float crest = smoothstep(0.24, 1.15, hC);
+    // -------------------------------------------------------------------------
+    // C. HERO HYPERREALISTIC ALPINE GLACIER MOUNTAIN ON LEFT EDGE OF OMACE
+    // -------------------------------------------------------------------------
+    float heroY = heroMountainY(p.x);
+    if (p.x < 660.0 && p.y > heroY - 4.0 && p.y < HORIZON + 45.0) {
+        float hMask = smoothstep(heroY - 2.2, heroY + 2.5, p.y);
+        // Compute 3D geological cliff facets & snow-covered ridges
+        float eps = 5.0;
+        float fC = ridgeFbm(p * 0.0085 + vec2(1.4, 0.6));
+        float fX = ridgeFbm((p + vec2(eps, 0.0)) * 0.0085 + vec2(1.4, 0.6));
+        float fY = ridgeFbm((p + vec2(0.0, eps)) * 0.0085 + vec2(1.4, 0.6));
+        vec3 mN = normalize(vec3(-(fX - fC) * 4.5 + 0.35, -(fY - fC) * 3.8 - 0.25, 1.0));
+        vec3 moonDir = normalize(vec3(0.58, -0.62, 0.52));
+        float diff = clamp(dot(mN, moonDir), 0.0, 1.0);
 
-        // Album cover specular reflection warped by live wave normals
-        vec3 envRef = accentCol * (0.22 + 0.56 * fresnel);
-        if (tint > 0.001) {
-            vec2 ruv = clamp((p + N.xy * 280.0) / vec2(3294.0, 1920.0), 0.02, 0.98);
-            vec3 covRef = texture(cover, ruv).rgb;
-            float cl = dot(covRef, vec3(0.299, 0.587, 0.114));
-            covRef = max(vec3(0.02), cl + (covRef - cl) * 1.60);
-            envRef = mix(envRef, covRef * 0.95 + accentCol * 0.28, tint * 0.72);
+        // Snow & glacial ice settle on higher, upward/moonlit facets; dark wet basalt in crags
+        float alt = clamp((HORIZON - p.y) / 620.0, 0.0, 1.0);
+        float snowLine = smoothstep(0.24, 0.72, alt + (fC - 0.45) * 0.42 + diff * 0.28);
+        vec3 basalt = vec3(0.020, 0.026, 0.040) * (0.65 + 0.75 * diff);
+        vec3 glacierSnow = mix(vec3(0.28, 0.38, 0.52), mix(vec3(0.58, 0.72, 0.86), aur1 * 0.75 + vec3(0.35), 0.52), diff);
+        vec3 mCol = mix(basalt, glacierSnow, snowLine * 0.82);
+
+        // Subtle aurora bounce lighting along the right-facing glacier slope
+        mCol += aur1 * pow(max(0.0, dot(mN, normalize(vec3(0.85, -0.35, 0.38)))), 2.5) * (0.24 + 0.32 * loud);
+        // Crisp silver-aurora rim along the silhouette crest
+        float crestRim = exp(-max(p.y - heroY, 0.0) * 0.09);
+        mCol += mix(vec3(0.75, 0.88, 1.0), aur1, 0.45) * crestRim * (0.42 + 0.32 * voice);
+        // Atmospheric alpine mist near the mountain foot
+        float baseMist = smoothstep(HORIZON - 150.0, HORIZON + 20.0, p.y);
+        mCol = mix(mCol, mix(vec3(0.032, 0.048, 0.072), aur1 * 0.16, 0.45), baseMist * 0.48);
+
+        col = mix(col, mCol, hMask);
+    }
+
+    // -------------------------------------------------------------------------
+    // D. NATURAL TWO-TIER MISTY ALPINE WATERFALL (glacier notch -> PLUNGE)
+    //    Spills naturally out of the rocky glacier cleft at (365, 470) -> (440, 888)
+    // -------------------------------------------------------------------------
+    if (p.x > 250.0 && p.x < 620.0 && p.y > 445.0 && p.y < 935.0) {
+        float wDrop = clamp((p.y - 465.0) / (PLUNGE.y - 465.0), 0.0, 1.0);
+        // Natural rocky cliff cascade: slight gentle step-out over a rock terrace at wDrop ~ 0.38
+        float wfCenter = 368.0 + 72.0 * pow(wDrop, 1.35) + 8.0 * sin(wDrop * 5.0);
+        // Narrows out of the rocky cleft, fans softly into misty white-water veil toward the plunge
+        float wfHalfW = (24.0 + 44.0 * pow(wDrop, 0.85)) * (1.0 + 0.12 * low.x);
+        float dx = abs(p.x - wfCenter);
+        float wNoise = fbm3(vec2((p.x - wfCenter) * 0.055, p.y * 0.022 - t * (3.2 + 1.4 * loud)));
+        float wNoise2 = fbm3(vec2((p.x - wfCenter) * 0.11, p.y * 0.045 - t * (5.2 + 1.8 * loud)));
+        float edge = smoothstep(wfHalfW + 18.0 * wNoise, wfHalfW * 0.35, dx);
+        float yEnv = smoothstep(462.0, 488.0, p.y) * smoothstep(PLUNGE.y + 22.0, PLUNGE.y - 16.0, p.y);
+        float fallAlpha = edge * yEnv;
+
+        if (fallAlpha > 0.002) {
+            // Silky white-silver aerated mountain water catching live aurora luminescence
+            float silk = 0.55 + 0.55 * wNoise + 0.35 * wNoise2;
+            // Subtle rock-ledge spray burst mid-cliff at y ~ 625
+            float ledgeSpray = exp(-pow((p.y - 625.0) / 34.0, 2.0)) * 0.45;
+            // Smooth bass/kick luminescence flowing naturally down the waterfall
+            float pulse = 0.0;
+            for (int i = 0; i < 2; i++) {
+                float age = waves[i];
+                if (age >= 0.0 && age < 0.9) {
+                    float py = 470.0 + age * 620.0;
+                    pulse += exp(-pow((p.y - py) / 68.0, 2.0)) * smoothstep(0.9, 0.05, age);
+                }
+            }
+            vec3 waterCol = mix(vec3(0.45, 0.62, 0.78), vec3(0.92, 0.97, 1.0), clamp(silk * 0.7 + ledgeSpray, 0.0, 1.0));
+            waterCol = mix(waterCol, mix(aur1, vec3(1.0), 0.48), 0.42 + 0.25 * pulse);
+            col = mix(col, waterCol * (0.78 + 0.32 * loud + 0.35 * pulse), fallAlpha * 0.88);
         }
+    }
 
-        float depthFade = smoothstep(420.0, 14.0, p.y - HORIZON);
-        vec3 water = mix(deepCol * 0.72, envRef, 0.36 + 0.56 * fresnel);
-        water += accentCol * (crest * 0.44 + spec2 * (0.68 + 0.55 * loud)) * (0.68 + 0.32 * depthFade);
-        water += chromeHi * spec1 * (1.15 + 0.85 * kick + 0.45 * snap);
-        // Gleaming silver-mercury highlights on the sharpest concentric wave crests
-        water += chromeHi * smoothstep(0.88, 1.55, hC) * 0.58;
+    // -------------------------------------------------------------------------
+    // E. SWAYING CONIFER PINE FORESTS ALONG THE DISTANT SHORELINE (both monitors)
+    // -------------------------------------------------------------------------
+    float farPinesL = pineForest(p, HORIZON + 8.0, 0.0, 345.0, 34.0, 138.0, 1.7, windAmp);
+    float farPinesMid = pineForest(p, HORIZON + 6.0, 565.0, 1080.0, 32.0, 118.0, 4.3, windAmp);
+    float farPinesR = pineForest(p, HORIZON + 6.0, 1134.0, 3294.0, 36.0, 128.0, 9.1, windAmp);
+    float shorePines = max(max(farPinesL, farPinesMid), farPinesR);
+    if (shorePines > 0.001) {
+        vec3 pineCol = mix(vec3(0.012, 0.018, 0.028), aur1 * 0.06 + vec3(0.008, 0.012, 0.020), 0.45);
+        col = mix(col, pineCol, shorePines * 0.96);
+    }
 
-        // Vertical mirrored reflection of the waterfall column on omace's water
-        float refDist = abs(p.x - STREAM_X + N.x * 48.0);
-        float refCol = exp(-pow(refDist / 115.0, 2.0)) * smoothstep(PLUNGE.y - 10.0, PLUNGE.y + 180.0, p.y);
-        water += mix(accentCol, chromeHi, 0.4) * refCol * (0.28 + 0.32 * loud);
+    // -------------------------------------------------------------------------
+    // F. HYPERREALISTIC PERSPECTIVE-MAPPED ALPINE MIRROR LAKE (y > HORIZON)
+    //    True 3D multi-directional Gerstner-inspired water surface normals +
+    //    exact Fresnel reflection of the live aurora, stars, glacier & waterfall!
+    // -------------------------------------------------------------------------
+    float inLake = smoothstep(HORIZON - 3.0, HORIZON + 5.0, p.y);
+    if (inLake > 0.001) {
+        float depth = max(2.0, p.y - HORIZON);
+        // True perspective projection onto the horizontal lake plane (Z = distance from camera)
+        // Gives authentic horizontally-elongated wave facets near horizon & broad glassy swells up close!
+        float zPersp = 260.0 / (depth + 18.0);
+        vec2 wp = vec2((p.x - 1100.0) * (0.011 + 0.0045 * zPersp), zPersp * 3.4);
+
+        // 5 coherent directional water swells (analytical wave slopes dH/dx, dH/dz -> ZERO grain!)
+        vec2 slope = vec2(0.0);
+        float swellSpeed = 1.0 + 0.45 * loud;
+        // Wave 1: broad glassy lake swell rolling gently rightward
+        float ph1 = dot(wp, vec2(1.4, 3.2)) - t * 1.35 * swellSpeed;
+        slope += vec2(1.4, 3.2) * cos(ph1) * 0.028;
+        // Wave 2: cross-breeze facet wave
+        float ph2 = dot(wp, vec2(-2.1, 5.4)) - t * 1.85 * swellSpeed;
+        slope += vec2(-2.1, 5.4) * cos(ph2) * 0.022;
+        // Wave 3: finer perspective capillary wave (fades smoothly near horizon to avoid aliasing!)
+        float nearMask = smoothstep(2.0, 95.0, depth);
+        float ph3 = dot(wp, vec2(4.2, 9.8)) - t * 2.65 * swellSpeed;
+        slope += vec2(4.2, 9.8) * cos(ph3) * 0.012 * nearMask;
+        // Wave 4: counter-ripples modulated subtly by song mids/vocals
+        float ph4 = dot(wp, vec2(-5.5, 12.6)) + t * 2.25;
+        slope += vec2(-5.5, 12.6) * cos(ph4) * (0.007 + 0.008 * voice) * nearMask;
+
+        // Smooth concentric radial plunge waves & kick swells expanding from PLUNGE = (440, 888)
+        vec2 dp = p - PLUNGE;
+        vec2 q = vec2(dp.x * 0.45, dp.y * 2.20);
+        float r = max(length(q), 1.0);
+        vec2 rDir = q / r;
+        float atten = 1.0 / (1.0 + r * 0.0022);
+        float cSpeed = 3.8 + 1.4 * loud;
+        float plungeSlope = cos(r * 0.048 - t * cSpeed) * atten * (0.095 + 0.055 * loud);
+
+        // Expanding song-beat concentric crests radiating gracefully across both monitors
+        float beatSlope = 0.0;
+        float beatCrest = 0.0;
+        for (int i = 0; i < 3; i++) {
+            float age = waves[i];
+            if (age >= 0.0 && age < 3.6) {
+                float rad = age * 490.0;
+                float env = exp(-pow((r - rad) / (72.0 + age * 34.0), 2.0)) * smoothstep(3.6, 0.15, age);
+                beatSlope += cos((r - rad) * 0.066) * env * (0.14 + 0.08 * kick);
+                beatCrest += max(0.0, sin((r - rad) * 0.066)) * env * (0.65 + 0.55 * kick);
+            }
+        }
+        slope += rDir * (plungeSlope + beatSlope);
+
+        // Reconstruct true 3D water surface normal (Y up, Z toward viewer)
+        vec3 N = normalize(vec3(-slope.x, 1.0, -slope.y * 0.65));
+        // Grazing view vector across the alpine lake surface
+        vec3 V = normalize(vec3(0.0, 0.24 + 0.34 * smoothstep(0.0, 320.0, depth), 0.92));
+        float NoV = clamp(dot(N, V), 0.0, 1.0);
+        // Physically accurate Schlick Fresnel for water (F0 = 0.02 -> ~0.95 at grazing horizon!)
+        float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 4.2);
+
+        // Distorted mirror reflection coordinate driven directly by 3D water normal
+        float distAmt = smoothstep(0.0, 180.0, depth);
+        vec2 refP = vec2(p.x + N.x * 165.0 * distAmt, HORIZON - depth * 1.15 + N.z * 95.0 * distAmt);
+        vec3 reflSky = renderSkyAndAurora(vec2(refP.x, max(0.0, refP.y)), aur1, aur2, 0.0);
+
+        // Reflect distant mountains & hero glacier silhouette into the water
+        float refFarY = distantMountainY(refP.x);
+        float refHeroY = heroMountainY(refP.x);
+        float refLand = max(smoothstep(refFarY - 8.0, refFarY + 14.0, refP.y), smoothstep(refHeroY - 8.0, refHeroY + 14.0, refP.y));
+        vec3 refCol = mix(reflSky * 0.92, vec3(0.010, 0.016, 0.026) + aur1 * 0.045, refLand * 0.72);
+
+        // Shimmering vertical reflection of the waterfall column right below PLUNGE
+        float wfRef = exp(-pow((p.x - PLUNGE.x + N.x * 80.0) / 52.0, 2.0)) * smoothstep(260.0, 0.0, depth);
+        refCol += mix(vec3(0.72, 0.86, 0.98), aur1, 0.42) * wfRef * (0.38 + 0.28 * loud);
+
+        // Specular moon & aurora light grazing across the tilted wave facets
+        vec3 Lmoon = normalize(vec3(0.18, 0.26, -0.94));
+        vec3 H = normalize(Lmoon + V);
+        float specSharp = pow(max(0.0, dot(N, H)), 96.0);
+        float specBroad = pow(max(0.0, dot(N, H)), 14.0);
+
+        // Deep cold glacial water absorption + physical Fresnel mirror reflection + facet speculars
+        vec3 deepWater = mix(vec3(0.007, 0.015, 0.026), aur1 * 0.065 + vec3(0.005, 0.010, 0.018), 0.55);
+        vec3 water = mix(deepWater, refCol, clamp(fresnel * 1.15, 0.16, 0.94));
+        water += mix(aur1, vec3(0.92, 0.97, 1.0), 0.45) * (specBroad * (0.24 + 0.28 * loud) + specSharp * (0.95 + 0.65 * snap + 0.45 * voice));
+        water += mix(aur1, vec3(0.95, 0.99, 1.0), 0.35) * beatCrest * 0.28 * smoothstep(0.0, 28.0, depth);
 
         col = mix(col, water, inLake);
     }
 
-    // =========================================================================
-    // 2. ARCHITECTURAL OVERFLOW WEIR / SPILLWAY AT TOP OF OMACE (y = WEIR_Y)
-    // =========================================================================
-    if (p.x > 560.0 && p.x < 1080.0 && p.y < 140.0) {
-        // Dark machined obsidian-steel trough holding the reservoir above the weir lip
-        vec2 boxD = abs(p - vec2(STREAM_X, 34.0)) - vec2(158.0, 38.0);
-        float trough = smoothstep(3.0, -2.0, max(boxD.x, boxD.y));
-        col = mix(col, vec3(0.045, 0.048, 0.056), trough * 0.95);
-        // Brushed metallic spillway lip right at y = WEIR_Y where the mercury rolls over
-        float lip = smoothstep(7.0, 0.5, abs(p.y - WEIR_Y)) * smoothstep(162.0, 148.0, abs(p.x - STREAM_X));
-        col += mix(chromeHi, accentCol, 0.35) * lip * (0.78 + 0.35 * loud);
-        // Subtle glowing liquid meniscus pooling just above the lip
-        float pool = smoothstep(26.0, 0.0, abs(p.y - (WEIR_Y - 12.0))) * smoothstep(145.0, 120.0, abs(p.x - STREAM_X));
-        col += mix(accentCol, chromeHi, 0.45) * pool * (0.35 + 0.35 * low.x);
+    // -------------------------------------------------------------------------
+    // G. SOFT VOLUMETRIC WATERFALL MIST AT PLUNGE POOL (440, 888)
+    // -------------------------------------------------------------------------
+    vec2 mp = p - PLUNGE;
+    float dMist = length(mp * vec2(0.48, 1.15));
+    float mistDrift = 0.65 + 0.35 * fbm3(mp * 0.012 - vec2(t * 0.35, -t * 0.45));
+    float mistCloud = exp(-dMist * 0.0072) * mistDrift * (0.34 + 0.32 * loud + 0.38 * kick);
+    float foamCore = exp(-length(mp * vec2(0.55, 1.85)) * 0.018) * (0.55 + 0.45 * low.x + 0.45 * kick);
+    col += mix(vec3(0.75, 0.86, 0.96), aur1, 0.42) * mistCloud * 0.55;
+    col += mix(vec3(0.92, 0.97, 1.0), aur1, 0.28) * foamCore * 0.72;
+
+    // -------------------------------------------------------------------------
+    // H. ORGANIC FOREGROUND SHORELINE & SWAYING EDGE PINES (eliminates any straight bottom cut!)
+    //    Dark rocky foreground banks & pine silhouettes frame the edges and dissolve
+    //    naturally into the dark lower panel around lineY = 1176!
+    // -------------------------------------------------------------------------
+    float bankY = lineY - 26.0
+                - 68.0 * exp(-pow(p.x / 340.0, 2.0))                   // left rocky bank on omace
+                - 58.0 * exp(-pow((p.x - 3294.0) / 480.0, 2.0))        // right wooded point on acephos
+                - 24.0 * sin(p.x * 0.0045 + 1.1) * sin(p.x * 0.0045 + 1.1)
+                - 14.0 * fbm3(vec2(p.x * 0.006, 2.2));
+    // Soft organic foreground mist & dark shoreline transition into lower panel
+    float fgBank = smoothstep(bankY - 14.0, bankY + 28.0, p.y);
+    vec3 nightGround = vec3(0.010, 0.013, 0.019);
+    col = mix(col, nightGround, fgBank);
+
+    // Tall silhouetted foreground pines swaying gracefully on the left & right corners
+    float fgPineL = pineForest(p, bankY + 42.0, -20.0, 240.0, 58.0, 260.0, 14.2, windAmp * 1.15);
+    float fgPineR = pineForest(p, bankY + 48.0, 2860.0, 3320.0, 62.0, 250.0, 22.8, windAmp * 1.15);
+    col = mix(col, vec3(0.007, 0.009, 0.014), max(fgPineL, fgPineR) * 0.98);
+
+    // Soft readability cushion behind synced lyrics floating in the upper aurora sky on acephos
+    float lowerPanel = smoothstep(lineY - 22.0, lineY + 48.0, p.y);
+    col = mix(col, vec3(0.010, 0.012, 0.018), lowerPanel * 0.94);
+    if (side > 0.5 && sung > 0.01) {
+        float lx = smoothstep(1200.0, 1420.0, p.x) * smoothstep(3220.0, 3000.0, p.x);
+        float ly = smoothstep(330.0, 440.0, p.y) * smoothstep(820.0, 720.0, p.y);
+        col = mix(col, col * 0.52, sung * lx * ly);
     }
 
-    // =========================================================================
-    // 3. STRICTLY VERTICAL GRAVITY-ACCELERATED LIQUID-MERCURY WATERFALL
-    // =========================================================================
-    float halfW = streamHalfW(p.y);
-    float distX = abs(p.x - STREAM_X);
-    // Subtle organic liquid edge ripple that grows slightly with fall distance
-    float drop = clamp((p.y - WEIR_Y) / (PLUNGE.y - WEIR_Y), 0.0, 1.0);
-    float edgeWobble = (fbm3(vec2(p.y * 0.018 - t * 3.8, sign(p.x - STREAM_X) * 2.1)) - 0.5) * (10.0 + 18.0 * drop + 12.0 * low.y);
-    float edgeMask = smoothstep(halfW + 10.0 + edgeWobble, halfW - 10.0 + edgeWobble, distX);
-    float yMask = smoothstep(WEIR_Y - 6.0, WEIR_Y + 8.0, p.y) * smoothstep(PLUNGE.y + 34.0, PLUNGE.y - 18.0, p.y);
-    float fallMask = edgeMask * yMask;
-
-    if (fallMask > 0.001) {
-        float e = 4.5;
-        float fhC = fallHeight(p, halfW);
-        float fhX = fallHeight(p + vec2(e, 0.0), halfW);
-        float fhY = fallHeight(p + vec2(0.0, e), streamHalfW(p.y + e));
-        vec3 Nf = normalize(vec3(-(fhX - fhC) * 4.6, -(fhY - fhC) * 2.6, 1.0));
-        vec3 Vf = vec3(0.0, 0.0, 1.0);
-        float fresF = pow(1.0 - clamp(dot(Nf, Vf), 0.0, 1.0), 2.5);
-        vec3 Lkey = normalize(vec3(-0.46, -0.50, 0.73));
-        vec3 Lrim = normalize(vec3(0.72, 0.18, 0.66));
-        float specF = pow(max(0.0, dot(reflect(-Lkey, Nf), Vf)), 20.0);
-        float rimF = pow(max(0.0, dot(reflect(-Lrim, Nf), Vf)), 8.0);
-
-        // Thick glossy dark liquid mercury catching vivid album-cover Fresnel + sharp silver highlights
-        vec3 merc = mix(deepCol * 0.85, accentCol * 0.68, 0.30 + 0.66 * fresF);
-        merc += accentCol * (fhC * 0.44 + rimF * (0.78 + 0.58 * voice));
-        merc += chromeHi * (specF * (1.25 + 0.85 * kick) + pow(max(0.0, fhC), 3.2) * 0.48);
-        // Crisp bright meniscus fold right as the liquid bends over the weir lip
-        float bendHi = exp(-pow((p.y - (WEIR_Y + 12.0)) / 18.0, 2.0));
-        merc += chromeHi * bendHi * 0.55;
-        col = mix(col, merc, fallMask * 0.97);
-    }
-
-    // Detached vertical liquid-mercury droplets falling alongside the outer edges of the stream
-    for (int i = 0; i < 8; i++) {
-        float fi = float(i);
-        float sideSign = mod(fi, 2.0) < 0.5 ? -1.0 : 1.0;
-        float u = fract(t * (0.62 + 0.25 * fract(fi * 0.43)) + fi * 0.317);
-        // True gravity y(u) = WEIR_Y + 0.5 * g * u^2
-        float dy = WEIR_Y + 40.0 + (PLUNGE.y - WEIR_Y - 40.0) * u * u;
-        float dx = STREAM_X + sideSign * (streamHalfW(dy) + 14.0 + 26.0 * fract(fi * 0.71) * u);
-        float dd = length((p - vec2(dx, dy)) * vec2(1.3, 0.65)); // stretched slightly by fall speed
-        float fade = smoothstep(0.05, 0.20, u) * smoothstep(1.0, 0.90, u);
-        col += mix(chromeHi, accentCol, 0.4) * smoothstep(7.0, 2.0, dd) * fade * (0.65 + 0.55 * snap);
-    }
-
-    // =========================================================================
-    // 4. SYMMETRICAL PLUNGE IMPACT CROWN & BALLISTIC SPLASHES AT (830, 920)
-    // =========================================================================
-    vec2 sp = p - PLUNGE;
-    float dPlunge = length(sp * vec2(0.58, 1.55));
-    float boil = fbm3(sp * 0.024 - vec2(0.0, -t * 2.6));
-    float collar = exp(-dPlunge * 0.0115) * (0.55 + 0.45 * boil) * (0.68 + 0.85 * low.x + 1.15 * kick);
-    float mist = exp(-length(sp * vec2(0.45, 1.05)) * 0.0055) * (0.22 + 0.30 * loud + 0.42 * kick) * (0.65 + 0.35 * boil);
-    col += mix(accentCol, chromeHi, 0.58) * collar * 0.95 + accentCol * mist * 0.52;
-
-    // 16 symmetrical ballistic mercury splash beads launching both left & right (some arcing toward acephos!)
-    for (int i = 0; i < 16; i++) {
-        float fi = float(i);
-        float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
-        float speed = 0.76 + fract(fi * 0.37) * 0.62 + 0.32 * kick;
-        float u = fract(t * speed + fi * 0.271);
-        float vx = dir * (95.0 + fract(fi * 0.61) * 285.0) * (0.85 + 0.45 * low.y + 0.55 * kick);
-        float vy = (160.0 + fract(fi * 0.83) * 255.0) * (0.82 + 0.55 * kick + 0.35 * band(i % 8));
-        float grav = 580.0;
-        vec2 dropPos = PLUNGE + vec2(vx * u + dir * 24.0, -vy * u + 0.5 * grav * u * u);
-        float dd = length(p - dropPos);
-        float dropR = (4.8 + 4.8 * fract(fi * 0.53)) * (1.0 - 0.50 * u) * (1.0 + 0.35 * kick);
-        float fade = smoothstep(0.0, 0.08, u) * smoothstep(1.0, 0.80, u);
-        col += mix(chromeHi, accentCol, 0.35) * smoothstep(dropR + 2.8, dropR * 0.3, dd) * fade * 1.15;
-        col += accentCol * exp(-dd * 0.062) * fade * (0.35 + 0.65 * snap);
-    }
-
-    // Subtle floating orbs over acephos's mirror lake reflecting active AI threads
-    for (int i = 0; i < 4; i++) {
-        float fi = float(i);
-        float lit = step(fi * 0.24, energy + 0.26);
-        float lx = 1520.0 + fi * 430.0 + 85.0 * sin(t * (0.19 + fi * 0.05) + fi * 1.9);
-        float ly = 685.0 - 38.0 * sin(t * 0.55 + fi * 2.3) - 24.0 * band(i + 2);
-        float dOrb = length(p - vec2(lx, ly));
-        vec3 oc = mix(chromeHi, accentCol, 0.55);
-        col += oc * exp(-dOrb * 0.036) * (0.42 + 0.70 * band(i + 2)) * lit;
-        col += vec3(1.0) * smoothstep(10.0, 3.0, dOrb) * lit;
-        vec2 refP = vec2(lx + 14.0 * sin(p.y * 0.065 - t * 3.2), HORIZON + (HORIZON - ly) * 1.35 + 48.0);
-        float dRef = length((p - refP) * vec2(1.5, 0.28));
-        col += oc * exp(-dRef * 0.028) * inLake * 0.36 * lit;
-    }
-
-    col = mix(vec3(0.012, 0.015, 0.020), col, textVeil(p));
     col += dither(gl_FragCoord.xy);
     fragColor = vec4(col, 1.0) * qt_Opacity;
 }
