@@ -631,6 +631,13 @@ Item {
         scale: panel.unit
         transformOrigin: Item.TopLeft
 
+        // For a song across both walls the clock glides to the top.
+        QtObject {
+          id: clockLift
+          property real value: root.duet ? 1 : 0
+          Behavior on value { NumberAnimation { duration: Style.duration(420); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
+        }
+
         // ============================================================
         // 1. IDLE WALL (unchanged calm clock + weather + agent threads)
         // ============================================================
@@ -642,7 +649,7 @@ Item {
           Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
 
           // Clock
-          Item { Layout.preferredHeight: root.lineY - 500; Layout.minimumHeight: root.lineY - 500; Layout.maximumHeight: root.lineY - 500 }
+          Item { id: above; readonly property real drop: (root.lineY - 500) * (1 - clockLift.value); Layout.preferredHeight: drop; Layout.minimumHeight: drop; Layout.maximumHeight: drop }
           RowLayout {
             spacing: 56
             Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
@@ -663,6 +670,9 @@ Item {
             }
             Label { visible: !!root.feed.weather.temp; text: root.feed.weather.temp || ""; font.pixelSize: 44; font.weight: Font.Medium }
           }
+
+          // Where the clock was; the cover stands here
+          Item { readonly property real room: root.lineY - 500 - above.drop; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
           Item { Layout.fillHeight: true; Layout.minimumHeight: 66 }
 
@@ -762,9 +772,9 @@ Item {
           }
         }
 
-        // The cover, where the painting's figure was
+        // The cover, between the clock and the line
         RoundedArt {
-          x: 84; y: 84; width: 620; height: 620
+          x: (1080 - width) / 2; y: 514; width: 596; height: 596
           cornerRadius: 28
           artUrl: root.musicActive ? root.displayArtUrl : ""
           opacity: root.duet ? 1 : 0
