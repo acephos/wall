@@ -5,12 +5,14 @@ link.py listen ADDRESS PORT PEER    link.py call PEER PORT
 Our state arrives as JSON lines on stdin; what we know of the other wall is
 printed as JSON lines. Closing stdin ends it.
 """
-import asyncio, json, sys, time
+import json, socket, sys, threading, time
 
 EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 400_000
 mine, peer, pings = {}, {}, []
-send_now = None  # sends a message to the other wall, while connected
+current = None  # the connection to the other wall
 shown = None
+changed = threading.Event()
+sending, telling = threading.Lock(), threading.Lock()
 GONE = {"shown": False, "busy": 0, "news": None, "music": None}
 
 
@@ -50,6 +52,11 @@ def beats(message):
     return {"beats": [{"at": number(one["at"], 1e14), "beat": [number(level, 100) for level in one["beat"][:8]]} for one in message["beats"][:4]]}
 
 
+def say(message):
+    with telling:
+        print(json.dumps(message), flush=True)
+
+
 def tell(linked):
     global shown
     ms = sorted(pings)[len(pings) // 2] if pings else 0
@@ -59,37 +66,53 @@ def tell(linked):
     now = {"linked": linked, "ms": ms if linked else 0, **(peer if linked else GONE)}
     if now != shown:
         shown = now
-        print(json.dumps(now), flush=True)
+        say(now)
 
 
-async def talk(reader, writer):
-    global peer, send_now
-    pings.clear()
-    peer, told = GONE, None
-
-    def send(message):
-        writer.write((json.dumps(message) + "\n").encode())
-
-    async def keep():
-        nonlocal told
-        while True:
-            # Lyrics make the state long, so it goes only when it changed.
-            send({"at": time.monotonic(), **({} if told is mine else {"state": mine})})
-            told = mine
-            await writer.drain()
-            try:
-                await asyncio.wait_for(changed.wait(), EVERY)
-            except asyncio.TimeoutError:
-                pass
-            changed.clear()
-
-    beating = asyncio.create_task(keep())
-    send_now = send
+def send(connection, message):
     try:
-        while line := await asyncio.wait_for(reader.readline(), SILENT):
+        with sending:
+            connection.sendall((json.dumps(message) + "\n").encode())
+    except OSError:
+        end(connection)
+
+
+def end(connection):
+    """Wake whoever reads from it; they close it."""
+    try:
+        connection.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def keep(connection):
+    told = None
+    while connection is current:
+        # Lyrics make the state long, so it goes only when it changed.
+        changed.clear()
+        state = mine
+        send(connection, {"at": time.monotonic(), **({} if told is state else {"state": state})})
+        told = state
+        changed.wait(EVERY)
+
+
+def talk(connection):
+    """Until it ends, falls silent or another connection takes its place."""
+    global peer, current
+    before, current = current, connection
+    if before:
+        end(before)
+    pings.clear()
+    peer = GONE
+    connection.settimeout(SILENT)
+    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    threading.Thread(target=keep, args=(connection,), daemon=True).start()
+    try:
+        lines = connection.makefile("rb")
+        while (line := lines.readline(LIMIT)) and connection is current:
             message = json.loads(line)
             if "beats" in message:
-                print(json.dumps(beats(message)), flush=True)
+                say(beats(message))
                 continue
             if "back" in message:
                 pings.append(round((time.monotonic() - float(message["back"])) * 1000))
@@ -97,74 +120,57 @@ async def talk(reader, writer):
             else:
                 if "state" in message:
                     peer = checked(message["state"])
-                send({"back": message["at"]})
+                send(connection, {"back": message["at"]})
             if pings:
                 tell(True)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, asyncio.TimeoutError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    finally:
-        beating.cancel()
-        if send_now is send:
-            send_now = None
-        writer.close()
-
-
-async def listen(address, port, allowed):
-    current = None
-
-    async def arrived(reader, writer):
-        nonlocal current
-        if writer.get_extra_info("peername")[0] != allowed:
-            writer.close()
-            return
-        if current:
-            current.cancel()
-        me = current = asyncio.current_task()
-        try:
-            await talk(reader, writer)
-        finally:
-            if current is me:
-                current = None
-                tell(False)
-
-    while True:
-        try:
-            server = await asyncio.start_server(arrived, address, port, limit=LIMIT)
-            await server.serve_forever()
-        except OSError:  # Tailscale is not up yet
-            await asyncio.sleep(RETRY)
-
-
-async def call(address, port):
-    while True:
-        try:
-            reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port, limit=LIMIT), SILENT)
-            await talk(reader, writer)
-        except (OSError, asyncio.TimeoutError):
-            pass
+    if connection is current:
+        current = None
+        changed.set()
         tell(False)
-        await asyncio.sleep(RETRY)
+    end(connection)
+    connection.close()
 
 
-async def main():
-    global mine, changed
-    changed = asyncio.Event()
-    stdin = asyncio.StreamReader(limit=LIMIT)
-    await asyncio.get_running_loop().connect_read_pipe(lambda: asyncio.StreamReaderProtocol(stdin), sys.stdin)
+def listen(address, port, allowed):
+    while True:
+        try:
+            with socket.create_server((address, port)) as server:
+                while True:
+                    connection, (who, *_) = server.accept()
+                    if who == allowed:
+                        threading.Thread(target=talk, args=(connection,), daemon=True).start()
+                    else:
+                        connection.close()
+        except OSError:  # Tailscale is not up yet
+            time.sleep(RETRY)
+
+
+def call(address, port):
+    while True:
+        try:
+            talk(socket.create_connection((address, port), timeout=SILENT))
+        except OSError:
+            tell(False)
+        time.sleep(RETRY)
+
+
+def main():
+    global mine
     mode, address, port, *rest = sys.argv[1:]
-    link = asyncio.create_task(listen(address, int(port), *rest) if mode == "listen" else call(address, int(port)))
-    while line := await stdin.readline():
+    threading.Thread(target=listen if mode == "listen" else call, args=(address, int(port), *rest), daemon=True).start()
+    for line in sys.stdin.buffer:
         try:
             message = json.loads(line)
             if "beats" in message:
-                if send_now:
-                    send_now(beats(message))
+                if current:
+                    send(current, beats(message))
                 continue
             mine = checked(message)
             changed.set()
-        except (ValueError, AttributeError, TypeError, KeyError, OSError):
+        except (ValueError, AttributeError, TypeError, KeyError):
             pass
-    link.cancel()
 
 
-asyncio.run(main())
+main()
