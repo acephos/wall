@@ -114,11 +114,11 @@ from its foot, hidden by what stands nearer (the land maps' distance, `tone` alp
 The fish (`fish.*`) are true 3D arctic char, modelled in Baku (`baku/fish.js`, skin 1024 square):
 `fish.vert` reads every second of the 33 by 71 points of each from `fish-shape.webp`. They live in
 meters, 0.55 to 0.85 m long, so they are as small as the camera would see them. `place()` works out
-where each is from the clock alone, so both walls agree: at rest a school follows its leader's track
-over both walls, now gliding, now beating hard, and the tail beats as fast as the fish swims; they lean
-into turns. To music they mill as real shoals do, round one center each wall, the inner ones faster;
-the bass draws them in and every drum scatters them. Two more leap (`leap()` in `World.qml`): 4.2 m/s
-up, back in under a second, nose following the arc; `leap.vert` throws the splash, the lake rings.
+where each is from the clock alone, so both walls agree: a school follows its leader's track over both
+walls, now gliding, now beating hard, and the tail beats as fast as the fish swims; they lean into
+turns. They pay the music no mind (`dance` stays 0; `place()` can still mill them). Now and then one
+leaps (`leap()` in `World.qml`): 4.2 m/s up, back in under a second, nose following the arc;
+`leap.vert` throws the splash, the lake rings.
 A fish on the other wall is dropped at once, or omace would pay for it.
 
 Time goes into a sine as `spin(k)`, `t * k` kept under one turn: Intel's chip loses the fine part of

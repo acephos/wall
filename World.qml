@@ -132,14 +132,10 @@ Item {
   // A fish leaps now and then by the clock, and with some of the drums: seconds since the last two, and where.
   property vector4d leaps: Qt.vector4d(-1, 0, -1, 0)
   readonly property real leapt: 4.4
-  property real dance: song > 0.5 ? 1 : 0 // the fish need a while to find their places
-  Behavior on dance { NumberAnimation { duration: Style.duration(5000); easing.type: Easing.InOutSine } }
+  property real dance: 0 // the fish keep to their own ways, music or not
   function leap(now, sounded) {
     var found = [], place = function(n) { var x = n % 2130; return x < 860 ? 90 + x : 1230 + (x - 860) }
-    if (song > 0) for (var i = rings.length - 1; i >= 0 && found.length < 4; i--) {
-      var age = (sounded - rings[i]) / 1000
-      if (age >= 0 && age < leapt && rings[i] * 7919 % 101 < 19) found.push(age, place(rings[i] * 104729 % 99991))
-    }
+    // Only now and then, as fish do: not to the music
     for (var back = 0; back < 2 && found.length < 4; back++) {
       var turn = Math.floor(now / 19000) - back, since = (now - turn * 19000 - 1000 - turn * 6151 % 13000) / 1000
       if (since >= 0 && since < leapt) found.push(since, place(turn * 7919 % 99991))

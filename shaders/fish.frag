@@ -27,10 +27,9 @@ void main() {
         // Light comes down through the waves in threads
         vec2 w = spot.xy; float v1 = texture(grain, w * 0.11 + vec2(t * 0.011, -t * 0.007)).r, v2 = texture(grain, w * 0.22 + vec2(-t * 0.016, t * 0.012)).g;
         float thread = max(0.0, 1.0 - abs(v1 + v2 - 1.0) * 4.5); thread *= thread;
-        float bass = song * (0.8 * low.x + 0.5 * kick);
         // At night they are dark shapes over the glowing water, lit only from below at their edges
-        light = vec3(0.30, 0.32, 0.36) * (0.10 + 0.25 * moon) + hue.rgb * (0.10 + 0.5 * thread + 0.4 * bass);
-        c = c * light + hue.rgb * rim * (0.10 + 0.30 * thread + 0.40 * bass);
+        light = vec3(0.30, 0.32, 0.36) * (0.10 + 0.25 * moon) + hue.rgb * (0.10 + 0.5 * thread);
+        c = c * light + hue.rgb * rim * (0.10 + 0.30 * thread);
         c *= 1.0 - 0.45 * smoothstep(1100.0, 1330.0, spot.w); // quieter behind what is written
         a = (1.0 - mirror) * mix(0.85, 0.40, smoothstep(0.3, 1.3, spot.z)) * (1.0 - 0.35 * finned) * (finned > 0.5 ? 1.0 : smoothstep(0.0, 0.30, facing));
     }
