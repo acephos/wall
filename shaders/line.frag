@@ -33,6 +33,8 @@ void main() {
     vec2 p = vec2(qt_TexCoord0.x * size.x, (qt_TexCoord0.y - 0.5) * size.y);
     float px = fwidth(p.x);
     float high = abs(p.y);
+    // Most of the strip is empty
+    if (high > 2.0 && abs(p.x - node) > 24.0 && abs(p.x - (song > 0.5 ? head : pulse)) > 28.0) discard;
     float first = nodeFirst > 0.5 ? node : 0.0;
     float last = nodeFirst > 0.5 ? size.x : node;
 
