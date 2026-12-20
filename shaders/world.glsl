@@ -1,8 +1,6 @@
 // Both walls look into one world, in wall units, with `t` from the system
 // clock. Everything here depends only on a point and that time, so the two
 // screens always show the same moment of it.
-layout(location = 0) in vec2 qt_TexCoord0;
-layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
@@ -38,12 +36,12 @@ float noise(vec2 p) {
 }
 
 const float SPEED = 1250.0;
-// The front of a ring spreading from `o`: x its strength here, y which side.
-vec2 ring(vec2 p, vec2 o, float age, float width) {
+// Precomputed per-frame ring parameters: x = radius, y = fade (0 if inactive)
+vec2 ringParams(float age) {
     if (age < 0.0 || age > 4.2) return vec2(0.0);
-    float d = length(p - o) - SPEED * age * (1.0 - 0.06 * age);
+    float rad = SPEED * age * (1.0 - 0.06 * age);
     float fade = smoothstep(4.2, 1.2, age) * smoothstep(0.0, 0.12, age);
-    return vec2(exp(-d * d / (width * width)) * fade, d / width);
+    return vec2(rad, fade);
 }
 // Every full minute a wave leaves the clock; on the hour a stronger one.
 float minuteAge() { return mod(t, 60.0); }

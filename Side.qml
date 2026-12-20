@@ -85,6 +85,7 @@ Item {
     together: god
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     drips: Qt.vector4d(1500, 92, 190, 1000)
+    vertexShader: Qt.resolvedUrl("shaders/paint.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/paint.frag.qsb")
     // Nothing to paint under a song's light
     opacity: side.music && air.opacity === 1 ? 0 : 1
@@ -105,6 +106,7 @@ Item {
     // The main wall's shading, continued at the same heights
     shade: side.music ? Qt.vector4d(0.33, 0.36, 0.74, 0.82) : Qt.vector4d(0.13, 0.15, 0.80, 0.87)
     stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, 0)
+    vertexShader: Qt.resolvedUrl("shaders/light.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/light.frag.qsb")
   }
 
