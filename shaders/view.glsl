@@ -76,7 +76,7 @@ vec3 land(vec4 l, vec4 c, vec2 p) {
     // Deep night: a thin moon, and the aurora, which may brighten with the music but never turns it to day
     vec3 light = v.r * vec3(0.36, 0.46, 0.66) * lights.z * 0.15 + (v.g * hue * min(lights.x, 0.8) + v.b * hue2 * min(lights.y, 0.8)) * 0.07;
     light += GLOW * hue * (0.08 + 0.30 * song * (low.x + 0.6 * kick)) * exp(-max(HY - p.y, 0.0) / 38.0) * v.r; // the glowing lake lights its shore
-    light = light * light / (light + 0.06) * 0.85; // what is barely lit falls into shadow; only what the light finds shows
+    light = light * light / (light + mix(0.012, 0.06, level)) * mix(1.15, 0.85, level); // what is barely lit falls into shadow; only what the light finds shows. The cliff on the tall wall faces away from the light, so its shadows are gentler
     float clear = c.a;
     vec3 k = c.rgb / max(clear, 0.004);
     return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));

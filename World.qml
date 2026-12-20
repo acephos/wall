@@ -134,12 +134,26 @@ Item {
   readonly property real leapt: 4.4
   property real dance: 0 // the fish keep to their own ways, music or not
   function leap(now, sounded) {
-    var found = [], place = function(n) { var x = n % 2130; return x < 860 ? 90 + x : 1230 + (x - 860) }
-    // Only now and then, as fish do: not to the music
-    for (var back = 0; back < 2 && found.length < 4; back++) {
-      var turn = Math.floor(now / 19000) - back, since = (now - turn * 19000 - 1000 - turn * 6151 % 13000) / 1000
-      if (since >= 0 && since < leapt) found.push(since, place(turn * 7919 % 99991))
+    var wish = [], found = [], place = function(n) { var x = n % 3010; return x < 960 ? 60 + x : 1190 + (x - 960) } // anywhere across both walls
+    // Some drums throw a fish out of the water, at random: only the leap answers the music, never the school
+    if (song > 0) for (var i = rings.length - 1; i >= 0; i--) {
+      var age = (sounded - rings[i]) / 1000
+      if (age >= 0 && age < leapt && rings[i] * 7919 % 101 < 30) wish.push([age, place(rings[i] * 104729 % 99991)])
     }
+    for (var back = 0; back < 2; back++) { // and now and then, music or not
+      var turn = Math.floor(now / 9000) - back, since = (now - turn * 9000 - 500 - turn * 6151 % 6500) / 1000
+      if (since >= 0 && since < leapt) wish.push([since, place(turn * 7919 % 99991)])
+    }
+    // Two can be in the air and ringing at once. So time is cut in turns of 3 s, and a turn takes only the
+    // first leap that comes in its first half: that never changes once seen, so no leap is cut short or
+    // starts halfway, and any two kept are far enough apart that a third never needs a place.
+    var turns = {}
+    for (var k = 0; k < wish.length; k++) {
+      var start = now - wish[k][0] * 1000, slot = Math.floor(start / 3000)
+      if (start - slot * 3000 < 1500 && (!(slot in turns) || turns[slot][0] < wish[k][0])) turns[slot] = wish[k]
+    }
+    var kept = Object.keys(turns).map(function(key) { return turns[key] }).sort(function(a, b) { return a[0] - b[0] })
+    for (k = 0; k < kept.length && found.length < 4; k++) found.push(kept[k][0], kept[k][1])
     while (found.length < 4) found.push(-1, 0)
     leaps = Qt.vector4d(found[0], found[1], found[2], found[3])
   }

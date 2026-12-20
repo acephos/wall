@@ -116,8 +116,11 @@ The fish (`fish.*`) are true 3D arctic char, modelled in Baku (`baku/fish.js`, s
 meters, 0.55 to 0.85 m long, so they are as small as the camera would see them. `place()` works out
 where each is from the clock alone, so both walls agree: a school follows its leader's track over both
 walls, now gliding, now beating hard, and the tail beats as fast as the fish swims; they lean into
-turns. They pay the music no mind (`dance` stays 0; `place()` can still mill them). Now and then one
-leaps (`leap()` in `World.qml`): 4.2 m/s up, back in under a second, nose following the arc;
+turns. The school pays the music no mind (`dance` stays 0; `place()` can still mill them), but some
+drums throw a fish out of the water, and one leaps every few seconds anyway, anywhere across both walls
+and 12 to 55 m out (`leap()` in `World.qml`, `leapY()`). Two can be up at once, so time is cut in 3 s
+turns that each take only their first leap: none is ever cut short. A leap: 4.2 m/s up, back in under
+a second, nose following the arc;
 `leap.vert` throws the splash, the lake rings.
 A fish on the other wall is dropped at once, or omace would pay for it.
 
