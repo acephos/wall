@@ -25,13 +25,8 @@ vec3 vivid(vec3 c) {
 vec2 swells(vec2 p) {
     float down = max(p.y - HY, 0.5), dist = EYE * F / down, foot = dist * dist / (F * EYE);
     vec2 q = vec2((p.x - CX) / F * dist, dist) - PLUNGE; float r = length(q) + 0.1, n = 0.0;
-    n += 0.016 * exp(-r / 60.0) * sin(r * 0.62 - t * 3.4) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - t * 2.0) * smoothstep(9.0, 3.0, foot);
-    if (song > 0.0) for (int i = 0; i < 8; i++) {
-        float age = i < 4 ? rings0[i] : rings1[i - 4];
-        if (age < 0.0) continue;
-        float wave = 9.0 + 5.0 * age, x = r - 52.0 * age, k = x / (9.0 * (0.6 + age));
-        n += song * 0.052 * exp(-k * k - age * 0.5) * cos(x * 6.2831853 / wave) * smoothstep(4.4, 3.2, age) * smoothstep(0.0, 0.12, age) * smoothstep(wave * 0.5, wave * 0.12, foot);
-    }
+    n += 0.016 * exp(-r / 60.0) * sin(r * 0.62 - spin(3.4)) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - spin(2.0)) * smoothstep(9.0, 3.0, foot);
+    // The drums no longer send waves across the lake: they send light (view.glsl)
     return q / r * n;
 }
 void main() {

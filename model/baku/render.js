@@ -4,6 +4,9 @@ const { work, run, scale, samples, regions, views, quick } = params, dir = work 
 const BOX = { tall: [0, 0, 1080, 1060, 1], wide: [1134, 299, 2160, 901, 2560 / 2160] }, F = 2146, CX = 1647, HY = 880, EYE = 6;
 if (!D.objects.get('land-tall') || !D.objects.get('icicles')) await ba.session.open({ path: dir + '/valley.blend' });
 const S = C.scene, cam = S.camera, out = [];
+// Depth of field, as a real lens would give it: sharp at the fall (about 250 m), the near shore and the far
+// ridges a few pixels soft. An f-number this small only makes sense for a camera this wide: see README.
+if (params.dof) { cam.data.dof.use_dof = true; cam.data.dof.focus_distance = params.dof.focus || 250; cam.data.dof.aperture_fstop = params.dof.fstop || 0.22; cam.data.dof.aperture_blades = 0; }
 S.render.engine = 'CYCLES'; S.cycles.device = 'GPU'; S.cycles.samples = samples; S.cycles.use_denoising = true;
 const im = S.render.image_settings; im.media_type = 'IMAGE'; im.file_format = 'OPEN_EXR'; im.color_mode = 'RGBA'; im.color_depth = '32';
 async function shot(name) { const r = await ba.render.frame({ path: `${dir}/${name}.exr`, attach: 'none' }); out.push([name, r.device, r.elapsed_ms, ...(r.warnings || [])]); }

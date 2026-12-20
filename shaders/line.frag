@@ -76,6 +76,9 @@ void lay(vec4 color, float cover) {
     light = color + light * (1.0 - color.a);
 }
 
+// Time as an angle, kept small: Intel's chip loses the fine part of a large angle, and the line came out in steps
+float ph(float k) { return mod(t * k, 6.2831853); }
+
 float hash11(float x) {
     return fract(sin(x * 127.1) * 43758.5453);
 }
@@ -88,9 +91,9 @@ float acousticWave(float wx, float along, float env) {
     float s2 = (string2.x * sin(wx * 0.024 + 2.1) + string2.y * sin(wx * 0.032)) * 5.5;
 
     // Continuous multi-band traveling harmonic wave
-    float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0055 - t * 5.2) * 12.5;
-    float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.0135 + t * 7.2) * 8.5;
-    float treb = (high.x * 0.5 + high.y * 0.7 + snap * 0.9) * sin(wx * 0.028 - t * 11.5) * 4.0;
+    float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0055 - ph(5.2)) * 12.5;
+    float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.0135 + ph(7.2)) * 8.5;
+    float treb = (high.x * 0.5 + high.y * 0.7 + snap * 0.9) * sin(wx * 0.028 - ph(11.5)) * 4.0;
 
     // Smooth kick ripple traveling outward from playhead
     float kWave = 0.0;
@@ -150,7 +153,7 @@ void main() {
     float playEnv = song > 0.5 ? (played ? 1.0 : 0.26) : 0.08;
     float yOff = inSpan ? acousticWave(wx, along, playEnv) : 0.0;
     float yOffNext = inSpan ? acousticWave(wx + 2.0, along, playEnv) : 0.0;
-    float invNorm = inversesqrt(1.0 + pow((yOffNext - yOff) * 0.5, 2.0));
+    float slope = (yOffNext - yOff) * 0.5, invNorm = inversesqrt(1.0 + slope * slope); // pow() of a negative number is undefined: Intel's chip gave spikes
     float headY = song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0;
 
     if (inSpan) {
@@ -168,9 +171,9 @@ void main() {
             lay(mix(liveAcc, PALE, played ? 0.55 + 0.35 * voice : 0.12), core * (played ? 1.0 : 0.38));
         } else if (style < 2.5) {
             // 2. PRISM: 3 refracted chromatic spectral laser filaments tinted with live album accent
-            float yR = yOff * 1.18 + sin(wx * 0.013 - t * 6.0) * (3.0 + 7.0 * low.y) * playEnv;
+            float yR = yOff * 1.18 + sin(wx * 0.013 - ph(6.0)) * (3.0 + 7.0 * low.y) * playEnv;
             float yG = yOff;
-            float yB = yOff * 0.84 - sin(wx * 0.019 + t * 8.5) * (3.0 + 7.0 * high.x) * playEnv;
+            float yB = yOff * 0.84 - sin(wx * 0.019 + ph(8.5)) * (3.0 + 7.0 * high.x) * playEnv;
             float dR = abs(p.y - yR) * invNorm, dG = abs(p.y - yG) * invNorm, dB = abs(p.y - yB) * invNorm;
             vec3 c1 = mix(vec3(1.0, 0.32, 0.42), liveAcc.rgb, 0.35 * tint);
             vec3 c2 = mix(vec3(0.32, 0.96, 0.72), liveAcc.rgb, 0.45 * tint);
@@ -181,7 +184,7 @@ void main() {
             lay(vec4(spec, clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0)), played ? 1.0 : 0.34);
         } else if (style < 3.5) {
             // 3. MERCURY: a thread of light on the lake, in the aurora's color
-            float ripple = sin(wx * 0.012 - t * 3.8) * (2.5 + 5.5 * low.y) * playEnv;
+            float ripple = sin(wx * 0.012 - ph(3.8)) * (2.5 + 5.5 * low.y) * playEnv;
             float dy = (p.y - (yOff * 0.78 + ripple)) * invNorm;
             float thickness = (played ? 2.8 + 1.8 * kick + 1.5 * voice : 1.5);
             float body = smoothstep(thickness + 1.4, max(0.2, thickness - 1.0), abs(dy));
@@ -193,7 +196,7 @@ void main() {
             lay(vec4(1.0), spec * (played ? 0.85 : 0.20));
         } else if (style < 4.5) {
             // 4. TECTONIC: Razor-sharp live volcanic seismograph trace synced to album accent
-            float tremor = sin(wx * 0.085 - t * 22.0) * sin(wx * 0.037 + t * 14.0) * (5.0 + 14.0 * snap + 10.0 * high.y) * playEnv;
+            float tremor = sin(wx * 0.085 - ph(22.0)) * sin(wx * 0.037 + ph(14.0)) * (5.0 + 14.0 * snap + 10.0 * high.y) * playEnv;
             float dy = abs(p.y - clamp(yOff * 1.10 + tremor, -34.0, 34.0)) * invNorm;
             float trace = smoothstep(2.4 + 1.5 * kick, 0.4, dy);
             float heat = exp(-dy * 0.14) * (played ? 0.62 + 0.55 * kick : 0.15);
@@ -201,7 +204,7 @@ void main() {
             lay(mix(liveAcc, PALE, clamp(abs(yOff) / 22.0 + 0.25 * voice, 0.0, 1.0)), trace * (played ? 1.0 : 0.36));
         } else {
             // 5. SYNAPSE: Dual intertwined neural axon strands + traveling action-potential sparks
-            float braid = sin(wx * 0.015 - t * 4.2) * (4.5 + 6.5 * voice + 4.5 * low.z) * playEnv;
+            float braid = sin(wx * 0.015 - ph(4.2)) * (4.5 + 6.5 * voice + 4.5 * low.z) * playEnv;
             float dA = abs(p.y - (yOff * 0.78 + braid)) * invNorm;
             float dB = abs(p.y - (yOff * 0.78 - braid)) * invNorm;
             float pulseRun = played ? exp(-abs(fract((wx - t * 680.0) / 420.0) - 0.5) * 14.0) * (0.45 + 0.85 * kick) : 0.0;

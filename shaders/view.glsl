@@ -68,14 +68,16 @@ vec3 written(vec2 p) {
     vec4 a = texture(words, q), b = textureLod(words, q, 3.6), c = textureLod(words, q, 5.2);
     return e.x * e.y * sung * (a.rgb * a.rgb * tone * 0.74 + (b.rgb * 0.07 + c.rgb * 0.10) * (hue * 0.8 + 0.08) * (0.6 + 0.9 * voice));
 }
-vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.34, 0.40, 0.46) + (hue * lights.x * smoothstep(2200.0, 300.0, p.x) + hue2 * lights.y * smoothstep(900.0, 2900.0, p.x)) * 0.022; }
+vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.14, 0.17, 0.20) + (hue * lights.x * smoothstep(2200.0, 300.0, p.x) + hue2 * lights.y * smoothstep(900.0, 2900.0, p.x)) * 0.022; }
 
 vec3 land(vec4 l, vec4 c, vec2 p) {
     vec3 v = l.rgb / max(l.a, 0.004); v *= v;
-    vec3 light = v.r * vec3(0.40, 0.50, 0.68) * lights.z + v.g * hue * lights.x * 0.50 + v.b * hue2 * lights.y * 0.50;
+    // Deep night: a thin moon, and the aurora, which may brighten with the music but never turns it to day
+    vec3 light = v.r * vec3(0.36, 0.46, 0.66) * lights.z * 0.15 + (v.g * hue * min(lights.x, 0.8) + v.b * hue2 * min(lights.y, 0.8)) * 0.085;
+    light += hue * (0.08 + 0.30 * song * (low.x + 0.6 * kick)) * exp(-max(HY - p.y, 0.0) / 38.0) * v.r; // the glowing lake lights its shore
     float clear = c.a;
     vec3 k = c.rgb / max(clear, 0.004);
-    return mix(haze(p), light * k * 1.45, smoothstep(0.0, 1.0, clear));
+    return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
 }
 
 // A ring that runs out over the lake from one place: how the water tips there
@@ -100,8 +102,8 @@ void main() {
     if (f.r > 0.004) {
         float ph = f.g * 6.2831853, gust = texture(grain, vec2(p.x * 0.00022 - t * 0.021, 0.37)).r;
         float own = bandAt(0.15 + 0.7 * f.g);
-        lean = (gust - 0.35) * 0.9 + 0.17 * sin(t * (1.5 + f.g * 0.7) + ph) + 0.06 * sin(t * 4.3 + ph * 3.0 + p.y * 0.05);
-        lean += song * (0.62 * mix(drum.y, drum.z, f.g) + 0.30 * drum.w + 0.34 * own * sin(t * (4.4 + 1.6 * f.g) + ph) + 0.10 * snap * sin(t * 23.0 + ph * 5.0));
+        lean = (gust - 0.35) * 0.9 + 0.17 * sin(spin(1.5 + f.g * 0.7) + ph) + 0.06 * sin(spin(4.3) + ph * 3.0 + p.y * 0.05);
+        lean += song * (0.62 * mix(drum.y, drum.z, f.g) + 0.30 * drum.w + 0.34 * own * sin(spin(4.4 + 1.6 * f.g) + ph) + 0.10 * snap * sin(spin(23.0) + ph * 5.0));
         lean *= f.r * 34.0;
     }
     vec2 us = uv - vec2(lean, -abs(lean) * 0.10) / box.zw;
@@ -129,24 +131,63 @@ void main() {
             vec2 n = vec2(0.0);
             n += (texture(grain, w * 0.016 + vec2(t * 0.0060, t * 0.0085)).rg - 0.5) * 0.020;
             n += (texture(grain, w * 0.047 - vec2(t * 0.0130, t * 0.0090)).gr - 0.5) * 0.020 * far;
-            n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * (0.7 + song * (0.6 * high.x + 0.5 * snap));
-            n *= 0.75 + 0.5 * song * loud;
+            n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * 0.7;
             // Always, from the fall
             vec2 q = w - PLUNGE; float r = length(q);
             float near = exp(-r / 34.0);
             n += swell;
-            if (song > 0.0) {
-                for (int k = 0; k < 2; k++) { vec4 d = noteAt(k); for (int j = 0; j < 4; j += 2) if (d[j] >= 0.0) { // notes: drops
-                    float u = fract(d[j + 1] * 0.01731), Y = 17.0 + 34.0 * u * u;
-                    n += song * ring(w, vec2((d[j + 1] - CX) / F * Y, Y), d[j], 3.4, 0.95, 0.55) * 0.085 * exp(-d[j] * 1.5) * smoothstep(2.0, 1.4, d[j]) * smoothstep(0.0, 0.05, d[j]);
-                } }
+            vec2 calm = n;
+            float spread = exp(-r / 170.0) * smoothstep(0.0, 6.0, r) * smoothstep(420.0, 300.0, r); // how much of the fall's push is left here
+            float ang = 0.0;
+            if (spread > 0.04) {
+                ang = atan(q.y, q.x); float go = r - t * 2.2; // boils and chop that ride outward
+                vec3 c1 = texture(grain, vec2(ang * 0.45, go * 0.11)).rgb, c2 = texture(grain, vec2(ang * 1.15 + 0.065, go * 0.31 - t * 0.2)).grb;
+                vec2 chop = (c1.xy - 0.5) * 0.9 + (c2.xy - 0.5) * 0.6;
+                float broken = smoothstep(0.25, 0.75, c1.z); // the rings come apart in places, as they go
+                n += (chop * 0.060 + q / r * 0.040 * sin(go * 0.9) * broken) * spread;
             }
-            for (int j = 0; j < 4; j += 2) if (leaps[j] >= 0.0) { // a fish leaves the water, and falls back
-                float Y = 44.0 + 16.0 * fract(leaps[j + 1] * 0.01731), g = leaps[j] - 1.80; vec2 o = vec2((leaps[j + 1] - CX) / F * Y, Y);
-                bool way = leaps[j + 1] > 1107.0 && (leaps[j + 1] < 1400.0 || fract(sin(floor(leaps[j + 1]) * 12.9898 + 4.1) * 43758.5453) > 0.5) || leaps[j + 1] < 800.0 && fract(sin(floor(leaps[j + 1]) * 12.9898 + 4.1) * 43758.5453) > 0.5;
-                if (g > 0.0) n += ring(w, o + vec2((way ? 5.1 : -5.1), 0.0), g, 3.0, 1.5, 0.9) * 0.11 * exp(-g * 1.0);
-                else n += ring(w, o, leaps[j], 3.0, 1.3, 0.8) * 0.07 * exp(-leaps[j] * 1.1);
+            for (int j = 0; j < 4; j += 2) if (leaps[j] >= 0.0) { // a fish leaves the water, and falls back in a meter and a half on
+                float Y = leapY(leaps[j + 1]), way = leapWay(leaps[j + 1]), g = leaps[j] - 0.95; vec2 o = vec2((leaps[j + 1] - CX) / F * Y, Y);
+                n += ring(w, o, leaps[j] - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-leaps[j] * 0.9) * step(0.10, leaps[j]);
+                if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9);
             }
+            float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
+            float mirror = 0.02 + 0.98 * k2 * k2 * k;
+            // The light in the water, under its surface
+            float bass = song * (0.95 * low.x * low.x + 0.20 * low.y + 0.45 * kick);
+            float stir = clamp(length(n - calm) * 14.0, 0.0, 1.0) + near * 0.8 + spread * 0.55;
+            vec2 wv = w + n * 30.0, wd = w * 0.92 + n * 75.0 + vec2(13.0, 7.0); // the deeper the light, the more the waves bend it
+            float v1 = texture(grain, wv * 0.0125 + vec2(t * 0.0016, -t * 0.0012)).r, v2 = texture(grain, wv * 0.0290 + vec2(-t * 0.0030, t * 0.0022) + v1 * 0.10).g;
+            float thread = max(1.0 - abs(v1 * 1.1 + v2 * 0.9 - 1.0) * 10.0, 0.0); thread *= thread * thread;
+            float d1 = texture(grain, wd * 0.0110 + vec2(-t * 0.0011, t * 0.0009)).g;
+            float under = max(1.0 - abs(d1 * 2.0 - 1.0) * 4.0, 0.0); under *= under;
+            float bedGlow = 0.12 + 0.88 * smoothstep(0.30, 0.85, d1) * (0.55 + 0.45 * v1); // the bed itself glows in the cover's color, in patches; every beat lights the whole lake from below
+            float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
+            spark = smoothstep(0.34, 0.62, spark) * far;
+            float pulse = 0.0; // every drum sends a ring of light out over the lake from under the fall
+            if (song > 0.0) for (int i = 0; i < 4; i++) { float age = rings0[i]; if (age < 0.0) continue; float x = (r - 45.0 * age) / (6.0 + 10.0 * age); pulse += exp(-x * x) * exp(-age * 0.8) * smoothstep(0.0, 0.1, age); }
+            pulse *= song;
+            float through = (1.0 - mirror) * 1.35; // light from under the surface gets out where it is not reflected
+            vec3 tone_ = mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2));
+            vec3 glow = (tone_ * 1.2 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + vec3(0.35, 0.48, 0.55) * thread * thread * (0.08 + 0.4 * bass)
+                    + tone_ * spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass)
+                    + mix(tone_, hue2, 0.5) * under * (0.015 + 0.16 * bass + 0.35 * pulse)
+                    + mix(hue, hue2, 0.25) * bedGlow * (0.014 + 0.17 * bass + 0.40 * pulse)) * through * 0.55 * smoothstep(0.0, 90.0, down);
+            // Foam and spray drift out from under the fall
+            if (spread > 0.06) {
+                // Streaks of it ride out over the whole lake, thinning as they go
+                vec3 sv = texture(grain, vec2(ang * 3.2, r * 0.010 - t * 0.018)).rgb;
+                float foam = smoothstep(0.62, 0.86, sv.g * sv.r * 1.9) * spread * smoothstep(5.0, 25.0, r), c2 = sv.b;
+                float boil = 0.0;
+                if (r < 80.0) { // lather: cells of foam that boil up under the fall and drift outward, tearing apart
+                    float c1 = texture(grain, vec2(ang * 0.56, (r - t * 1.6) * 0.22)).b; c2 = texture(grain, q * 0.16 + vec2(t * 0.02, -t * 0.03) + c1 * 0.3).r;
+                    float cells = smoothstep(0.38, 0.62, 0.55 * c1 + 0.45 * c2); boil = exp(-r * r / 90.0);
+                    foam = max(foam, clamp(boil * (0.55 + 0.8 * c2) + near * cells * (1.0 - smoothstep(0.0, 70.0, r)) * 0.9, 0.0, 1.0));
+                }
+                vec3 lather = vec3(0.085, 0.10, 0.12) * (0.7 + 0.6 * c2) + hue * (0.10 + 0.25 * song * (low.x + kick) * boil);
+                glow = glow * (1.0 - 0.85 * foam) + lather * foam * 0.85; // over the dark water, lather adds its light
+            }
+            deeper = glow; // added at the end: dimmed less than the surface behind what is written, and none over the land
             // A mirror tipped by n shows what is twice as far from level
             vec2 m = vec2(p.x + n.x * F * 0.30, HY - down - n.y * F * 1.6);
             m.y = HY - max(abs(HY - m.y), 3.0);
@@ -157,35 +198,11 @@ void main() {
             if (lb.a < 0.996) shown = plain(m) + curtains(m);
             if (lb.a > 0.004) shown = mix(shown, land(lb, texture(toneBelow, b), m), lb.a);
             shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
-            float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
-            float mirror = 0.02 + 0.98 * k2 * k2 * k;
-            vec3 deep = vec3(0.0024, 0.0058, 0.0085) + (hue * lights.x + hue2 * lights.y) * 0.0022;
-            col = mix(deep, shown, mirror);
-            // Light from within the water, in the cover's color: it swells with the bass and runs out with the drums
-            vec2 wv = w + n * 26.0;
-            float v1 = texture(grain, wv * 0.0125 + vec2(t * 0.0016, -t * 0.0012)).r, v2 = texture(grain, wv * 0.0290 + vec2(-t * 0.0030, t * 0.0022) + v1 * 0.10).g;
-            float thread = 1.0 - abs(v1 * 1.1 + v2 * 0.9 - 1.0) * 5.0; thread = max(thread, 0.0); thread *= thread * thread; // bright where they meet, dark between
-            float bass = song * (0.95 * low.x * low.x + 0.20 * low.y + 0.45 * kick), crest = clamp(length(swell) * 22.0, 0.0, 1.0);
-            vec3 warm = mix(hue, hue2, 0.35 * smoothstep(0.4, 0.7, v2));
-            deeper = (warm * (0.05 + 1.25 * thread + 0.55 * crest * crest * song) + thread * thread * 0.16) * (0.020 + 0.006 * sin(t * 0.7) + 0.150 * bass) * smoothstep(0.0, 150.0, down);
-            // Shafts of light stand in the water and fan out from under us, one fan over both walls. The bass
-            // lights them, and with every drum they shoot out toward the far shore.
-            float far_ = (1500.0 - p.y) / 560.0, reach = song * (0.75 * low.x + 0.75 * kick); // how far they get
-            float shine = (0.014 * song + 0.42 * bass) * smoothstep(reach * 1.25 + 0.30, reach * 1.25 - 0.45, far_) * smoothstep(20.0, 170.0, down) * (1.0 - 0.72 * smoothstep(1225.0, 1380.0, p.y));
-            if (shine > 0.001) {
-                float fan = (p.x - CX) / (2350.0 - p.y); fan = fan / sqrt(1.0 + fan * fan) + n.x * 0.45;
-                vec2 s1 = texture(grain, vec2(fan * 1.30 + t * 0.0016, t * 0.0090)).rg; float s2 = texture(grain, vec2(fan * 3.60 - t * 0.0040, 0.5 + t * 0.0150)).g;
-                float shaft = smoothstep(0.42, 0.80, 0.50 * s1.r + 0.50 * s2); shaft *= 0.35 + 0.65 * shaft;
-                deeper += mix(hue, hue2, 0.55 * smoothstep(0.35, 0.65, s1.g)) * shaft * (0.75 + 0.5 * v2) * shine;
-            }
+            vec3 deep = vec3(0.0012, 0.0026, 0.0040) + hue * 0.0045 + hue2 * 0.0012; // the water itself has the cover's color
+            col = mix(deep, shown * 0.72, mirror); // dark water gives back less than a mirror
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
             col += (hue * lights.x + hue2 * lights.y * 0.6) * glint * 0.035;
-            // Foam and spray drift out from under the fall
-            if (near > 0.004) {
-                float foam = exp(-r * r / 60.0) * (0.35 + 0.9 * texture(grain, q * 0.11 - vec2(0.0, t * 0.05)).b) + 0.30 * near * smoothstep(0.55, 0.8, texture(grain, q * 0.05 + vec2(t * 0.012, -t * 0.018)).g);
-                col += foam * (vec3(0.11, 0.135, 0.17) + (hue * lights.x + hue2 * 0.4 * lights.y) * 0.10);
-            }
         }
 #endif
     } else col = vec3(0.0);
@@ -204,7 +221,7 @@ void main() {
 #ifdef FALL
     // ---- the fall. Every place on it knows how long the water took to get there,
     // so a pattern in time runs down it as fast as the water does.
-    vec3 wet = vec3(0.40, 0.48, 0.60) * 0.92 * lights.z + hue * lights.x * 0.23 + hue2 * lights.y * 0.10;
+    vec3 wet = vec3(0.40, 0.48, 0.60) * 0.45 * lights.z + hue * lights.x * 0.23 + hue2 * lights.y * 0.10;
     vec2 q = (p - SHEET.xy) / SHEET.zw;
     if (level < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
         ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz));
@@ -214,6 +231,7 @@ void main() {
             float n1 = texture(grain, vec2(o * 0.060, s * 0.200)).r, n2 = texture(grain, vec2(o * 0.170 + 0.3, s * 0.31 + n1 * 0.10)).g;
             float n3 = texture(grain, vec2(o * 0.42, s * 0.47 + 0.6)).b, n4 = texture(grain, vec2(o * 0.034 + 0.1, s * 0.66)).g;
             float body = 0.36 * n1 + 0.34 * n2 + 0.16 * n3 + 0.14 * n4;
+            float fine = texture(grain, vec2(o * 1.30 + 0.17, s * 0.11)).g * texture(grain, vec2(o * 0.55 + 0.6, s * 0.05)).r; float streak = smoothstep(0.30, 0.62, fine * 1.4) * smoothstep(0.30, 0.75, body);
             // A drum sends more water down, and it can be seen falling
             float surge = 0.0;
             for (int i = 0; i < 8; i++) {
@@ -224,19 +242,37 @@ void main() {
             }
             surge *= song;
             float thick = a.r * (0.80 + 0.25 * surge) + 0.06 * c.g;
-            float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * surge + 0.05) * smoothstep(0.0, 0.40, a.r);
+            float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * surge + 0.05) * smoothstep(0.0, 0.40, a.r) * (0.70 + 0.30 * streak);
             float relief = 0.22 + 1.05 * smoothstep(0.28, 0.80, body) + 0.45 * (n3 - 0.5) + 0.25 * (n2 - n1);
-            vec3 white = wet * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + (hue * lights.x) * surge * 0.22;
+            float pulse = song * (0.6 * low.x + 0.5 * kick);
+            // Mostly dark water, as at night; the light is in its threads, which run down it with the water
+            vec3 white = wet * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + hue * (streak * (0.75 + 0.9 * pulse) + 0.12 * relief + 0.40 * surge) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25;
             col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
         }
     }
-    { // spray hangs where it lands, and blows away
-        vec2 m1 = (p - vec2(338.0, 588.0)) / vec2(120.0, 62.0), m2 = (p - vec2(372.0, 812.0)) / vec2(150.0, 60.0), m3 = (p - vec2(384.0, 936.0)) / vec2(165.0, 36.0);
-        float hang = 0.70 * exp(-dot(m1, m1)) + 0.95 * exp(-dot(m2, m2)) + 0.75 * exp(-dot(m3, m3));
-        vec2 rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p); hang *= rim.x * rim.y;
-        if (hang > 0.002) {
-            float a1 = texture(grain, p * vec2(0.0030, 0.0036) + vec2(-t * 0.020, t * 0.050)).b, a2 = texture(grain, p * vec2(0.0082, 0.0090) + vec2(-t * 0.036, t * 0.095)).g;
-            col += wet * hang * smoothstep(0.25, 1.0, 0.62 * a1 + 0.38 * a2 + 0.10) * (0.26 + 0.42 * song * (0.6 * low.x + 0.5 * kick));
+    { // White water churns where the fall meets the lake: a band of lather that boils and breaks
+        vec2 fo = (p - vec2(300.0, 932.0)) / vec2(120.0, 8.0);
+        float band = exp(-fo.x * fo.x * 1.5) * exp(-fo.y * fo.y);
+        if (band > 0.003) {
+            float b1 = texture(grain, vec2(p.x * 0.030 + t * 0.07, p.y * 0.09 - t * 0.4)).b, b2 = texture(grain, vec2(p.x * 0.011 - t * 0.03, p.y * 0.05 + t * 0.2)).r;
+            float churn = smoothstep(0.45, 0.80, 0.6 * b1 + 0.4 * b2) * band * (1.0 - l.a * smoothstep(0.944, 0.957, tn.a));
+            col = mix(col, vec3(0.16, 0.18, 0.20) * (0.6 + 0.8 * b1) + hue * (0.10 + 0.25 * song * (low.x + kick)), clamp(churn, 0.0, 0.9));
+        }
+    }
+    { // Mist boils up where the fall lands: thick low over the water, rolling up and drifting off with the air,
+      // lit from below by the lake's light. It stands about 250 m off: what is nearer hides it.
+        vec2 m0 = (p - vec2(330.0, 930.0)) / vec2(230.0, 260.0); float nearWater = exp(-max(m0.y, 0.0) * 6.0);
+        float pile = exp(-m0.x * m0.x * 2.2) * smoothstep(-0.95, -0.05, m0.y) * (m0.y > 0.0 ? exp(-m0.y * 9.0) : 1.0);
+        vec2 rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p); pile *= rim.x * rim.y;
+        if (pile > 0.002) {
+            vec2 roll = vec2(p.x * 0.0042 - t * 0.010, p.y * 0.0050 + t * 0.045);
+            vec2 warp = texture(grain, roll * 0.6 + vec2(t * 0.004, 0.0)).rg - 0.5;
+            float d1 = texture(grain, roll + warp * 0.35).b, d2 = texture(grain, roll * 2.3 + warp * 0.6 + vec2(0.4, t * 0.03)).g;
+            float dense = smoothstep(0.30, 0.85, 0.62 * d1 + 0.38 * d2) * pile * (0.70 + 0.35 * song * (0.6 * low.x + 0.5 * kick));
+            float hidden = l.a * smoothstep(0.944, 0.957, tn.a); // trees and rock nearer than the plunge
+            dense *= 1.0 - hidden;
+            vec3 air_ = vec3(0.030, 0.038, 0.048) * lights.z + hue * (0.06 + 0.10 * nearWater) + hue2 * 0.015;
+            col = mix(col, air_, clamp(dense * 0.95, 0.0, 0.85));
         }
     }
 #endif
@@ -246,7 +282,7 @@ void main() {
     col += written(p);
 #endif
     col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
-    col += deeper * (1.0 - l.a) * (1.0 - 0.52 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
+    col += deeper * (1.0 - l.a) * (1.0 - 0.72 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
     col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
 
     col = 1.0 - exp(-col * 2.3);

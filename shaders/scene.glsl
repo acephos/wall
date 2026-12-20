@@ -32,6 +32,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 leaps;    // the last two fish to leap: seconds since, and where over both walls
     float dance;   // 1 when the fish have found their places to music
 };
+// Time as an angle, kept small: Intel's chip loses the fine part of a large angle, and waves came out in steps
+float spin(float k) { return mod(t * k, 6.2831853); }
 const float EYE = 6.0, F = 2146.0, CX = 1647.0, HY = 880.0; // as in model/land.py
 
 // Between the bands without corners
@@ -42,4 +44,7 @@ float bandAt(float x) {
 }
 vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0); // around the fall and its spray
+// Where a fish leaps: how far away (meters) and which way it goes, from where over both walls
+float leapY(float where) { return (where < 1080.0 ? 13.0 : 21.5) + 5.0 * fract(where * 0.01731); }
+float leapWay(float where) { return fract(sin(floor(where) * 12.9898 + 4.1) * 43758.5453) > 0.5 ? 1.0 : -1.0; }
 const vec2 PLUNGE = vec2(-147.0, 250.0); // where it meets the lake, in meters

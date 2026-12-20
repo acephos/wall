@@ -101,12 +101,27 @@ throws the drops. The words of a song are light in the sky there, so the lake mi
 them. Everything comes from the shared clock and the same sounds, so both
 screens agree without sending a picture.
 
-The fish (`fish.*`) are true 3D bodies, not pictures: `fish.vert` reads one net of
-17 by 71 points (every second one) for each of 22 from `fish-shape.webp`, bends it as it swims and
-bends the light over it as water does. `place()` says where each one is from the
-clock alone, so a shoal leaves one wall and enters the other; with music they turn
-in a ring before each wall (`dance`). Two more leap, by the clock or with a drum
-(`leap()` in `World.qml`), `leap.vert` throws the splash and the lake rings. A fish
-on the other wall is dropped at once, or omace would pay for it.
+Night is dark here: the moon barely lights the land, the aurora does a little, and the lake is the light.
+The lake programs add it under the surface: threads of living light near the surface, a fainter layer
+deeper down, both bent by the waves, sparks where the water is stirred, and the bed itself glowing in
+patches in the cover's color. Music does not make waves: the bass lights the whole bed and makes the
+threads blaze, and every drum sends a ring of light out from under the fall. The fall's push spreads
+over the whole lake as chop and broken rings, with streaks of foam riding out on it and lather boiling
+up where it lands. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
+the near shore is soft, the fall sharp. The fall glows in threads that run down with the water; mist boils up
+from its foot, hidden by what stands nearer (the land maps' distance, `tone` alpha).
+
+The fish (`fish.*`) are true 3D arctic char, modelled in Baku (`baku/fish.js`, skin 1024 square):
+`fish.vert` reads every second of the 33 by 71 points of each from `fish-shape.webp`. They live in
+meters, 0.55 to 0.85 m long, so they are as small as the camera would see them. `place()` works out
+where each is from the clock alone, so both walls agree: at rest a school follows its leader's track
+over both walls, now gliding, now beating hard, and the tail beats as fast as the fish swims; they lean
+into turns. To music they mill as real shoals do, round one center each wall, the inner ones faster;
+the bass draws them in and every drum scatters them. Two more leap (`leap()` in `World.qml`): 4.2 m/s
+up, back in under a second, nose following the arc; `leap.vert` throws the splash, the lake rings.
+A fish on the other wall is dropped at once, or omace would pay for it.
+
+Time goes into a sine as `spin(k)`, `t * k` kept under one turn: Intel's chip loses the fine part of
+a large angle, and on omace the song's line came out in steps.
 
 In QML a property bound to an id of its own name binds to itself and stays empty.
