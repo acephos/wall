@@ -37,7 +37,8 @@ are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons);
 `art/compose.py` laid them out around the gap.
 
 `"look"` in omace's `wall.json` picks the look for both machines at once: `calm`
-(this painting), `eyes` or `ribbons`; `wall look NAME` sets it. `eyes` is `Eyes.qml`: eyes
+(this painting), `eyes`, `ribbons`, `clockwork`, `prism`, `mercury` (the mountain
+lake), `tectonic` or `synapse`; `wall look NAME` sets it. `eyes` is `Eyes.qml`: eyes
 and mouths from `shaders/eyes.*`, all watching the bugs of `shaders/bugs.*`. One
 bug flies for every chat at work, a chat that waits turns every eye red and at
 you, and with each minute one great eye opens across both monitors. `Eerie.qml` is its clock, in Instrument Serif
@@ -70,3 +71,25 @@ All of it moves at once everywhere; sound that travelled along them looked late.
 the song's place, and the ribbons part for the line that is sung. `Tower.qml`
 is the tall wall's column beside them. When the other wall is covered or away,
 the words of a song move below the turn on the tall one.
+
+`mercury` is a mountain lake at night, modelled, not photographed: one camera
+looks over both monitors, the mountain stands on the tall one and the lake runs
+on under the wide one. `model/` makes it with Blender, on the faster machine:
+`land.py` raises the land and wears it down with rain, `scene.py` plants and
+renders it once for each light (moon, left sky, right sky) and once more from
+under the water for the reflection, `water.py` lets 150000 drops run down it and
+notes how long each place is from the spring, `bake.py` packs all that into
+`scene/`. Render `OUT 1.0 96 tall,wide main,mirror 420`, about 14 minutes on an
+RTX 3060, then turn the PNGs into lossless webp.
+
+`Scene.qml` puts it together live, in parts (`land`, `fall`, `mouth`, `shore` and
+`lake.frag`, all from `view.glsl`), as omace's chip runs short programs twice as
+fast. It lights the land in the colors of the aurora, moves the stream by its
+map, tips the lake with waves and rings, has it glow with the bass and bends the
+trees. What changes only from strip to strip, the curtains of light
+(`aurora.glsl`) and the great swells, is worked out in `scene.vert`. `spray.*`
+throws the drops. The words of a song are light in the sky there, so the lake mirrors
+them. Everything comes from the shared clock and the same sounds, so both
+screens agree without sending a picture.
+
+In QML a property bound to an id of its own name binds to itself and stays empty.

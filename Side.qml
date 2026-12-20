@@ -121,6 +121,7 @@ Item {
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     level: true
     sung: side.duet && side.music.lyrics === "synced" && side.music.lines.length > 0
+    words: saidMap; board: Qt.vector4d(1080 + side.wall.gap + said.x, side.wall.conf.drop + said.y, said.width, said.height)
   }
   Effect {
     visible: side.wall.calm
@@ -167,12 +168,19 @@ Item {
     Digits { text: Qt.formatTime(clock.date, "mm"); font.weight: Font.Thin }
   }
 
+  ShaderEffectSource { // on the water wall the words are light in the sky, and on the lake
+    id: saidMap
+    width: 1; height: 1; visible: false
+    readonly property bool used: side.wall.look === "mercury"
+    sourceItem: used ? said : null
+    hideSource: used; live: used && side.duet; mipmap: true; smooth: true
+    textureSize: Qt.size(Math.round(said.width), said.height)
+  }
   Song {
+    id: said
     x: side.margin; width: side.width - 2 * side.margin
-    // On Mercury (alpine aurora night sky), float lyrics cleanly in the upper starry sky
-    // so the mountain horizon, swaying pine forest, and mirror lake below stay unobstructed.
-    y: side.wall.look === "mercury" ? 64 : side.wall.tallLayout ? 168 : 56
-    height: side.wall.look === "mercury" ? 426 : side.wall.tallLayout ? 404 : side.lineY - 110 - y
+    y: side.wall.look === "mercury" ? 12 : side.wall.tallLayout ? 168 : 56
+    height: side.wall.look === "mercury" ? 256 : side.wall.tallLayout ? 404 : side.lineY - 110 - y
     wall: side.wall; music: side.music; position: side.position
     shown: side.duet
   }

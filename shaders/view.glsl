@@ -1,0 +1,232 @@
+// What the camera sees. Drawn in parts, as one program for all of it is too long
+// for omace's chip to run at full width. Each says what it has in it: LAKE if it
+// lies below the horizon, LAND if there is some (on the lake, a shore), FALL.
+layout(location = 0) in vec2 at;
+layout(location = 1) flat in vec3 hue;
+layout(location = 2) flat in vec3 hue2;
+layout(location = 3) flat in vec3 lights;
+layout(location = 4) in vec4 hems;
+layout(location = 5) in vec4 glows;
+layout(location = 6) in vec4 falls;
+layout(location = 7) in vec4 last;
+layout(location = 8) in vec2 swell;
+layout(location = 0) out vec4 fragColor;
+layout(binding = 2) uniform sampler2D grain;  // noise: three plain kinds, mipmapped
+layout(binding = 4) uniform sampler2D lit;    // what moon, left and right sky do to the land; where it is
+layout(binding = 5) uniform sampler2D tone;   // its color; how much of it the haze leaves
+layout(binding = 6) uniform sampler2D life;   // how far trees lean, which tree, and stars
+layout(binding = 7) uniform sampler2D litBelow;  // the same land seen from below the water, for its reflection
+layout(binding = 8) uniform sampler2D toneBelow;
+layout(binding = 9) uniform sampler2D flow;   // the fall: covering, and seconds on the way
+layout(binding = 11) uniform sampler2D words; // what is sung: light in the sky
+layout(binding = 10) uniform sampler2D bed;   // meters off the middle, how hard it lands, its light
+
+const vec4 SHEET = vec4(110.0, 220.0, 520.0, 750.0); // as AREA in model/water.py
+
+const vec3 LOOK = vec3(0.30, 0.59, 0.11);
+vec3 curtain(float size, float y, float grown, float hem, float glow, float fall) {
+    float up = (hem - y) / size, high = (hem - y) * fall * (1.45 - 0.9 * grown);
+    // A soft bright hem, and above it rays that fade far up into the other color
+    float rise = smoothstep(-28.0, 24.0, up), low_ = exp(-max(up, 0.0) / 34.0), tall = exp(-max(high, 0.0) * 1.2);
+    vec3 clear = hue * (0.45 / (0.18 + dot(hue, LOOK))); // as bright to the eye whatever the color
+    vec3 core = mix(clear, vec3(0.85, 0.95, 0.85), 0.20 - 0.12 * tint);
+    return rise * glow * (core * low_ * (0.16 + 0.40 * grown) * (1.0 + 0.7 * song) + mix(clear, hue2 * 1.2, smoothstep(0.10, 1.7, high)) * tall * (0.08 + 0.25 * grown) * (1.0 + 0.5 * song));
+}
+vec3 curtains(vec2 p) { // shaders/aurora.glsl has hung them
+    // Light wells up and dies in them, nowhere the same from foot to top
+    float x = p.x * 0.00055, y = p.y, g = 0.6 * texture(grain, vec2(x - t * 0.0013, y * 0.0011 + t * 0.0022)).r + 0.4 * texture(grain, vec2(x * 3.1 + t * 0.0021, y * 0.0019 + t * 0.0040)).g;
+    g = smoothstep(0.22, 0.78, g);
+    vec3 c = curtain(1.45, y, g, hems.x, glows.x, falls.x) + curtain(1.05, y, g, hems.y, glows.y, falls.y) + curtain(0.76, y, g, hems.z, glows.z, falls.z)
+           + curtain(0.54, y, g, hems.w, glows.w, falls.w) + curtain(0.38, y, g, last.x, last.y, last.z);
+    float a = (y - 300.0) / 300.0;
+    c += (hue * 0.75 + hue2 * 0.25) * last.w * 0.007 * exp(-a * a); // the air around them glows too
+    return c / (1.0 + 0.30 * max(c.r, max(c.g, c.b)));
+}
+vec3 plain(vec2 p) {
+    float e = clamp((HY - p.y) / HY, 0.0, 1.0);
+    float west = exp(-pow((p.x - 2250.0) / 1500.0, 2.0)); // the last of the day, behind the far shore
+    vec3 c = mix(vec3(0.0085, 0.0150, 0.0280), vec3(0.0009, 0.0018, 0.0052), smoothstep(0.0, 0.75, e));
+    c += west * exp(-e * 8.5) * vec3(0.034, 0.018, 0.015) + west * exp(-e * 4.2) * vec3(0.006, 0.007, 0.016);
+    return c;
+}
+vec3 sky(vec2 p) {
+    float e = clamp((HY - p.y) / HY, 0.0, 1.0);
+    vec3 c = plain(p);
+    // The Milky Way, and thin cloud low over the land
+    float b = (p.y - 330.0 + 0.22 * (p.x - 1500.0)) / 190.0, n = texture(grain, p * vec2(0.00062, 0.00078) + 0.2).r, m = texture(grain, p * vec2(0.0023, 0.0026)).b;
+    c += exp(-b * b) * smoothstep(0.30, 0.85, 0.55 * n + 0.45 * m) * vec3(0.0060, 0.0064, 0.0092);
+    float veil = smoothstep(0.46, 0.86, 0.6 * texture(grain, vec2(p.x * 0.00028 - t * 0.0006, p.y * 0.0017)).g + 0.4 * m) * smoothstep(0.02, 0.22, e) * smoothstep(0.78, 0.35, e);
+    c += veil * (vec3(0.0022, 0.0030, 0.0046) + (hue * lights.x + hue2 * lights.y) * 0.0045);
+    return c;
+}
+vec3 written(vec2 p) {
+    vec2 q = (p - board.xy) / board.zw;
+    if (sung <= 0.0 || level < 0.5) return vec3(0.0);
+    vec2 e = smoothstep(vec2(-0.02, -0.16), vec2(0.03, 0.05), q) * smoothstep(vec2(1.02, 1.16), vec2(0.97, 0.95), q);
+    q = clamp(q, 0.0, 1.0);
+    vec3 tone = mix(vec3(0.80, 0.88, 1.0), hue, 0.16);
+    vec4 a = texture(words, q), b = textureLod(words, q, 3.6), c = textureLod(words, q, 5.2);
+    return e.x * e.y * sung * (a.rgb * a.rgb * tone * 0.74 + (b.rgb * 0.07 + c.rgb * 0.10) * (hue * 0.8 + 0.08) * (0.6 + 0.9 * voice));
+}
+vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.34, 0.40, 0.46) + (hue * lights.x * smoothstep(2200.0, 300.0, p.x) + hue2 * lights.y * smoothstep(900.0, 2900.0, p.x)) * 0.022; }
+
+vec3 land(vec4 l, vec4 c, vec2 p) {
+    vec3 v = l.rgb / max(l.a, 0.004); v *= v;
+    vec3 light = v.r * vec3(0.40, 0.50, 0.68) * lights.z + v.g * hue * lights.x * 0.50 + v.b * hue2 * lights.y * 0.50;
+    float clear = c.a;
+    vec3 k = c.rgb / max(clear, 0.004);
+    return mix(haze(p), light * k * 1.45, smoothstep(0.0, 1.0, clear));
+}
+
+// A ring that runs out over the lake from one place: how the water tips there
+vec2 ring(vec2 p, vec2 from, float age, float speed, float wave, float spread) {
+    vec2 d = p - from; float r = length(d) + 0.001, x = r - speed * age, s = spread * (0.6 + age);
+    float k = x / s;
+    if (abs(k) > 2.8) return vec2(0.0);
+    return d / r * exp(-k * k) * cos(x * 6.2831853 / wave);
+}
+
+void main() {
+    vec2 p = at, uv = (p - box.xy) / box.zw;
+    vec3 col, deeper = vec3(0.0);
+#if !defined(FALL) && defined(LAND)
+    if (level < 0.5 && p.x > PATCH.x && p.x < PATCH.z && p.y > PATCH.y && p.y < PATCH.w) discard;
+#endif
+
+#ifdef LAND
+    // Trees lean with the wind, and swing as the drums strike them
+    vec4 f = uv.y < 1.0 ? texture(life, uv) : vec4(0.0);
+    float lean = 0.0;
+    if (f.r > 0.004) {
+        float ph = f.g * 6.2831853, gust = texture(grain, vec2(p.x * 0.00022 - t * 0.021, 0.37)).r;
+        float own = bandAt(0.15 + 0.7 * f.g);
+        lean = (gust - 0.35) * 0.9 + 0.17 * sin(t * (1.5 + f.g * 0.7) + ph) + 0.06 * sin(t * 4.3 + ph * 3.0 + p.y * 0.05);
+        lean += song * (0.62 * mix(drum.y, drum.z, f.g) + 0.30 * drum.w + 0.34 * own * sin(t * (4.4 + 1.6 * f.g) + ph) + 0.10 * snap * sin(t * 23.0 + ph * 5.0));
+        lean *= f.r * 34.0;
+    }
+    vec2 us = uv - vec2(lean, -abs(lean) * 0.10) / box.zw;
+    vec4 l = uv.y < 1.0 ? texture(lit, us) : vec4(0.0);
+#else
+    vec4 l = vec4(0.0);
+#endif
+
+    if (l.a < 0.996) {
+#ifndef LAKE
+        {
+            float s = f.b; s *= s;
+            float blink = 0.75 + 0.5 * texture(grain, p * 0.013 + vec2(t * 0.011, t * 0.007)).b;
+            vec3 a = curtains(p);
+            if (level > 0.5 && sung > 0.0) a *= 1.0 - 0.20 * sung * smoothstep(620.0, 480.0, p.y) * smoothstep(1250.0, 1650.0, p.x) * smoothstep(3180.0, 2780.0, p.x);
+            col = sky(p) + a + s * blink * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1.6 * max(a.r, max(a.g, a.b))));
+        }
+#else
+        {
+            // ---- the lake: where on it this is, how it tips there, and what it shows
+            float down = p.y - HY, dist = EYE * F / down;
+            vec2 w = vec2((p.x - CX) / F * dist, dist);
+            float foot = dist * dist / (F * EYE); // how much of it, away from us, one pixel holds
+            float far = 1.0 / (1.0 + foot * 0.9);
+            vec2 n = vec2(0.0);
+            n += (texture(grain, w * 0.016 + vec2(t * 0.0060, t * 0.0085)).rg - 0.5) * 0.020;
+            n += (texture(grain, w * 0.047 - vec2(t * 0.0130, t * 0.0090)).gr - 0.5) * 0.020 * far;
+            n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * (0.7 + song * (0.6 * high.x + 0.5 * snap));
+            n *= 0.75 + 0.5 * song * loud;
+            // Always, from the fall
+            vec2 q = w - PLUNGE; float r = length(q);
+            float near = exp(-r / 34.0);
+            n += swell;
+            if (song > 0.0) {
+                for (int k = 0; k < 2; k++) { vec4 d = noteAt(k); for (int j = 0; j < 4; j += 2) if (d[j] >= 0.0) { // notes: drops
+                    float u = fract(d[j + 1] * 0.01731), Y = 17.0 + 34.0 * u * u;
+                    n += song * ring(w, vec2((d[j + 1] - CX) / F * Y, Y), d[j], 3.4, 0.95, 0.55) * 0.085 * exp(-d[j] * 1.5) * smoothstep(2.0, 1.4, d[j]) * smoothstep(0.0, 0.05, d[j]);
+                } }
+            }
+            // A mirror tipped by n shows what is twice as far from level
+            vec2 m = vec2(p.x + n.x * F * 0.30, HY - down - n.y * F * 1.6);
+            m.y = HY - max(abs(HY - m.y), 3.0);
+            vec2 b = (m - box.xy) / vec2(box.z, HY + 12.0 - box.y);
+            vec3 shown = vec3(0.0), said = written(m);
+            b.x = 1.0 - abs(1.0 - abs(b.x));
+            vec4 lb = texture(litBelow, b) * step(0.0, b.y);
+            if (lb.a < 0.996) shown = plain(m) + curtains(m);
+            if (lb.a > 0.004) shown = mix(shown, land(lb, texture(toneBelow, b), m), lb.a);
+            shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
+            float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
+            float mirror = 0.02 + 0.98 * k2 * k2 * k;
+            vec3 deep = vec3(0.0024, 0.0058, 0.0085) + (hue * lights.x + hue2 * lights.y) * 0.0022;
+            col = mix(deep, shown, mirror);
+            // Light from within the water, in the cover's color: it swells with the bass and runs out with the drums
+            vec2 wv = w + n * 26.0;
+            float v1 = texture(grain, wv * 0.0125 + vec2(t * 0.0016, -t * 0.0012)).r, v2 = texture(grain, wv * 0.0290 + vec2(-t * 0.0030, t * 0.0022) + v1 * 0.10).g;
+            float thread = 1.0 - abs(v1 * 1.1 + v2 * 0.9 - 1.0) * 5.0; thread = max(thread, 0.0); thread *= thread * thread; // bright where they meet, dark between
+            float bass = song * (0.95 * low.x * low.x + 0.20 * low.y + 0.45 * kick), crest = clamp(length(swell) * 22.0, 0.0, 1.0);
+            vec3 warm = mix(hue, hue2, 0.35 * smoothstep(0.4, 0.7, v2));
+            deeper = (warm * (0.05 + 1.25 * thread + 0.55 * crest * crest * song) + thread * thread * 0.16) * (0.020 + 0.006 * sin(t * 0.7) + 0.150 * bass) * smoothstep(0.0, 150.0, down);
+            // Where the sky catches a slope just so
+            float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
+            col += (hue * lights.x + hue2 * lights.y * 0.6) * glint * 0.035;
+            // Foam and spray drift out from under the fall
+            if (near > 0.004) {
+                float foam = exp(-r * r / 60.0) * (0.35 + 0.9 * texture(grain, q * 0.11 - vec2(0.0, t * 0.05)).b) + 0.30 * near * smoothstep(0.55, 0.8, texture(grain, q * 0.05 + vec2(t * 0.012, -t * 0.018)).g);
+                col += foam * (vec3(0.11, 0.135, 0.17) + (hue * lights.x + hue2 * 0.4 * lights.y) * 0.10);
+            }
+        }
+#endif
+    } else col = vec3(0.0);
+#ifdef LAND
+    if (l.a > 0.004) col = mix(col, land(l, texture(tone, us), p), l.a);
+#endif
+
+#ifdef FALL
+    // ---- the fall. Every place on it knows how long the water took to get there,
+    // so a pattern in time runs down it as fast as the water does.
+    vec3 wet = vec3(0.40, 0.48, 0.60) * 0.74 * lights.z + hue * lights.x * 0.23 + hue2 * lights.y * 0.10;
+    vec2 q = (p - SHEET.xy) / SHEET.zw;
+    if (level < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+        ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz));
+        vec4 a = texelFetch(flow, ip, 0), c = texelFetch(bed, ip, 0);
+        if (a.r > 0.004) {
+            float s = (a.g * 255.0 * 256.0 + a.b * 255.0) / 65535.0 * 64.0 - t, o = (c.r - 0.5) * 64.0;
+            float n1 = texture(grain, vec2(o * 0.060, s * 0.200)).r, n2 = texture(grain, vec2(o * 0.170 + 0.3, s * 0.31 + n1 * 0.10)).g;
+            float n3 = texture(grain, vec2(o * 0.42, s * 0.47 + 0.6)).b, n4 = texture(grain, vec2(o * 0.034 + 0.1, s * 0.66)).g;
+            float body = 0.36 * n1 + 0.34 * n2 + 0.16 * n3 + 0.14 * n4;
+            // A drum sends more water down, and it can be seen falling
+            float surge = 0.0;
+            for (int i = 0; i < 8; i++) {
+                float age = i < 4 ? rings0[i] : rings1[i - 4];
+                if (age < 0.0) continue;
+                float x = fract((s + t - age) / 2.6 + 0.5) - 0.5; // from every ledge at once
+                surge += exp(-x * x * 160.0) * exp(-age * 0.9) * smoothstep(0.0, 0.08, age);
+            }
+            surge *= song;
+            float thick = a.r * (0.80 + 0.25 * surge) + 0.06 * c.g;
+            float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * surge + 0.05) * smoothstep(0.0, 0.40, a.r);
+            float relief = 0.22 + 1.05 * smoothstep(0.28, 0.80, body) + 0.45 * (n3 - 0.5) + 0.25 * (n2 - n1);
+            vec3 white = wet * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + (hue * lights.x) * surge * 0.22;
+            col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
+        }
+    }
+    { // spray hangs where it lands, and blows away
+        vec2 m1 = (p - vec2(338.0, 588.0)) / vec2(120.0, 62.0), m2 = (p - vec2(372.0, 812.0)) / vec2(150.0, 60.0), m3 = (p - vec2(384.0, 936.0)) / vec2(165.0, 36.0);
+        float hang = 0.70 * exp(-dot(m1, m1)) + 0.95 * exp(-dot(m2, m2)) + 0.75 * exp(-dot(m3, m3));
+        vec2 rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p); hang *= rim.x * rim.y;
+        if (hang > 0.002) {
+            float a1 = texture(grain, p * vec2(0.0030, 0.0036) + vec2(-t * 0.020, t * 0.050)).b, a2 = texture(grain, p * vec2(0.0082, 0.0090) + vec2(-t * 0.036, t * 0.095)).g;
+            col += wet * hang * smoothstep(0.25, 1.0, 0.62 * a1 + 0.38 * a2 + 0.10) * (0.26 + 0.42 * song * (0.6 * low.x + 0.5 * kick));
+        }
+    }
+#endif
+
+    // What is sung stands in the air over the lake
+#ifndef LAKE
+    col += written(p);
+#endif
+    col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
+    col += deeper * (1.0 - l.a) * (1.0 - 0.52 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
+    col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
+
+    col = 1.0 - exp(-col * 2.3);
+    col = pow(col, vec3(1.0 / 2.2));
+    col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    fragColor = vec4(col, 1.0) * qt_Opacity;
+}

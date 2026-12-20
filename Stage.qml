@@ -1,8 +1,8 @@
 import QtQuick
 import qs.Commons
 
-// Unified GPU stage renderer for the 5 architectural dual-monitor looks:
-// clockwork, prism, mercury, tectonic, synapse.
+// The looks that fill both monitors: clockwork, prism, tectonic and synapse,
+// one shader each, and mercury, the mountain lake in Scene.qml.
 // Each look stays warm with 0% GPU cost when visible === false, allowing
 // single-frame (<16ms) live switching across both monitors simultaneously.
 Item {
@@ -12,24 +12,13 @@ Item {
   property vector2d off: Qt.vector2d(0, 0)
   property var cover: null
   property real tint: 0
+  property var words: null // what is sung, for a look that draws it itself
+  property vector4d board: Qt.vector4d(0, 0, 1, 1)
   property bool level: false // true on acephos (wide), false on omace (tall)
   property bool sung: false  // true when synced lyrics are active on acephos
 
   property real sungFade: sung ? 1 : 0
   Behavior on sungFade { NumberAnimation { duration: Style.duration(420); easing.type: Easing.OutCubic } }
-
-  // Real Icelandic astrophotography plates for Mercury (alpine waterfall + mirror lake)
-  Image {
-    id: alpinePlate
-    anchors.fill: parent
-    source: Qt.resolvedUrl(stage.level ? "alpine_wide.webp" : "alpine_tall.webp")
-    fillMode: Image.PreserveAspectCrop
-    asynchronous: true
-    visible: false
-    layer.enabled: true
-    layer.smooth: true
-    layer.textureSize: stage.level ? Qt.size(2160, 1440) : Qt.size(1080, 1920)
-  }
 
   component StageShader: ShaderEffect {
     required property string name
@@ -64,9 +53,11 @@ Item {
 
   StageShader { name: "clockwork" }
   StageShader { name: "prism" }
-  StageShader {
-    name: "mercury"
-    property var scene: alpinePlate
+  Scene {
+    anchors.fill: parent
+    visible: stage.look === "mercury"
+    on: visible
+    world: stage.world; off: stage.off; cover: stage.cover; tint: stage.tint; level: stage.level; sung: stage.sungFade; words: stage.words; board: stage.board
   }
   StageShader { name: "tectonic" }
   StageShader { name: "synapse" }

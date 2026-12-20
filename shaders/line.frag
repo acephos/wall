@@ -3,7 +3,7 @@
 // style 0: classic calm line
 // style 1: clockwork — taut brass harpsichord wire + engraved ticks + rotating sun-wheel playhead
 // style 2: prism     — chromatic 3-filament refracted laser fiber + diamond crystal playhead
-// style 3: mercury   — glossy liquid-mercury wave filament + trailing specular bead playhead
+// style 3: mercury   — a thread of the aurora's light on the lake
 // style 4: tectonic  — live volcanic seismograph trace + incandescent magma epicenter playhead
 // style 5: synapse   — dual myelinated neural strands firing action potentials + pulsing ganglion playhead
 
@@ -94,17 +94,17 @@ float acousticWave(float wx, float along, float env) {
 
     // Smooth kick ripple traveling outward from playhead
     float kWave = 0.0;
-    float dHead = abs((wx - fromX) - head);
+    float dHead = sqrt((wx - fromX - head) * (wx - fromX - head) + 900.0);
     for (int i = 0; i < 2; i++) {
         float age = waves[i];
         if (age >= 0.0 && age < 1.4) {
             float rad = age * 1250.0;
-            kWave += sin((dHead - rad) * 0.034) * exp(-abs(dHead - rad) * 0.0085) * smoothstep(1.4, 0.05, age) * 14.0;
+            kWave += sin((dHead - rad) * 0.034) * exp(-(dHead - rad) * (dHead - rad) * 0.00003) * smoothstep(1.4, 0.05, age) * 14.0;
         }
     }
 
     float anchor = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.96, along);
-    return clamp((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env, -32.0, 32.0);
+    return 32.0 * tanh((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env / 32.0); // no corner at the limit
 }
 
 void main() {
@@ -180,13 +180,14 @@ void main() {
                       + c3 * (smoothstep(2.4, 0.5, dB) + exp(-dB * 0.18) * 0.45);
             lay(vec4(spec, clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0)), played ? 1.0 : 0.34);
         } else if (style < 3.5) {
-            // 3. MERCURY / AURORA: Silky aurora-lit water reflection wave synced to album accent
+            // 3. MERCURY: a thread of light on the lake, in the aurora's color
             float ripple = sin(wx * 0.012 - t * 3.8) * (2.5 + 5.5 * low.y) * playEnv;
             float dy = (p.y - (yOff * 0.78 + ripple)) * invNorm;
             float thickness = (played ? 2.8 + 1.8 * kick + 1.5 * voice : 1.5);
             float body = smoothstep(thickness + 1.4, max(0.2, thickness - 1.0), abs(dy));
             float spec = smoothstep(1.5, 0.2, abs(dy + thickness * 0.25)) * (0.55 + 0.45 * snap);
             float aura = exp(-abs(dy) * 0.13) * (played ? 0.55 + 0.42 * loud : 0.16);
+            aura *= smoothstep(93.0, 190.0, wx);
             lay(liveAcc, aura);
             lay(mix(liveAcc, PALE, 0.35), body * (played ? 0.96 : 0.38));
             lay(vec4(1.0), spec * (played ? 0.85 : 0.20));

@@ -101,7 +101,8 @@ Item {
     var b = frame.beat
     heard.push(frame)
     if (heard.length > 60) heard.shift()
-    if (b[8] > 0) { hits.push({ at: frame.at, x: 60 + (frame.at * 7919 % 3173), power: b[8] / 100 }); if (hits.length > 8) hits.shift() }
+    if (b[8] > 0) { hits.push({ at: frame.at, x: 60 + (frame.at * 7919 % 3173), power: b[8] / 100 }); if (hits.length > 8) hits.shift()
+      if (!rings.length || frame.at - rings[rings.length - 1] > 540) { rings.push(frame.at); if (rings.length > 10) rings.shift() } }
     if (b[9] > 0) { notes.push({ at: frame.at, pitch: b[11] / 100, power: b[9] / 100 }); if (notes.length > 12) notes.shift() }
     if (b[12] > 0) { clapped.push({ at: frame.at, x: 150 + (frame.at * 6151 % 2700), power: b[12] / 100 }); if (clapped.length > 8) clapped.shift() }
     if (b[10] > 0) { sharps.push({ at: frame.at, power: b[10] / 100 }); if (sharps.length > 8) sharps.shift() }
@@ -119,6 +120,33 @@ Item {
   property vector4d lamp1: Qt.vector4d(0, 0, 0, 0)
   property vector4d lamp2: Qt.vector4d(0, 0, 0, 0)
   property vector4d claps: Qt.vector4d(0, 0, 0, 0)    // the last two claps: how far they wring, and where
+  // For the water wall. Drums that reach the lake run over it for seconds, so not every one of them does.
+  property var rings: []
+  property vector4d rings0: Qt.vector4d(-1, -1, -1, -1) // seconds since the last eight
+  property vector4d rings1: Qt.vector4d(-1, -1, -1, -1)
+  property vector4d drops0: Qt.vector4d(-1, 0, -1, 0)   // the last six notes: seconds since, and where over both walls
+  property vector4d drops1: Qt.vector4d(-1, 0, -1, 0)
+  property vector4d drops2: Qt.vector4d(-1, 0, -1, 0)
+  property vector4d soft0: Qt.vector4d(0, 0, 0, 0)      // the eight bands, followed softly
+  property vector4d soft1: Qt.vector4d(0, 0, 0, 0)
+  function ripple(now) {
+    var r = [], d = [], i
+    for (i = rings.length - 1; i >= 0 && r.length < 8; i--) { var age = (now - rings[i]) / 1000; if (age >= 0) r.push(age < 4.4 ? age : -1) }
+    while (r.length < 8) r.push(-1)
+    rings0 = Qt.vector4d(r[0], r[1], r[2], r[3])
+    rings1 = Qt.vector4d(r[4], r[5], r[6], r[7])
+    for (i = notes.length - 1; i >= 0 && d.length < 12; i--) {
+      var since = (now - notes[i].at) / 1000
+      if (since >= 0) d.push(since < 2.4 ? since : -1, 140 + 2980 * notes[i].pitch + (notes[i].at * 7919 % 220) - 110)
+    }
+    while (d.length < 12) d.push(-1, 0)
+    drops0 = Qt.vector4d(d[0], d[1], d[2], d[3])
+    drops1 = Qt.vector4d(d[4], d[5], d[6], d[7])
+    drops2 = Qt.vector4d(d[8], d[9], d[10], d[11])
+    function follow(old, want) { return old + (want - old) * (want > old ? 0.34 : 0.12) }
+    soft0 = Qt.vector4d(follow(soft0.x, low.x), follow(soft0.y, low.y), follow(soft0.z, low.z), follow(soft0.w, low.w))
+    soft1 = Qt.vector4d(follow(soft1.x, high.x), follow(soft1.y, high.y), follow(soft1.z, high.z), follow(soft1.w, high.w))
+  }
   function swings(age, hertz, damping) { return Math.exp(-age * damping) * Math.sin(age * hertz * 2 * Math.PI) }
   property real kick: 0  // the last drum, dying away
   property real snap: 0  // the same for the sharp sounds
@@ -233,6 +261,7 @@ Item {
       place()
       sense(now - lag)
       if (wall.lively) pound(now - lag)
+      if (wall.look === "mercury") ripple(now - lag)
     }
   }
   Timer {

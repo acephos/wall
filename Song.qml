@@ -149,10 +149,10 @@ Item {
                   Behavior on color { ColorAnimation { duration: Style.duration(word.lead ? 50 : 260) } }
                   opacity: !row.now || begun ? (stage.ethereal ? 0.90 : 1) : (stage.ethereal ? 0.34 : 0.42)
                   Behavior on opacity { NumberAnimation { duration: Style.duration(60) } }
-                  font.family: stage.ethereal ? stage.wall.serif : stage.wall.face
-                  font.weight: stage.ethereal ? Font.Normal : Font.Bold
-                  font.pixelSize: stage.ethereal ? Math.round(stage.size * 1.12) : stage.size
-                  font.letterSpacing: stage.ethereal ? -0.5 : (row.latin ? -2.5 * stage.part : 0)
+                  font.family: stage.wall.face
+                  font.weight: stage.ethereal ? Font.DemiBold : Font.Bold
+                  font.pixelSize: stage.ethereal ? Math.round(stage.size * 0.86) : stage.size
+                  font.letterSpacing: stage.ethereal ? -1.5 : (row.latin ? -2.5 * stage.part : 0)
                   lineHeight: 1.04
                   // Thrown up as it is sung, and held up by the voice
                   property real jump: lead ? 1 : 0

@@ -1,0 +1,43 @@
+// The water wall: a modelled mountain and lake, seen by one camera over both
+// monitors. model/ builds it and renders what each light alone does to it; here
+// the lights are put together again, and all that moves is worked out: the sky,
+// the water, the trees. Places are in the world units both walls share.
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float t;       // seconds into the hour
+    float song;    // 1 while music plays
+    float tint;    // 1 in the colors of the cover
+    float sung;    // 1 while words stand in the sky
+    float loud;
+    float voice;
+    float kick;    // the last drum, dying away
+    float snap;    // the last sharp sound
+    float alarm;   // 1 while a chat waits for its owner
+    float energy;  // chats at work
+    float level;   // 1 on the landscape wall
+    vec2 off;      // this screen's place in the world, and its size
+    vec2 size;
+    vec4 box;      // what the pictures of the land cover
+    vec4 board;    // where the words stand
+    vec4 low;      // eight bands, followed softly, the bass first
+    vec4 high;
+    vec4 drum;     // how far the drums have things swinging
+    vec4 rings0;   // seconds since the last eight drums that reached the water, or -1
+    vec4 rings1;
+    vec4 drops0;   // the last six notes: seconds since, or -1, and where over both walls
+    vec4 drops1;
+    vec4 drops2;
+    vec4 area;     // what this part covers: left, top, right, bottom
+};
+const float EYE = 6.0, F = 2146.0, CX = 1647.0, HY = 880.0; // as in model/land.py
+
+// Between the bands without corners
+float bandAt(float x) {
+    float f = clamp(x, 0.0, 1.0) * 7.0, i = floor(f), g = f - i; g = g * g * (3.0 - 2.0 * g);
+    int a = int(i), b = min(a + 1, 7);
+    return mix(a < 4 ? low[a] : high[a - 4], b < 4 ? low[b] : high[b - 4], g);
+}
+vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
+const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0); // around the fall and its spray
+const vec2 PLUNGE = vec2(-147.0, 250.0); // where it meets the lake, in meters

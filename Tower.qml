@@ -4,8 +4,8 @@ import qs.Commons as Commons
 
 // The portrait wall's clock & track overlay beside the vertical visual shaft.
 // On most tall layouts (ribbons, clockwork, prism, tectonic, synapse) the column
-// stands on the left (x: 84); on `mercury` (alpine mountain & waterfall on the
-// left edge) it glides cleanly to the open night sky on the right (x: 604).
+// stands on the left (x: 84); on `mercury` (the mountain and its waterfall on
+// the left) it stands on the right (x: 604).
 Item {
   id: tower
   property var wall: null
