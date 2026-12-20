@@ -101,6 +101,9 @@ Item {
   // Several chats, or a note, leave one line of detail for each chat.
   readonly property bool compact: feed.agents.active.length > (feed.note ? 0 : 2)
   readonly property var chats: feed.agents.active.slice(0, feed.note ? 1 : feed.agents.total > 4 ? 3 : 4)
+  // Rows for a ScriptModel, which makes again only those that differ: most
+  // news changes one reading, not every text on the wall.
+  function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
   readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
 
   readonly property color ink: "#d3cbb8"
@@ -499,9 +502,10 @@ Item {
     }
 
     Repeater {
-      model: mgrid.items
+      model: ScriptModel { values: root.rows(mgrid.items) }
       Column {
-        required property var modelData
+        required property string modelData
+        readonly property var reading: JSON.parse(modelData)[1]
         width: mgrid.cell
         spacing: 8
 
@@ -509,14 +513,14 @@ Item {
           spacing: 10
           Text {
             textFormat: Text.PlainText
-            text: modelData.icon
+            text: reading.icon
             font.family: Style.font.family
             font.pixelSize: 24
-            color: modelData.alert ? Commons.Color.urgent : root.accent
+            color: reading.alert ? Commons.Color.urgent : root.accent
             anchors.verticalCenter: parent.verticalCenter
           }
           Label {
-            text: modelData.label
+            text: reading.label
             color: root.ink
             opacity: 0.78
             font.pixelSize: 21
@@ -529,8 +533,8 @@ Item {
           spacing: 10
           Label {
             width: Math.min(implicitWidth, mgrid.cell)
-            text: modelData.value
-            color: modelData.alert ? Commons.Color.urgent : root.brightInk
+            text: reading.value
+            color: reading.alert ? Commons.Color.urgent : root.brightInk
             opacity: 0.96
             font.pixelSize: 29
             font.weight: Font.DemiBold
@@ -539,10 +543,10 @@ Item {
             elide: Text.ElideRight
           }
           Label {
-            visible: typeof modelData.heat === "number"
-            text: visible ? Commons.I18n.formatNumber(modelData.heat) + "°C" : ""
-            color: modelData.heat >= 95 ? Commons.Color.urgent : root.ink
-            opacity: modelData.heat >= 95 ? 1 : 0.7
+            visible: typeof reading.heat === "number"
+            text: visible ? Commons.I18n.formatNumber(reading.heat) + "°C" : ""
+            color: reading.heat >= 95 ? Commons.Color.urgent : root.ink
+            opacity: reading.heat >= 95 ? 1 : 0.7
             font.pixelSize: 29
             font.weight: Font.Medium
             font.features: ({ "tnum": 1 })
@@ -597,25 +601,28 @@ Item {
         on: root.musicActive
       }
 
-      Effect {
-        visible: !root.side
-        width: 1080; height: panel.height / panel.unit
-        scale: panel.unit; transformOrigin: Item.TopLeft
-        world: root.world
-        picture: painting
-        together: adam
-        cover: air.source
-        halo: Qt.vector4d(738, 300, 235, painting.status === Image.Ready ? 1 : 0)
-        drips: Qt.vector4d(734, 112, 330, 1450)
-        shade: !root.musicActive ? Qt.vector4d(0.10, 0.15, 0.80, 0.94) : root.duet ? Qt.vector4d(0.30, 0.36, 0.80, 0.90) : Qt.vector4d(0.62, 0.72, 0.88, 0.96)
-        stops: root.musicActive ? Qt.vector4d(root.duet ? 0.28 : 0.38, root.duet ? 0.54 : 0.68, root.world.dim, air.fade) : Qt.vector4d(0.30, 0.60, root.world.dim, air.fade)
-      }
+      Loader {
+        active: !root.side
+        sourceComponent: Item {
+          Effect {
+            width: 1080; height: panel.height / panel.unit
+            scale: panel.unit; transformOrigin: Item.TopLeft
+            world: root.world
+            picture: painting
+            together: adam
+            cover: air.source
+            halo: Qt.vector4d(738, 300, 235, painting.status === Image.Ready ? 1 : 0)
+            drips: Qt.vector4d(734, 112, 330, 1450)
+            shade: !root.musicActive ? Qt.vector4d(0.10, 0.15, 0.80, 0.94) : root.duet ? Qt.vector4d(0.30, 0.36, 0.80, 0.90) : Qt.vector4d(0.62, 0.72, 0.88, 0.96)
+            stops: root.musicActive ? Qt.vector4d(root.duet ? 0.28 : 0.38, root.duet ? 0.54 : 0.68, root.world.dim, air.fade) : Qt.vector4d(0.30, 0.60, root.world.dim, air.fade)
+          }
 
-      Dust {
-        visible: !root.side
-        width: 1080; height: panel.height / panel.unit
-        scale: panel.unit; transformOrigin: Item.TopLeft
-        world: root.world
+          Dust {
+            width: 1080; height: panel.height / panel.unit
+            scale: panel.unit; transformOrigin: Item.TopLeft
+            world: root.world
+          }
+        }
       }
 
       Loader {
@@ -725,11 +732,12 @@ Item {
 
           // Agents
           Repeater {
-            model: root.chats
+            model: ScriptModel { values: root.rows(root.chats) }
             ColumnLayout {
               id: agent
-              required property var modelData
-              readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(modelData.started)) / 60000))
+              required property string modelData
+              readonly property var chat: JSON.parse(modelData)[1]
+              readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(chat.started)) / 60000))
               readonly property int stepCount: root.compact ? 1 : root.chats.length > 1 ? 2 : 4
               Layout.fillWidth: true
               Layout.bottomMargin: root.compact ? 18 : 44
@@ -739,11 +747,11 @@ Item {
                 spacing: 18
                 Rectangle {
                   implicitWidth: 18; implicitHeight: 18; radius: 9
-                  color: agent.modelData.waiting ? Commons.Color.urgent : root.accent
+                  color: agent.chat.waiting ? Commons.Color.urgent : root.accent
                 }
                 Label {
-                  text: strings.t(agent.modelData.waiting ? "waiting" : "working").arg(agent.modelData.title)
-                  color: agent.modelData.waiting ? Commons.Color.urgent : root.accent
+                  text: strings.t(agent.chat.waiting ? "waiting" : "working").arg(agent.chat.title)
+                  color: agent.chat.waiting ? Commons.Color.urgent : root.accent
                   font.weight: Font.DemiBold
                 }
                 Label {
@@ -753,12 +761,12 @@ Item {
               }
               Label {
                 Layout.fillWidth: true
-                text: agent.modelData.steps[0] || strings.t("starting")
+                text: agent.chat.steps[0] || strings.t("starting")
                 font.pixelSize: root.compact ? 36 : 48; font.weight: Font.DemiBold; font.letterSpacing: -1
                 maximumLineCount: root.chats.length > 1 || root.feed.note ? 1 : 2; elide: Text.ElideRight
               }
               Repeater {
-                model: agent.modelData.steps.slice(1, agent.stepCount)
+                model: agent.chat.steps.slice(1, agent.stepCount)
                 Label {
                   required property string modelData
                   required property int index
@@ -1190,11 +1198,12 @@ Item {
 
             // Up to 2 breathable active agent entries (matching idle Wall hierarchy)
             Repeater {
-              model: root.musicChats
+              model: ScriptModel { values: root.rows(root.musicChats) }
               ColumnLayout {
                 id: mAgent
-                required property var modelData
-                readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(modelData.started)) / 60000))
+                required property string modelData
+                readonly property var chat: JSON.parse(modelData)[1]
+                readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(chat.started)) / 60000))
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -1202,11 +1211,11 @@ Item {
                   spacing: 14
                   Rectangle {
                     implicitWidth: 16; implicitHeight: 16; radius: 8
-                    color: mAgent.modelData.waiting ? Commons.Color.urgent : root.accent
+                    color: mAgent.chat.waiting ? Commons.Color.urgent : root.accent
                   }
                   Label {
-                    text: strings.t(mAgent.modelData.waiting ? "waiting" : "working").arg(mAgent.modelData.title)
-                    color: mAgent.modelData.waiting ? Commons.Color.urgent : root.accent
+                    text: strings.t(mAgent.chat.waiting ? "waiting" : "working").arg(mAgent.chat.title)
+                    color: mAgent.chat.waiting ? Commons.Color.urgent : root.accent
                     font.pixelSize: 28; font.weight: Font.DemiBold
                   }
                   Label {
@@ -1217,7 +1226,7 @@ Item {
 
                 Label {
                   Layout.fillWidth: true
-                  text: mAgent.modelData.steps[0] || strings.t("starting")
+                  text: mAgent.chat.steps[0] || strings.t("starting")
                   color: root.brightInk; opacity: 0.92
                   font.pixelSize: 36; font.weight: Font.DemiBold; font.letterSpacing: -0.6
                   maximumLineCount: 1; elide: Text.ElideRight

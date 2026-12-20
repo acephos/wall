@@ -185,27 +185,28 @@ Item {
     width: side.width - 2 * side.margin
     spacing: 60
     Repeater {
-      model: side.chats
+      model: ScriptModel { values: side.wall.rows(side.chats) }
       Column {
         id: chat
-        required property var modelData
         required property int index
-        readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(modelData.started)) / 60000))
-        readonly property color tone: modelData.waiting ? Commons.Color.urgent : side.wall.accent
+        required property string modelData
+        readonly property var about: JSON.parse(modelData)[1]
+        readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(about.started)) / 60000))
+        readonly property color tone: about.waiting ? Commons.Color.urgent : side.wall.accent
         width: side.chats.length > 1 ? (chatRow.width - chatRow.spacing) / 2 : chatRow.width
         spacing: 8
         Row {
           spacing: 18
           Rectangle { width: 18; height: 18; radius: 9; color: chat.tone; anchors.verticalCenter: parent.verticalCenter }
-          Label { text: side.wall.t(chat.modelData.waiting ? "waiting" : "working").arg(chat.modelData.title); color: chat.tone; font.weight: Font.DemiBold }
+          Label { text: side.wall.t(chat.about.waiting ? "waiting" : "working").arg(chat.about.title); color: chat.tone; font.weight: Font.DemiBold }
           Label { text: side.wall.elapsed(chat.minutes); opacity: 0.6 }
           Label {
             visible: side.more > 0 && chat.index === side.chats.length - 1
             text: side.wall.tn("more", side.more); opacity: 0.6
           }
         }
-        Label { width: parent.width; text: chat.modelData.steps[0] || side.wall.t("starting"); font.pixelSize: 44; font.weight: Font.DemiBold; font.letterSpacing: -1 }
-        Label { width: parent.width; text: chat.modelData.steps[1] || ""; opacity: 0.6 }
+        Label { width: parent.width; text: chat.about.steps[0] || side.wall.t("starting"); font.pixelSize: 44; font.weight: Font.DemiBold; font.letterSpacing: -1 }
+        Label { width: parent.width; text: chat.about.steps[1] || ""; opacity: 0.6 }
       }
     }
     Column {
@@ -231,39 +232,41 @@ Item {
     function num(value, unit, decimals) {
       return value === undefined || value === null ? "—" : Commons.I18n.formatNumber(value, decimals || 0) + unit
     }
+    readonly property var items: [
+      { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), heat: metrics.m.temp, alert: metrics.m.cpu >= 85 },
+      { icon: "\u{F08AE}", label: "gpu", value: metrics.num(metrics.m.gpu, "%"), heat: metrics.m.gpu_temp, alert: metrics.m.gpu >= 90 },
+      { icon: "\u{F0210}", label: metrics.fans.length > 1 ? "cpuFan" : "fan", value: metrics.num(metrics.fans[0], " rpm"), alert: false },
+      { icon: "\u{F0210}", label: "gpuFan", value: metrics.num(metrics.fans[1], " rpm"), alert: false },
+      { icon: "\u{F035B}", label: "memory", value: metrics.num(metrics.m.free, " GB", 1), alert: metrics.m.free < 1 },
+      { icon: "\u{F0A35}", label: "diskUsed", value: metrics.num(metrics.m.disk_used, "%"), alert: metrics.m.disk_used >= 90 },
+      { icon: "\u{F02CA}", label: "disk", value: metrics.num(metrics.m.disk_free, " GB"), alert: metrics.m.disk_free < 10 },
+      { icon: "\u{F0079}", label: "battery", value: metrics.num(metrics.m.battery, "%"), alert: metrics.m.battery !== null && metrics.m.battery <= 15 },
+      { icon: "\u{F0150}", label: "uptime", value: metrics.m.uptime || "—", alert: false }
+    ]
     Repeater {
-      model: [
-        { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), heat: metrics.m.temp, alert: metrics.m.cpu >= 85 },
-        { icon: "\u{F08AE}", label: "gpu", value: metrics.num(metrics.m.gpu, "%"), heat: metrics.m.gpu_temp, alert: metrics.m.gpu >= 90 },
-        { icon: "\u{F0210}", label: metrics.fans.length > 1 ? "cpuFan" : "fan", value: metrics.num(metrics.fans[0], " rpm"), alert: false },
-        { icon: "\u{F0210}", label: "gpuFan", value: metrics.num(metrics.fans[1], " rpm"), alert: false },
-        { icon: "\u{F035B}", label: "memory", value: metrics.num(metrics.m.free, " GB", 1), alert: metrics.m.free < 1 },
-        { icon: "\u{F0A35}", label: "diskUsed", value: metrics.num(metrics.m.disk_used, "%"), alert: metrics.m.disk_used >= 90 },
-        { icon: "\u{F02CA}", label: "disk", value: metrics.num(metrics.m.disk_free, " GB"), alert: metrics.m.disk_free < 10 },
-        { icon: "\u{F0079}", label: "battery", value: metrics.num(metrics.m.battery, "%"), alert: metrics.m.battery !== null && metrics.m.battery <= 15 },
-        { icon: "\u{F0150}", label: "uptime", value: metrics.m.uptime || "—", alert: false }
-      ]
+      model: ScriptModel { values: side.wall.rows(metrics.items) }
       Column {
-        required property var modelData
+        required property string modelData
+        readonly property var reading: JSON.parse(modelData)[1]
         width: metrics.width / 9
         spacing: 8
         Row {
           spacing: 10
-          Label { anchors.verticalCenter: parent.verticalCenter; text: modelData.icon; font.family: Style.font.family; font.pixelSize: 24; color: modelData.alert ? Commons.Color.urgent : side.wall.accent }
-          Label { anchors.verticalCenter: parent.verticalCenter; text: side.wall.t(modelData.label); font.pixelSize: 21; font.weight: Font.Medium; opacity: 0.78 }
+          Label { anchors.verticalCenter: parent.verticalCenter; text: reading.icon; font.family: Style.font.family; font.pixelSize: 24; color: reading.alert ? Commons.Color.urgent : side.wall.accent }
+          Label { anchors.verticalCenter: parent.verticalCenter; text: side.wall.t(reading.label); font.pixelSize: 21; font.weight: Font.Medium; opacity: 0.78 }
         }
         Row {
           spacing: 10
           Label {
-            text: modelData.value
-            color: modelData.alert ? Commons.Color.urgent : side.wall.brightInk
+            text: reading.value
+            color: reading.alert ? Commons.Color.urgent : side.wall.brightInk
             font.pixelSize: 29; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
           }
           Label {
-            visible: typeof modelData.heat === "number"
-            text: metrics.num(modelData.heat, "°C")
-            color: modelData.heat >= 95 ? Commons.Color.urgent : side.wall.ink
-            opacity: modelData.heat >= 95 ? 1 : 0.7
+            visible: typeof reading.heat === "number"
+            text: metrics.num(reading.heat, "°C")
+            color: reading.heat >= 95 ? Commons.Color.urgent : side.wall.ink
+            opacity: reading.heat >= 95 ? 1 : 0.7
             font.pixelSize: 29; font.weight: Font.Medium; font.features: ({ "tnum": 1 })
           }
         }

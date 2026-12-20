@@ -20,7 +20,7 @@ Item {
   property color ink: "white"
   property color accent: "white"
 
-  readonly property bool crossing: linked && !song && world.pulse >= 0
+  readonly property bool crossing: visible && linked && !song && world.pulse >= 0
   readonly property real pulse: crossing ? total * world.pulse - from : 0
 
   height: 2

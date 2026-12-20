@@ -27,7 +27,7 @@ ShaderEffect {
   readonly property vector2d from: world.from
 
   // Only include wave bend/burst code during the ~4.35 s a wave crosses.
-  readonly property bool waveActive: (t % 60) < 4.35 || (news.z >= 0 && news.z <= 4.35)
+  readonly property bool waveActive: world.wave
   readonly property string variant:
     song >= 1.0 && stops.w >= 1.0 ? (waveActive ? "wall_song_w" : "wall_song")
     : song <= 0.0 && stops.w <= 0.0 && bond >= 1.0 ? (waveActive ? "wall_joined_w" : "wall_joined")

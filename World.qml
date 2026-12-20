@@ -14,8 +14,17 @@ Item {
   property real t: 0
   // Every six seconds a pulse takes 2.6 to run along the line, there and back
   // by turns: how far it is, 0 to 1, or -1 in between.
-  readonly property bool rightward: Math.floor(t / 6) % 2 === 0
-  readonly property real pulse: t % 6 >= 2.6 ? -1 : rightward ? t % 6 / 2.6 : 1 - t % 6 / 2.6
+  property bool rightward: true
+  property real pulse: -1
+  property bool wave: false // one is rolling over the walls
+  function follow() {
+    var turn = t % 6
+    rightward = t % 12 < 6
+    pulse = turn >= 2.6 ? -1 : rightward ? turn / 2.6 : 1 - turn / 2.6
+    wave = t % 60 < 4.35 || (news.z >= 0 && news.z <= 4.35)
+  }
+  onTChanged: follow()
+  onNewsChanged: follow()
   property real bond: wall.bonded ? 1 : 0
   readonly property vector2d touch: Qt.vector2d(1080 + wall.gap / 2, 700)
   property real energy: Math.min(1, (wall.feed.agents.total + wall.link.busy) / 4)
@@ -124,7 +133,7 @@ Item {
   }
   Timer {
     // Quick while something crosses the screens, calm in between
-    readonly property bool crossing: world.t % 60 < 4 || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.t % 6 < 2.6)
+    readonly property bool crossing: world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
     interval: Math.round(1000 / (crossing ? world.wall.conf.fast : world.wall.conf.fps)); repeat: true; triggeredOnStart: true
     running: world.running && Style.duration(100) > 0
     onTriggered: world.tick()
