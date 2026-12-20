@@ -13,6 +13,7 @@ layout(location = 1) out vec4 normal;       // and how far above the water
 layout(location = 2) out vec4 spot;         // where it is seen, on the lake, and how deep
 layout(location = 3) flat out vec4 hue;     // the sky's light; w: 1 in the air
 layout(location = 4) out float finned;
+layout(location = 5) flat out vec4 neon;  // a leaper's own light, while music plays
 layout(binding = 1) uniform sampler2D cover;
 layout(binding = 2) uniform sampler2D grain;
 layout(binding = 3) uniform sampler2D shape;
@@ -73,7 +74,7 @@ void main() {
     vec3 at3 = vec3(0.0); float since = k == FISH - 1 ? leaps.x : leaps.z;
     bool gone = k >= FISH - 2 ? since < 0.0 || since > 1.6 : false;
     if (k < FISH - 2) { at3 = place(k, t); float sx = CX + F * at3.x / at3.y; gone = sx < off.x - 140.0 || sx > off.x + size.x + 140.0; }
-    if (gone) { gl_Position = vec4(-3.0, -3.0, 0.0, 1.0); skinAt = vec2(0.0); normal = spot = hue = vec4(0.0); finned = 0.0; return; }
+    if (gone) { gl_Position = vec4(-3.0, -3.0, 0.0, 1.0); skinAt = vec2(0.0); normal = spot = hue = neon = vec4(0.0); finned = 0.0; return; }
     vec3 hi = texelFetch(shape, ivec2(col, row), 0).rgb, lo = texelFetch(shape, ivec2(col, row + ROWS), 0).rgb;
     vec3 q = (hi * 255.0 * 256.0 + lo * 255.0) / 65535.0 - 0.5; q.yz *= 0.5;
     vec3 n = texelFetch(shape, ivec2(col, row + 2 * ROWS), 0).rgb * 2.0 - 1.0, v = texelFetch(shape, ivec2(col, row + 3 * ROWS), 0).rgb;
@@ -93,7 +94,7 @@ void main() {
         float a = age - 0.10, y = leapY(where), way = leapWay(where);
         at3 = vec3((where - CX) / F * y + way * 1.6 * a, y, -(-0.30 + 4.2 * a - 4.9 * a * a)); // z here is depth, as for the rest
         head = way > 0.0 ? 0.0 : 3.14159; pitch = atan(4.2 - 9.8 * a, 1.6) * 0.95; roll = way * (0.15 + 0.5 * a);
-        air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = 0.70; sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
+        air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = mix(0.70, 1.10, song); // to music, a larger creature of light sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
         if (age < 0.0 || age > 1.6) long_ = 0.0;
     }
     // Swimming: a wave runs back along it, widest at the tail; it beats as fast as it swims
@@ -120,6 +121,7 @@ void main() {
         normal = vec4(n, -depth); spot = vec4(w3.xy, depth, p.y);
     }
     hue = vec4(accent(), air);
+    neon = vec4(leapNeon(where), leaper ? song : 0.0);
     if (long_ == 0.0) p = vec2(-9.0);
     gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
 }

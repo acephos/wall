@@ -148,10 +148,16 @@ void main() {
                 float broken = smoothstep(0.25, 0.75, c1.z); // the rings come apart in places, as they go
                 n += (chop * 0.060 + q / r * 0.040 * sin(go * 0.9) * broken) * spread;
             }
+            vec3 leapLight = vec3(0.0); // a fish of light, leaping to the music, lights the water under it
             for (int j = 0; j < 4; j += 2) if (leaps[j] >= 0.0) { // a fish leaves the water, and falls back in a meter and a half on
                 float Y = leapY(leaps[j + 1]), way = leapWay(leaps[j + 1]), g = leaps[j] - 0.95; vec2 o = vec2((leaps[j + 1] - CX) / F * Y, Y);
                 n += ring(w, o, leaps[j] - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-leaps[j] * 0.9) * step(0.10, leaps[j]);
                 if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9);
+                if (song > 0.0 && leaps[j] < 1.6) {
+                    float a_ = leaps[j] - 0.10, high_ = max(-0.30 + 4.2 * a_ - 4.9 * a_ * a_, 0.0);
+                    vec2 d = (w - o - vec2(way * 1.6 * a_, 0.0)) / (0.8 + 1.3 * high_); d.y *= 0.35; // a long glint toward us, as light on water lies
+                    leapLight += leapNeon(leaps[j + 1]) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, leaps[j]) * smoothstep(1.6, 1.0, leaps[j]) * (0.5 + 0.5 / (1.0 + high_));
+                }
             }
             float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
             float mirror = 0.02 + 0.98 * k2 * k2 * k;
@@ -210,7 +216,7 @@ void main() {
             if (lb.a > 0.004) shown = mix(shown, land(lb, texture(toneBelow, b), m), lb.a);
             shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
             vec3 deep = vec3(0.0012, 0.0026, 0.0040) + hue * 0.0045 + hue2 * 0.0012; // the water itself has the cover's color
-            col = mix(deep, shown * 0.55, mirror); // dark water gives back less than a mirror
+            col = mix(deep, shown * 0.55, mirror) + leapLight * song * 0.30; // dark water gives back less than a mirror
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
             col += (hue * lights.x + hue2 * lights.y * 0.6) * glint * 0.035;

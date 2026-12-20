@@ -20,5 +20,13 @@ void main() {
     float w = (0.6 + 0.8 * h(s + 3.0)) * unit / 40.0, len = w + unit * fast * 0.013, life = 2.0 * push / 9.8 + 0.06;
     float show = a < 0.0 || a > life ? 0.0 : smoothstep(0.0, 0.04, a) * smoothstep(life, life * 0.7, a) * (0.4 + 0.6 * h(s + 4.0));
     at += (d * side.y * len + vec2(-d.y, d.x) * side.x * w) * (show > 0.0 ? open : 0.0);
-    across = side; ink = vec4(vec3(0.60, 0.72, 0.88), show); gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
+    vec3 neon_ = leapNeon(where);
+    ink = vec4(mix(vec3(0.60, 0.72, 0.88), neon_ * 1.3, 0.75 * song), show * (1.0 + 0.6 * song));
+    if (!in_ && id % 70 == 0) { // its halo, about the fish while it is in the air
+        float b = age - 0.10, zz = -0.30 + 4.2 * b - 4.9 * b * b;
+        vec2 c3 = vec2((where - CX) / F * y + way * 1.6 * b, y);
+        at = vec2(CX + F * c3.x / y, HY + F * (EYE - max(zz, 0.0)) / y) + side * unit * 0.85 * open;
+        ink = vec4(neon_ * 0.9, (age < 0.0 || age > 1.6 || zz < -0.2 ? 0.0 : 0.55 * song) * smoothstep(-0.2, 0.1, zz));
+    }
+    across = side; gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }

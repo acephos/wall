@@ -121,7 +121,9 @@ drums throw a fish out of the water, and one leaps every few seconds anyway, any
 and 12 to 55 m out (`leap()` in `World.qml`, `leapY()`). Two can be up at once, so time is cut in 3 s
 turns that each take only their first leap: none is ever cut short. A leap: 4.2 m/s up, back in under
 a second, nose following the arc;
-`leap.vert` throws the splash, the lake rings.
+`leap.vert` throws the splash, the lake rings. While music plays a leaper is a creature of light,
+larger, in a color of its own (`leapNeon()`): it glows from within, shifting into a second color along
+its body, a halo follows it through the air, its splash sparkles in its color and it lights the water.
 A fish on the other wall is dropped at once, or omace would pay for it.
 
 Time goes into a sine as `spin(k)`, `t * k` kept under one turn: Intel's chip loses the fine part of

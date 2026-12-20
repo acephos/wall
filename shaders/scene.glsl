@@ -46,5 +46,10 @@ vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0); // around the fall and its spray
 // Where a fish leaps: how far away (meters) and which way it goes, from where over both walls
 float leapY(float where) { float u = fract(where * 0.01731); return (where < 1080.0 ? 12.5 : 21.0) + 34.0 * u * u; } // near and far out over the lake, more of them near
+vec3 leapNeon(float where) { // to music a leaping fish is a creature of light, each its own color
+    float h = fract(where * 0.6180339 + 0.37);
+    vec3 c = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+    return mix(c, vec3(1.0), 0.12);
+}
 float leapWay(float where) { return fract(sin(floor(where) * 12.9898 + 4.1) * 43758.5453) > 0.5 ? 1.0 : -1.0; }
 const vec2 PLUNGE = vec2(-147.0, 250.0); // where it meets the lake, in meters

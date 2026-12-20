@@ -6,6 +6,7 @@ layout(location = 1) in vec4 normal;
 layout(location = 2) in vec4 spot;
 layout(location = 3) flat in vec4 hue;
 layout(location = 4) in float finned;
+layout(location = 5) flat in vec4 neon;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 2) uniform sampler2D grain;
 layout(binding = 4) uniform sampler2D skin;
@@ -32,6 +33,15 @@ void main() {
         c = c * light + hue.rgb * rim * (0.10 + 0.30 * thread);
         c *= 1.0 - 0.45 * smoothstep(1100.0, 1330.0, spot.w); // quieter behind what is written
         a = (1.0 - mirror) * mix(0.85, 0.40, smoothstep(0.3, 1.3, spot.z)) * (1.0 - 0.35 * finned) * (finned > 0.5 ? 1.0 : smoothstep(0.0, 0.30, facing));
+    }
+    if (neon.w > 0.0) {
+        // A fish of light out of a dream: it glows from within in its own color, shifting into a second along
+        // its body and toward its edges, its fins and rim blaze, and light ripples down its scales
+        vec3 one = neon.rgb, two = neon.gbr * 0.9 + 0.1, tone = mix(one, two, smoothstep(0.05, 0.60, skinAt.y));
+        tone = mix(tone, two.brg, rim * 0.55);
+        float scales = dot(texture(skin, skinAt).rgb, vec3(0.3, 0.59, 0.11)), shimmer = 0.75 + 0.35 * sin(t * 9.0 - skinAt.y * 40.0);
+        vec3 glowing = c * 0.15 + tone * tone * (0.22 + 0.45 * scales + 0.75 * rim + 0.55 * finned) * shimmer; // deep, saturated light, never white
+        c = mix(c, glowing, neon.w); a = mix(a, max(a, 0.9), neon.w);
     }
     c = pow(1.0 - exp(-c * 2.3), vec3(1.0 / 2.2));
     fragColor = vec4(c * a, a) * qt_Opacity;
