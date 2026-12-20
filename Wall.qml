@@ -26,7 +26,7 @@ Item {
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
   // "port", "drop"}. Without it, this is a main wall on its own.
   property var conf: {
-    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60 }
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm" }
     try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
   }
   FileView { id: confFile; path: Quickshell.env("WALL_CONF") || Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
@@ -34,11 +34,17 @@ Item {
   readonly property real lineY: 1176 // where the line between the walls crosses the main one
   readonly property real gap: 54     // between the two pictures, in the same units
 
-  property var link: ({ linked: false, ms: 0, shown: false, busy: 0, news: null, music: null })
+  property var link: ({ linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", news: null, music: null })
+  // "calm" is the painting, "eyes" the strange one. The main wall decides for
+  // both; the side keeps the last it was told.
+  property string told: ""
+  readonly property string look: side && told ? told : conf.look
+  readonly property bool strange: look === "eyes"
   // Together with the other machine. Wi-Fi may stumble for a moment; only when
   // it stays silent does this wall go back to standing on its own.
   property bool bonded: false
   onLinkChanged: {
+    if (link.look) told = link.look
     if (link.linked) { apart.stop(); bonded = true }
     else if (bonded && !apart.running) apart.start()
   }
@@ -46,6 +52,8 @@ Item {
   readonly property string linkState: JSON.stringify({
     shown: shown,
     busy: feed.agents.total,
+    waiting: feed.agents.active.filter(function(chat) { return chat.waiting }).length,
+    look: side ? "" : look,
     news: world.mine,
     music: musicActive ? {
       title: trackTitle, artist: trackArtist, art: displayArtUrl, length: trackLengthMs, playing: playerIsPlaying,
@@ -77,7 +85,7 @@ Item {
       }
     }
     onExited: {
-      root.link = { linked: false, ms: 0, shown: false, busy: 0, news: null, music: null }
+      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", news: null, music: null }
       linkRetry.start()
     }
   }
@@ -106,10 +114,30 @@ Item {
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
   readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
 
-  readonly property color ink: "#d3cbb8"
-  readonly property color brightInk: "#f5efe2"
-  readonly property color paper: "#12100e"
-  readonly property color accent: "#c9a45c"
+  readonly property color ink: strange ? "#e6dfea" : "#d3cbb8"
+  readonly property color brightInk: strange ? "#fbf7ff" : "#f5efe2"
+  readonly property color paper: strange ? "#060409" : "#12100e"
+  readonly property color accent: strange ? "#c8ee4a" : "#c9a45c"
+
+  // The strange clock's typefaces, sixteen that should never meet
+  readonly property var faceFiles: ["AbrilFatface", "BowlbyOne", "Monoton", "UnifrakturCook", "BungeeShade", "Nosifer", "Shrikhand", "RubikWetPaint", "Chango", "PressStart2P", "Ewert", "FascinateInline", "Bangers", "Syne", "Chonburi", "Modak"]
+  readonly property var mad: ["#f4ecd8", "#f4ecd8", "#c8ee4a", "#f4ecd8", "#ff6a4a", "#f4ecd8", "#58d8f0", "#ffbf38"]
+  Instantiator {
+    id: faceLoaders
+    model: root.strange ? root.faceFiles : []
+    FontLoader { required property string modelData; source: Qt.resolvedUrl("fonts/" + modelData + ".ttf") }
+    onObjectAdded: function(index, object) { root.facesReady++ }
+    onObjectRemoved: function(index, object) { root.facesReady = 0 }
+  }
+  property int facesReady: 0
+  function faceAt(index) { var one = facesReady > index ? faceLoaders.objectAt(index) : null; return one && one.status === FontLoader.Ready ? one.font.family : face }
+  function weightAt(index) { var one = facesReady > index ? faceLoaders.objectAt(index) : null; return one && one.status === FontLoader.Ready ? one.font.weight : Font.Bold }
+  function roll(n) {
+    var v = (n ^ 0x5bd1e995) >>> 0
+    v = Math.imul(v ^ (v >>> 15), 0x2c1b3c6d) >>> 0
+    v = Math.imul(v ^ (v >>> 12), 0x297a2d39) >>> 0
+    return (v ^ (v >>> 15)) & 0x3fffffff
+  }
   readonly property string face: "Adwaita Sans"
 
   // Live MPRIS player selection: prefer refryt (even across brief track-switch
@@ -604,7 +632,18 @@ Item {
       Loader {
         active: !root.side
         sourceComponent: Item {
+          Eyes {
+            visible: root.strange
+            width: 1080; height: panel.height / panel.unit
+            scale: panel.unit; transformOrigin: Item.TopLeft
+            world: root.world
+            cover: air.source
+            shade: !root.musicActive ? Qt.vector4d(0.0, 0.12, 1, 1) : root.duet ? Qt.vector4d(0.10, 0.22, 1, 1) : Qt.vector4d(0.62, 0.72, 1, 1)
+            stops: Qt.vector4d(0.46, 0.67, root.world.dim, air.fade)
+          }
           Effect {
+            id: calm
+            visible: !root.strange
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
@@ -618,6 +657,7 @@ Item {
           }
 
           Dust {
+            visible: !root.strange
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
@@ -705,8 +745,22 @@ Item {
               scale: dial.size; transformOrigin: Item.Top
               RowLayout {
                 spacing: 18 // ends at the right margin
+                visible: !root.strange
                 Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
                 Digits { text: Qt.formatTime(clock.date, "mm"); color: root.ink; font.weight: Font.Thin }
+              }
+              Row {
+                visible: root.strange
+                spacing: 8
+                Repeater {
+                  model: 4
+                  Misfit {
+                    required property int index
+                    wall: root; width: 222; height: 310
+                    text: Qt.formatTime(clock.date, "HHmm")[index]
+                    deal: Math.floor(clock.date.getTime() / 60000) * 4 + index
+                  }
+                }
               }
               RowLayout {
                 Layout.fillWidth: true

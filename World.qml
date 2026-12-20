@@ -28,6 +28,8 @@ Item {
   property real bond: wall.bonded ? 1 : 0
   readonly property vector2d touch: Qt.vector2d(1080 + wall.gap / 2, 700)
   property real energy: Math.min(1, (wall.feed.agents.total + wall.link.busy) / 4)
+  // Somebody waits for an answer, on either machine: the eyes will not let go.
+  property real alarm: wall.feed.agents.active.some(function(chat) { return chat.waiting }) || wall.link.waiting > 0 ? 1 : 0
   property real song: wall.songLight && (wall.songAcross || !wall.side) ? 1 : 0
   property real position: 0 // of the song, 0 to 1
   readonly property real lineY: wall.lineY
@@ -48,12 +50,13 @@ Item {
   property vector4d low: Qt.vector4d(0, 0, 0, 0)
   property vector4d high: Qt.vector4d(0, 0, 0, 0)
   // Easy on the eyes in a dark room, a little brighter for a song
-  property real dim: wall.songLight ? 0.24 : 0.5
+  property real dim: wall.strange ? (wall.songLight ? 0.14 : 0.2) : wall.songLight ? 0.24 : 0.5
   Behavior on dim { NumberAnimation { duration: Style.duration(260); easing.type: Easing.OutCubic } }
   property vector4d news: Qt.vector4d(0, 0, -1, 1)
 
   Behavior on bond { NumberAnimation { duration: Style.duration(3200); easing.type: Easing.InOutSine } }
   Behavior on energy { NumberAnimation { duration: Style.duration(1200) } }
+  Behavior on alarm { NumberAnimation { duration: Style.duration(900); easing.type: Easing.OutCubic } }
   Behavior on song { NumberAnimation { duration: Style.duration(700); easing.type: Easing.OutCubic } }
 
   // ---- News: a wave that starts on one machine and rolls over both ----
@@ -133,7 +136,7 @@ Item {
   }
   Timer {
     // Quick while something crosses the screens, calm in between
-    readonly property bool crossing: world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
+    readonly property bool crossing: world.wall.strange || world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
     interval: Math.round(1000 / (crossing ? world.wall.conf.fast : world.wall.conf.fps)); repeat: true; triggeredOnStart: true
     running: world.running && Style.duration(100) > 0
     onTriggered: world.tick()

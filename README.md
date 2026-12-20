@@ -35,3 +35,11 @@ Text in place also loses those fine edges.
 `omace-gpu.service` measures omace's graphics load for the wall. The two hands
 are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons);
 `art/compose.py` laid them out around the gap.
+
+`"look"` in omace's `wall.json` picks the look for both machines at once: `calm`
+(this painting) or `eyes`; `wall look NAME` sets it. `eyes` is `Eyes.qml`: eyes
+and mouths from `shaders/eyes.*`, all watching the bugs of `shaders/bugs.*`. One
+bug flies for every chat at work, a chat that waits turns every eye red and at
+you, and with each minute one great eye opens across both monitors. `Misfit.qml`
+deals every digit of its clock another typeface from `fonts/` (Google Fonts,
+open licences, cut down to the digits).

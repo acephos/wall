@@ -13,7 +13,7 @@ current = None  # the connection to the other wall
 shown = None
 changed = threading.Event()
 sending, telling = threading.Lock(), threading.Lock()
-GONE = {"shown": False, "busy": 0, "news": None, "music": None}
+GONE = {"shown": False, "busy": 0, "waiting": 0, "look": "", "news": None, "music": None}
 
 
 def text(value, limit):
@@ -30,7 +30,8 @@ def verse(line):
 
 def checked(state):
     """Only the fields the wall draws, with the shapes it expects."""
-    out = {"shown": state.get("shown") is True, "busy": number(state.get("busy"), 99), "news": None, "music": None}
+    out = {"shown": state.get("shown") is True, "busy": number(state.get("busy"), 99),
+           "waiting": number(state.get("waiting"), 99), "look": text(state.get("look"), 12), "news": None, "music": None}
     news = state.get("news")
     if isinstance(news, dict):
         out["news"] = {"at": number(news.get("at"), 1e14), "kind": number(news.get("kind"), 2), "x": number(news.get("x"), 1e4)}

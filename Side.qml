@@ -15,7 +15,7 @@ Item {
   readonly property var feed: wall.feed
   readonly property var link: wall.link
   readonly property var music: link.linked ? link.music : null
-  // While the main wall shows the time, this one carries on with the seconds.
+  // The main wall shows the time for both.
   readonly property bool joined: link.linked && link.shown && !music
   // And while it plays a song, this one is the stage.
   readonly property bool duet: link.shown && music !== null
@@ -57,7 +57,7 @@ Item {
     Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
   }
 
-  SystemClock { id: clock; enabled: side.active; precision: side.joined ? SystemClock.Seconds : SystemClock.Minutes }
+  SystemClock { id: clock; enabled: side.active; precision: SystemClock.Minutes }
 
   Image {
     id: painting
@@ -85,7 +85,17 @@ Item {
     on: side.music !== null
     fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
   }
+  Eyes {
+    visible: side.wall.strange
+    anchors.fill: parent
+    world: side.wall.world
+    cover: air.source
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+    shade: side.music ? Qt.vector4d(0.42, 0.50, 1, 1) : Qt.vector4d(0.0, 0.10, 1, 1)
+    stops: Qt.vector4d(0.46, 0.80, side.wall.world.dim, air.fade)
+  }
   Effect {
+    visible: !side.wall.strange
     anchors.fill: parent
     world: side.wall.world
     picture: painting
@@ -99,6 +109,7 @@ Item {
     stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, air.fade)
   }
   Dust {
+    visible: !side.wall.strange
     anchors.fill: parent
     world: side.wall.world
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
@@ -108,14 +119,23 @@ Item {
   anchors.fill: parent
   opacity: 1 - side.wall.world.dim
 
-  // Time: "ss" beside the main wall's "HH mm", or all of it when on its own
-  Digits {
-    x: side.margin - 21; y: side.lineY - 416
-    text: Qt.formatTime(clock.date, "ss")
-    font.weight: Font.Thin
-    opacity: side.joined ? 0.62 : 0
+  // The time stands whole on the main wall; here only when on its own
+  Row {
+    visible: side.wall.strange && !side.joined && !side.duet
+    x: side.margin; y: side.lineY - 416
+    spacing: 8
+    Repeater {
+      model: 4
+      Misfit {
+        required property int index
+        wall: side.wall; width: 222; height: 310
+        text: Qt.formatTime(clock.date, "HHmm")[index]
+        deal: Math.floor(clock.date.getTime() / 60000) * 4 + index
+      }
+    }
   }
   Row {
+    visible: !side.wall.strange
     x: side.margin - 21; y: side.lineY - 416
     spacing: 35
     opacity: side.joined || side.duet ? 0 : 1
