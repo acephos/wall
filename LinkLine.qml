@@ -23,6 +23,8 @@ Item {
   readonly property bool crossing: visible && linked && !song && world.pulse >= 0
   readonly property real pulse: crossing ? total * world.pulse - from : 0
 
+  // The strange wall draws the song's line itself, with its light.
+  readonly property bool given: song && world.wall.strange
   height: 2
   opacity: linked ? 1 : 0.6
   Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -30,6 +32,7 @@ Item {
   // One shader draws all of it: moving Rectangles would have the renderer sort
   // and upload the wall's text again for every frame.
   ShaderEffect {
+    visible: !line.given
     y: -28; width: parent.width; height: 58
     property vector2d size: Qt.vector2d(width, height)
     property real node: line.nodeX

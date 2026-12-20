@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch synced (or plain) lyrics for a single track and print one JSON object.
 
-Uses fixed HTTPS endpoints (BetterLyrics, LRCLIB, lrc.red) with strict size and
+Uses fixed HTTPS endpoints (BetterLyrics, LRCLIB, lrc.red, YouTube Music) with strict size and
 time bounds, plus a small bounded disk cache so repeated tracks load instantly.
 """
 import concurrent.futures
@@ -106,6 +106,25 @@ def ttml_time_ms(val: str | None) -> int | None:
         return None
 
 
+def ttml_words(p) -> list:
+    """When each word begins, as [ms, place in the cleaned text]."""
+    raw, marks = [p.text or ""], []
+
+    def walk(elem):
+        for child in elem:
+            begin = ttml_time_ms(child.attrib.get("begin"))
+            if begin is not None and len(child) == 0:
+                before = "".join(raw)
+                place = len(" ".join(before.split())) + (1 if before[-1:].isspace() and before.strip() else 0)
+                marks.append([begin, place])
+            raw.append(child.text or "")
+            walk(child)
+            raw.append(child.tail or "")
+
+    walk(p)
+    return marks[:60] if len(marks) > 1 else []
+
+
 def parse_ttml(xml_text: str, source: str) -> dict | None:
     try:
         root = ET.fromstring(xml_text)
@@ -147,7 +166,12 @@ def parse_ttml(xml_text: str, source: str) -> dict | None:
         rom = translit.get(key, "") if key else ""
         if rom and rom.lower() == text.lower():
             rom = ""
-        lines.append({"at": at_ms, "text": text, "rom": rom})
+        line = {"at": at_ms, "text": text, "rom": rom}
+        if end := ttml_time_ms(p.attrib.get("end")):
+            line["end"] = end
+        if words := ttml_words(p):
+            line["words"] = words
+        lines.append(line)
         if len(lines) >= MAX_LINES:
             break
 
@@ -222,6 +246,49 @@ def fetch_better_lyrics(title: str, artist: str, album: str, duration: int) -> d
     if isinstance(ttml, str) and ttml:
         return parse_ttml(ttml, "BetterLyrics")
     return None
+
+
+def youtube_post(endpoint: str, client: tuple[str, str], body: dict) -> dict:
+    body = {**body, "context": {"client": {"clientName": client[0], "clientVersion": client[1], "hl": "en"}}}
+    req = urllib.request.Request(
+        f"https://music.youtube.com/youtubei/v1/{endpoint}?prettyPrint=false", json.dumps(body).encode(),
+        {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as resp:
+        return json.loads(resp.read(3 * 1024 * 1024))
+
+
+def found(tree, key: str):
+    if isinstance(tree, dict):
+        for k, v in tree.items():
+            if k == key:
+                yield v
+            yield from found(v, key)
+    elif isinstance(tree, list):
+        for v in tree:
+            yield from found(v, key)
+
+
+def fetch_youtube(video: str) -> dict | None:
+    """Lyrics of the very recording that plays, so their times fit exactly."""
+    if not re.fullmatch(r"[\w-]{11}", video):
+        return None
+    try:
+        page = youtube_post("next", ("WEB_REMIX", "1.20261201.01.00"), {"videoId": video})
+        ref = next((b for b in found(page, "browseId") if isinstance(b, str) and b.startswith("MPLYt")), None)
+        if not ref:
+            return None
+        rows = next(found(youtube_post("browse", ("ANDROID_MUSIC", "7.21.50"), {"browseId": ref}), "timedLyricsData"), None)
+        lines, synced = [], True
+        for row in (rows or [])[:MAX_LINES]:
+            words = clean_line(str(row.get("lyricLine") or ""))
+            cue = row.get("cueRange") or {}
+            if not words or words == "\u266a":
+                continue
+            synced = synced and "startTimeMilliseconds" in cue
+            lines.append({"at": int(cue.get("startTimeMilliseconds") or 0), "end": int(cue.get("endTimeMilliseconds") or 0), "text": words, "rom": ""})
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    return {"status": "synced" if synced else "plain", "source": "YouTube Music", "lines": lines} if lines else None
 
 
 def match_score(hit_title: str, hit_artist: str, hit_dur: float | None, title: str, artist: str, duration: int) -> float | None:
@@ -415,6 +482,7 @@ def main() -> None:
         duration = int(float(sys.argv[4])) if len(sys.argv) > 4 and sys.argv[4] else 0
     except ValueError:
         duration = 0
+    video = sys.argv[5] if len(sys.argv) > 5 else ""
 
     if not title.strip():
         print(json.dumps({"status": "none", "source": "", "lines": []}))
@@ -422,11 +490,12 @@ def main() -> None:
 
     key = cache_key(title, artist, duration)
     cached = read_cache(key)
-    if cached is not None:
+    # Words without times, found before YouTube was asked, are looked up again.
+    if cached is not None and "asked" in cached and (cached.get("status") == "synced" or cached["asked"] == video):
         print(json.dumps(cached, ensure_ascii=False))
         return
 
-    # Query all 3 sources in parallel so lyrics appear in ~300-600ms instead of
+    # Query all sources in parallel so lyrics appear in ~300-600ms instead of
     # waiting sequentially for timeouts/404s. Prefer BetterLyrics/lrc.red (TTML
     # with romanisation + square cover), but never stall if LRCLIB already has
     # synced lyrics ready.
@@ -434,9 +503,10 @@ def main() -> None:
         "better": lambda: fetch_better_lyrics(title, artist, album, duration),
         "lrc_red": lambda: fetch_lrc_red(title, artist, duration),
         "lrclib": lambda: fetch_lrclib(title, artist, album, duration),
+        "youtube": lambda: fetch_youtube(video),
     }
     results: dict[str, dict | None] = {}
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=3)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
     futures = {pool.submit(fn): name for name, fn in fetchers.items()}
     pending = set(futures.keys())
     lrclib_synced_at: float | None = None
@@ -462,27 +532,41 @@ def main() -> None:
                     write_cache(key, res)
                     print(json.dumps(res, ensure_ascii=False))
                     return
-                if name == "lrclib" and lrclib_synced_at is None:
+                if name in ("lrclib", "youtube") and lrclib_synced_at is None:
                     lrclib_synced_at = time.monotonic()
         if lrclib_synced_at is not None and (time.monotonic() - lrclib_synced_at) >= 0.35:
             break
 
-    pool.shutdown(wait=False, cancel_futures=True)
-
     chosen = None
-    for name in ("better", "lrc_red", "lrclib"):
+    for name in ("better", "lrc_red", "youtube", "lrclib"):
         res = results.get(name)
         if res and res.get("status") == "synced":
             chosen = res
             break
     if chosen is None:
-        for name in ("better", "lrc_red", "lrclib"):
+        for name in ("better", "lrc_red", "youtube", "lrclib"):
             res = results.get(name)
             if res and res.get("status") == "plain":
                 chosen = res
                 break
 
+    if chosen and chosen["source"] == "YouTube Music" and not all(line["text"].isascii() for line in chosen["lines"]):
+        # Show them at once, then add the same lines in Latin letters if
+        # another source wrote them so.
+        print(json.dumps(chosen, ensure_ascii=False), flush=True)
+        for fut in concurrent.futures.wait(pending, timeout=5.0).done:
+            try:
+                results[futures[fut]] = fut.result()
+            except Exception:
+                pass
+        for other in results.values():
+            if other and other is not chosen and len(other["lines"]) == len(chosen["lines"]):
+                for line, same in zip(chosen["lines"], other["lines"]):
+                    if not line["text"].isascii() and same["text"].isascii():
+                        line["rom"] = same["text"]
+    pool.shutdown(wait=False, cancel_futures=True)
     result = chosen or {"status": "none", "source": "", "lines": []}
+    result["asked"] = video
     write_cache(key, result)
     print(json.dumps(result, ensure_ascii=False))
 

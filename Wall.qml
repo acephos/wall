@@ -116,6 +116,8 @@ Item {
 
   function send(message) { if (linkProcess.running) linkProcess.write(JSON.stringify(message) + "\n") }
   readonly property alias world: world
+  property real sungHeight: 100
+  property bool singing: false // a line of the lyrics is being sung now
   property real sidePosition: 0 // the song's, as the side wall follows it
   World {
     id: world
@@ -137,31 +139,17 @@ Item {
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
   readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
 
-  readonly property color ink: strange ? "#e6dfea" : "#d3cbb8"
-  readonly property color brightInk: strange ? "#fbf7ff" : "#f5efe2"
+  readonly property color ink: strange ? "#e2dbd0" : "#d3cbb8"
+  readonly property color brightInk: strange ? "#f7f1e6" : "#f5efe2"
   readonly property color paper: strange ? "#060409" : "#12100e"
-  readonly property color accent: strange ? "#c8ee4a" : "#c9a45c"
+  readonly property color accent: strange ? "#cfc4b4" : "#c9a45c"
+  // The word being sung: another color with every hit on the strange wall
+  readonly property color hot: strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
+  readonly property color alert: strange ? "#ff5f4a" : Commons.Color.urgent
 
-  // The strange clock's typefaces, sixteen that should never meet
-  readonly property var faceFiles: ["AbrilFatface", "BowlbyOne", "Monoton", "UnifrakturCook", "BungeeShade", "Nosifer", "Shrikhand", "RubikWetPaint", "Chango", "PressStart2P", "Ewert", "FascinateInline", "Bangers", "Syne", "Chonburi", "Modak"]
-  readonly property var mad: ["#f4ecd8", "#f4ecd8", "#c8ee4a", "#f4ecd8", "#ff6a4a", "#f4ecd8", "#58d8f0", "#ffbf38"]
-  Instantiator {
-    id: faceLoaders
-    model: root.strange ? root.faceFiles : []
-    FontLoader { required property string modelData; source: Qt.resolvedUrl("fonts/" + modelData + ".ttf") }
-    onObjectAdded: function(index, object) { root.facesReady++ }
-    onObjectRemoved: function(index, object) { root.facesReady = 0 }
-  }
-  property int facesReady: 0
-  function faceAt(index) { var one = facesReady > index ? faceLoaders.objectAt(index) : null; return one && one.status === FontLoader.Ready ? one.font.family : face }
-  function weightAt(index) { var one = facesReady > index ? faceLoaders.objectAt(index) : null; return one && one.status === FontLoader.Ready ? one.font.weight : Font.Bold }
-  function roll(n) {
-    var v = (n ^ 0x5bd1e995) >>> 0
-    v = Math.imul(v ^ (v >>> 15), 0x2c1b3c6d) >>> 0
-    v = Math.imul(v ^ (v >>> 12), 0x297a2d39) >>> 0
-    return (v ^ (v >>> 15)) & 0x3fffffff
-  }
   readonly property string face: "Adwaita Sans"
+  readonly property string serif: serifFile.font.family // the strange clock's
+  FontLoader { id: serifFile; source: Qt.resolvedUrl("fonts/InstrumentSerif.ttf") }
 
   // Live MPRIS player selection: prefer refryt (even across brief track-switch
   // buffering pauses), else any playing MPRIS player with track metadata.
@@ -207,6 +195,10 @@ Item {
   readonly property string trackTitle: musicPlayer ? String(musicPlayer.trackTitle || "") : ""
   readonly property string trackArtist: musicPlayer ? String(musicPlayer.trackArtist || "") : ""
   readonly property string trackAlbum: musicPlayer ? String(musicPlayer.trackAlbum || "") : ""
+  readonly property string trackVideo: {
+    var found = /[?&]v=([\w-]{11})(&|$)/.exec(musicPlayer && musicPlayer.metadata ? String(musicPlayer.metadata["xesam:url"] || "") : "")
+    return found ? found[1] : ""
+  }
   readonly property string mprisArtUrl: musicPlayer ? String(musicPlayer.trackArtUrl || "") : ""
   readonly property int trackLengthMs: musicPlayer && musicPlayer.length > 0 ? Math.round(musicPlayer.length * 1000) : 0
   readonly property string trackKey: musicActive ? (trackTitle + "\u001f" + trackArtist + "\u001f" + Math.round(trackLengthMs / 5000)) : ""
@@ -277,7 +269,8 @@ Item {
         trackTitle,
         trackArtist,
         trackAlbum,
-        String(Math.round(trackLengthMs / 1000))
+        String(Math.round(trackLengthMs / 1000)),
+        trackVideo
       ]
       lyricsProcess.running = true
     }
@@ -456,7 +449,9 @@ Item {
       property var src: artImg
       property real radius: artBox.cornerRadius
       property vector2d size: Qt.vector2d(width, height)
-      property vector2d uvScale: {
+      property real punch: root.strange && root.musicActive ? 1 - 0.16 * root.world.kick : 1
+      property vector2d uvScale: Qt.vector2d(fill.x * punch, fill.y * punch)
+      readonly property vector2d fill: {
         var iw = artImg.implicitWidth, ih = artImg.implicitHeight
         if (iw <= 0 || ih <= 0 || width <= 0 || height <= 0) return Qt.vector2d(1, 1)
         var ia = iw / ih, ba = width / height
@@ -567,7 +562,7 @@ Item {
             text: reading.icon
             font.family: Style.font.family
             font.pixelSize: 24
-            color: reading.alert ? Commons.Color.urgent : root.accent
+            color: reading.alert ? root.alert : root.accent
             anchors.verticalCenter: parent.verticalCenter
           }
           Label {
@@ -585,7 +580,7 @@ Item {
           Label {
             width: Math.min(implicitWidth, mgrid.cell)
             text: reading.value
-            color: reading.alert ? Commons.Color.urgent : root.brightInk
+            color: reading.alert ? root.alert : root.brightInk
             opacity: 0.96
             font.pixelSize: 29
             font.weight: Font.DemiBold
@@ -596,7 +591,7 @@ Item {
           Label {
             visible: typeof reading.heat === "number"
             text: visible ? Commons.I18n.formatNumber(reading.heat) + "°C" : ""
-            color: reading.heat >= 95 ? Commons.Color.urgent : root.ink
+            color: reading.heat >= 95 ? root.alert : root.ink
             opacity: reading.heat >= 95 ? 1 : 0.7
             font.pixelSize: 29
             font.weight: Font.Medium
@@ -661,7 +656,7 @@ Item {
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
             cover: air.source
-            shade: !root.musicActive ? Qt.vector4d(0.0, 0.12, 1, 1) : root.duet ? Qt.vector4d(0.10, 0.22, 1, 1) : Qt.vector4d(0.62, 0.72, 1, 1)
+            shade: !root.musicActive ? Qt.vector4d(0.0, 0.12, 1, 1) : root.duet ? Qt.vector4d(0.10, 0.22, 1, 1) : Qt.vector4d(0.42, 0.60, 1, 1)
             stops: Qt.vector4d(0.46, 0.67, root.world.dim, air.fade)
           }
           Effect {
@@ -772,18 +767,13 @@ Item {
                 Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
                 Digits { text: Qt.formatTime(clock.date, "mm"); color: root.ink; font.weight: Font.Thin }
               }
-              Row {
+              Eerie {
                 visible: root.strange
-                spacing: 8
-                Repeater {
-                  model: 4
-                  Misfit {
-                    required property int index
-                    wall: root; width: 222; height: 310
-                    text: Qt.formatTime(clock.date, "HHmm")[index]
-                    deal: Math.floor(clock.date.getTime() / 60000) * 4 + index
-                  }
-                }
+                Layout.fillWidth: true; Layout.preferredHeight: 310
+                wall: root
+                text: Qt.formatTime(clock.date, "HH:mm")
+                off: Qt.vector2d(84, 676 - 592 * clockLift.value)
+                home: Qt.vector2d(540, 640)
               }
               RowLayout {
                 Layout.fillWidth: true
@@ -810,48 +800,21 @@ Item {
           // Agents
           Repeater {
             model: ScriptModel { values: root.rows(root.chats) }
-            ColumnLayout {
+            Column {
               id: agent
+              required property int index
               required property string modelData
-              readonly property var chat: JSON.parse(modelData)[1]
-              readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(chat.started)) / 60000))
-              readonly property int stepCount: root.compact ? 1 : root.chats.length > 1 ? 2 : 4
               Layout.fillWidth: true
-              Layout.bottomMargin: root.compact ? 18 : 44
-              spacing: root.compact ? 6 : 14
-
-              RowLayout {
-                spacing: 18
-                Rectangle {
-                  implicitWidth: 18; implicitHeight: 18; radius: 9
-                  color: agent.chat.waiting ? Commons.Color.urgent : root.accent
-                }
-                Label {
-                  text: strings.t(agent.chat.waiting ? "waiting" : "working").arg(agent.chat.title)
-                  color: agent.chat.waiting ? Commons.Color.urgent : root.accent
-                  font.weight: Font.DemiBold
-                }
-                Label {
-                  text: agent.minutes < 1 ? strings.t("justStarted") : strings.tn("elapsed", agent.minutes).arg(Commons.I18n.formatNumber(agent.minutes))
-                  opacity: 0.6
-                }
-              }
-              Label {
-                Layout.fillWidth: true
-                text: agent.chat.steps[0] || strings.t("starting")
-                font.pixelSize: root.compact ? 36 : 48; font.weight: Font.DemiBold; font.letterSpacing: -1
-                maximumLineCount: root.chats.length > 1 || root.feed.note ? 1 : 2; elide: Text.ElideRight
-              }
-              Repeater {
-                model: agent.chat.steps.slice(1, agent.stepCount)
-                Label {
-                  required property string modelData
-                  required property int index
-                  Layout.fillWidth: true
-                  text: modelData
-                  opacity: 0.62 - index * 0.14
-                  maximumLineCount: 1; elide: Text.ElideRight
-                }
+              Layout.bottomMargin: root.compact ? 18 : 28
+              spacing: root.compact ? 18 : 26
+              Rectangle { visible: agent.index > 0; width: parent.width; height: 1; color: Util.alpha(root.ink, 0.14) }
+              Chat {
+                width: parent.width
+                wall: root; now: clock.date
+                about: JSON.parse(agent.modelData)[1]
+                big: root.compact ? 36 : 48
+                lines: root.chats.length > 1 || root.feed.note ? 1 : 2
+                before: root.compact ? 0 : root.chats.length > 1 ? 1 : 3
               }
             }
           }
@@ -905,7 +868,7 @@ Item {
           }
         }
 
-        Still { of: dial; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
+        Still { of: dial; still: idle.resting && !root.strange; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         // The cover, between the clock and the line
@@ -952,6 +915,7 @@ Item {
               Label {
                 text: Qt.formatTime(clock.date, "HH")
                 color: root.brightInk
+                font.family: root.strange ? root.serif : root.face
                 font.pixelSize: 132; font.weight: Font.Bold
                 font.letterSpacing: -5
                 font.features: ({ "tnum": 1 })
@@ -960,6 +924,7 @@ Item {
               Label {
                 text: Qt.formatTime(clock.date, "mm")
                 color: root.ink
+                font.family: root.strange ? root.serif : root.face
                 font.pixelSize: 132; font.weight: Font.Thin
                 font.letterSpacing: -5
                 font.features: ({ "tnum": 1 })
@@ -1276,38 +1241,12 @@ Item {
             // Up to 2 breathable active agent entries (matching idle Wall hierarchy)
             Repeater {
               model: ScriptModel { values: root.rows(root.musicChats) }
-              ColumnLayout {
-                id: mAgent
+              Chat {
                 required property string modelData
-                readonly property var chat: JSON.parse(modelData)[1]
-                readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(chat.started)) / 60000))
                 Layout.fillWidth: true
-                spacing: 8
-
-                RowLayout {
-                  spacing: 14
-                  Rectangle {
-                    implicitWidth: 16; implicitHeight: 16; radius: 8
-                    color: mAgent.chat.waiting ? Commons.Color.urgent : root.accent
-                  }
-                  Label {
-                    text: strings.t(mAgent.chat.waiting ? "waiting" : "working").arg(mAgent.chat.title)
-                    color: mAgent.chat.waiting ? Commons.Color.urgent : root.accent
-                    font.pixelSize: 28; font.weight: Font.DemiBold
-                  }
-                  Label {
-                    text: mAgent.minutes < 1 ? strings.t("justStarted") : strings.tn("elapsed", mAgent.minutes).arg(Commons.I18n.formatNumber(mAgent.minutes))
-                    font.pixelSize: 26; opacity: 0.56
-                  }
-                }
-
-                Label {
-                  Layout.fillWidth: true
-                  text: mAgent.chat.steps[0] || strings.t("starting")
-                  color: root.brightInk; opacity: 0.92
-                  font.pixelSize: 36; font.weight: Font.DemiBold; font.letterSpacing: -0.6
-                  maximumLineCount: 1; elide: Text.ElideRight
-                }
+                wall: root; now: clock.date
+                about: JSON.parse(modelData)[1]
+                big: 36; before: 0
               }
             }
 

@@ -25,7 +25,9 @@ def number(value, most):
 
 
 def verse(line):
-    return {"at": number(line.get("at"), 1e8), "text": text(line.get("text"), 300), "rom": text(line.get("rom"), 300)}
+    return {"at": number(line.get("at"), 1e8), "text": text(line.get("text"), 300), "rom": text(line.get("rom"), 300),
+            "end": number(line.get("end"), 1e8),
+            "words": [[number(at, 1e8), number(place, 300)] for at, place in (line.get("words") or [])[:60]]}
 
 
 def checked(state):

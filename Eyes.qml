@@ -9,6 +9,7 @@ Item {
   property vector4d shade: Qt.vector4d(0, 0, 0, 0)
   property vector4d stops: Qt.vector4d(0.3, 0.6, 0, 0)
   property var cover: null
+  property vector2d lips: Qt.vector2d(0, 0) // where the lyrics are sung, if here
 
   component Pass: ShaderEffect {
     readonly property real t: eyes.world.t
@@ -29,6 +30,18 @@ Item {
     readonly property vector4d news: eyes.world.news
     readonly property vector4d shade: eyes.shade
     readonly property vector4d stops: eyes.stops
+    readonly property vector4d waves: eyes.world.waves
+    readonly property vector4d strikes: eyes.world.strikes
+    readonly property vector2d from: eyes.world.from
+    readonly property real lineY: eyes.world.stringY
+    readonly property real ends: eyes.world.ends
+    readonly property real head: eyes.world.head
+    readonly property real kick: eyes.world.kick
+    readonly property real snap: eyes.world.snap
+    readonly property real turn: eyes.world.turn
+    readonly property real loud: eyes.world.loud
+    readonly property real lipsTall: eyes.world.tall
+    readonly property vector4d sing: Qt.vector4d(eyes.lips.x, eyes.lips.y, eyes.lips.x > 0 ? eyes.world.mouth : 0, eyes.world.voice)
     anchors.fill: parent
   }
   Pass {

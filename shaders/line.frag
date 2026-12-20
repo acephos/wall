@@ -50,8 +50,8 @@ void main() {
     }
     if (song > 0.5) {
         float d = length(p - vec2(head, 0.0));
-        lay(accent * 0.28, clamp(0.5 - (d - 27.0) / px, 0.0, 1.0));
-        lay(PALE, clamp(0.5 - (d - 11.0) / px, 0.0, 1.0));
+        lay(accent * 0.30, exp(-d * d / 130.0)); // a soft glow
+        lay(PALE, clamp(0.5 - (d - 7.0) / px, 0.0, 1.0));
     }
     if (way != 0.0) lay(PALE, clamp(0.5 - (length(p - vec2(pulse, 0.0)) - 5.0) / px, 0.0, 1.0));
 

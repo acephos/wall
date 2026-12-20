@@ -92,6 +92,64 @@ Item {
   function hear(beat) {
     heard.push(beat)
     if (heard.length > 60) heard.shift()
+    if (wall.strange) listen(beat)
+  }
+  // Drum hits, found in the beats themselves, so both walls find the same ones
+  // at the same time: { at, x: where on the line it strikes, power }.
+  property var hits: []
+  property var ear: ({ bass: 20, top: 20, lastBass: 0, lastTop: 0, hit: 0, tick: 0 })
+  property double ticked: 0 // the last sharp sound, a snare or a hat
+  function listen(beat) {
+    var b = beat.beat, bass = Math.max(b[0], b[1], b[2]), top = (b[5] + b[6] + b[7]) / 3
+    // Never more than three a second: it should thump, not strobe.
+    if (bass > 34 && bass > ear.bass * 1.16 && bass > ear.lastBass + 5 && beat.at - ear.hit > 340) {
+      ear.hit = beat.at
+      hits.push({ at: beat.at + lag, x: 60 + (beat.at * 7919 % 3173), power: Math.min(1, 0.45 + bass / 180) })
+      if (hits.length > 8) hits.shift()
+    }
+    if (top > 16 && top > ear.top * 1.3 && top > ear.lastTop + 4 && beat.at - ear.tick > 260) {
+      ear.tick = beat.at
+      ticked = beat.at + lag
+    }
+    ear.bass += (bass - ear.bass) * 0.09
+    ear.top += (top - ear.top) * 0.09
+    ear.lastBass = bass
+    ear.lastTop = top
+  }
+  property vector4d waves: Qt.vector4d(-1, -1, -1, -1)  // seconds since the last four hits
+  property vector4d strikes: Qt.vector4d(0, 0, 0, 0)    // and where they struck
+  property real kick: 0  // the last one, dying away
+  property real snap: 0  // the same for the sharp sounds
+  property real turn: 0  // a throw of the dice for each hit
+  property real loud: 0
+  property real voice: 0 // how hard is being sung, against the last seconds
+  property real calm: 0.3
+  property real mouth: wall.singing ? 1 : 0 // open behind the line that is sung
+  property real tall: wall.sungHeight / 2
+  Behavior on tall { NumberAnimation { duration: Style.duration(240); easing.type: Easing.OutCubic } }
+  Behavior on mouth { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
+  function pound(now) {
+    var ages = [-1, -1, -1, -1], at = [0, 0, 0, 0], slot = 0, punch = 0
+    for (var i = hits.length - 1; i >= 0 && slot < 4; i--) {
+      var age = (now - hits[i].at) / 1000
+      if (age < 0) continue
+      if (slot === 0) {
+        punch = hits[i].power * Math.min(1, age / 0.03) * Math.exp(-age * 5.5)
+        turn = (hits[i].at * 104729 % 9973) / 9973
+      }
+      if (age < 1.5) { ages[slot] = age; at[slot] = hits[i].x }
+      slot++
+    }
+    waves = Qt.vector4d(ages[0], ages[1], ages[2], ages[3])
+    strikes = Qt.vector4d(at[0], at[1], at[2], at[3])
+    kick = punch
+    var since = (now - ticked) / 1000
+    snap = since < 0 || since > 2 ? 0 : Math.exp(-since * 8)
+    var sung = (bands[3] + bands[4] + bands[5]) / 3
+    calm += (sung - calm) * 0.02
+    var want = Math.max(0, Math.min(1, (sung - calm * 0.5) / Math.max(0.12, calm) * 0.7))
+    voice += (want - voice) * (want > voice ? 0.6 : 0.25)
+    loud += (Math.max(bands[1], bands[2], bands[3], bands[4]) - loud) * 0.12
   }
   property var unsent: []
   property var bands: [0, 0, 0, 0, 0, 0, 0, 0]
@@ -132,6 +190,7 @@ Item {
       bands = next
       low = Qt.vector4d(next[0], next[1], next[2], next[3])
       high = Qt.vector4d(next[4], next[5], next[6], next[7])
+      if (wall.strange) pound(now)
     }
   }
   Timer {

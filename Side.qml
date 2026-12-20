@@ -91,7 +91,8 @@ Item {
     world: side.wall.world
     cover: air.source
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
-    shade: side.music ? Qt.vector4d(0.42, 0.50, 1, 1) : Qt.vector4d(0.0, 0.10, 1, 1)
+    lips: Qt.vector2d(1080 + side.wall.gap + side.width / 2, side.wall.conf.drop + 56 + (side.lineY - 166) / 2)
+    shade: side.music ? Qt.vector4d(0.26, 0.36, 1, 1) : Qt.vector4d(0.0, 0.10, 1, 1)
     stops: Qt.vector4d(0.46, 0.80, side.wall.world.dim, air.fade)
   }
   Effect {
@@ -120,19 +121,13 @@ Item {
   opacity: 1 - side.wall.world.dim
 
   // The time stands whole on the main wall; here only when on its own
-  Row {
+  Eerie {
     visible: side.wall.strange && !side.joined && !side.duet
-    x: side.margin; y: side.lineY - 416
-    spacing: 8
-    Repeater {
-      model: 4
-      Misfit {
-        required property int index
-        wall: side.wall; width: 222; height: 310
-        text: Qt.formatTime(clock.date, "HHmm")[index]
-        deal: Math.floor(clock.date.getTime() / 60000) * 4 + index
-      }
-    }
+    x: side.margin; y: side.lineY - 416; width: 912; height: 310
+    wall: side.wall
+    text: Qt.formatTime(clock.date, "HH:mm")
+    off: Qt.vector2d(1080 + side.wall.gap + x, side.wall.conf.drop + y)
+    home: Qt.vector2d(1080 + side.wall.gap + 1080, side.wall.conf.drop + 440)
   }
   Row {
     visible: !side.wall.strange
@@ -203,30 +198,17 @@ Item {
     id: chatRow
     x: side.margin; y: side.lineY + 40
     width: side.width - 2 * side.margin
-    spacing: 60
+    spacing: 96
     Repeater {
       model: ScriptModel { values: side.wall.rows(side.chats) }
-      Column {
-        id: chat
-        required property int index
+      Chat {
         required property string modelData
-        readonly property var about: JSON.parse(modelData)[1]
-        readonly property int minutes: Math.max(0, Math.floor((clock.date - new Date(about.started)) / 60000))
-        readonly property color tone: about.waiting ? Commons.Color.urgent : side.wall.accent
+        required property int index
+        extra: side.more > 0 && index === side.chats.length - 1 ? side.wall.tn("more", side.more) : ""
         width: side.chats.length > 1 ? (chatRow.width - chatRow.spacing) / 2 : chatRow.width
-        spacing: 8
-        Row {
-          spacing: 18
-          Rectangle { width: 18; height: 18; radius: 9; color: chat.tone; anchors.verticalCenter: parent.verticalCenter }
-          Label { text: side.wall.t(chat.about.waiting ? "waiting" : "working").arg(chat.about.title); color: chat.tone; font.weight: Font.DemiBold }
-          Label { text: side.wall.elapsed(chat.minutes); opacity: 0.6 }
-          Label {
-            visible: side.more > 0 && chat.index === side.chats.length - 1
-            text: side.wall.tn("more", side.more); opacity: 0.6
-          }
-        }
-        Label { width: parent.width; text: chat.about.steps[0] || side.wall.t("starting"); font.pixelSize: 44; font.weight: Font.DemiBold; font.letterSpacing: -1 }
-        Label { width: parent.width; text: chat.about.steps[1] || ""; opacity: 0.6 }
+        wall: side.wall; now: clock.date
+        about: JSON.parse(modelData)[1]
+        big: 44; before: 1
       }
     }
     Column {
@@ -272,20 +254,20 @@ Item {
         spacing: 8
         Row {
           spacing: 10
-          Label { anchors.verticalCenter: parent.verticalCenter; text: reading.icon; font.family: Style.font.family; font.pixelSize: 24; color: reading.alert ? Commons.Color.urgent : side.wall.accent }
+          Label { anchors.verticalCenter: parent.verticalCenter; text: reading.icon; font.family: Style.font.family; font.pixelSize: 24; color: reading.alert ? side.wall.alert : side.wall.accent }
           Label { anchors.verticalCenter: parent.verticalCenter; text: side.wall.t(reading.label); font.pixelSize: 21; font.weight: Font.Medium; opacity: 0.78 }
         }
         Row {
           spacing: 10
           Label {
             text: reading.value
-            color: reading.alert ? Commons.Color.urgent : side.wall.brightInk
+            color: reading.alert ? side.wall.alert : side.wall.brightInk
             font.pixelSize: 29; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
           }
           Label {
             visible: typeof reading.heat === "number"
             text: metrics.num(reading.heat, "°C")
-            color: reading.heat >= 95 ? Commons.Color.urgent : side.wall.ink
+            color: reading.heat >= 95 ? side.wall.alert : side.wall.ink
             opacity: reading.heat >= 95 ? 1 : 0.7
             font.pixelSize: 29; font.weight: Font.Medium; font.features: ({ "tnum": 1 })
           }

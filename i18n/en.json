@@ -1,6 +1,5 @@
 {
-  "working": "%1 is working",
-  "waiting": "%1 needs you",
+  "needsYou": "Needs you",
   "more": {
     "one": "+%1 more",
     "other": "+%1 more"
@@ -12,7 +11,7 @@
     "other": "%1 min"
   },
   "starting": "Getting started",
-  "justStarted": "just started",
+  "justStarted": "Just started",
   "lastDone": "Last finished: %1",
   "note": "Note",
   "today": {

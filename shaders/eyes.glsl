@@ -18,6 +18,18 @@ layout(std140, binding = 0) uniform buf {
     vec4 news;      // a wave with news: x, y, seconds since, kind
     vec4 shade;     // how dark it is behind the text, at four heights
     vec4 stops;     // x and y: where the two middle ones are, z: dimming, w: cover
+    vec4 waves;     // music: seconds since the last four hits, or -1
+    vec4 strikes;   // and where on the line they struck
+    vec2 from;      // x where the player line begins, y how far it may swing
+    float lineY;
+    float ends;
+    float head;     // how far the song is
+    float kick;     // the last hit, dying away
+    float snap;     // the same for sharp sounds
+    float turn;     // a throw of the dice for each hit
+    float loud;
+    vec4 sing;      // the great mouth: its middle, how open, how hard it sings
+    float lipsTall; // half the height of the words in it
 };
 
 const float PI = 3.14159265;
@@ -46,10 +58,12 @@ vec2 bug(float s, int k) {
     float flight = sin(PI * way);
     p += vec2(sin(s * 8.3), cos(s * 6.7)) * 26.0;
     p += vec2(cos(s * 17.0), sin(s * 17.0)) * 74.0 * flight;
+    // Music throws them about.
+    p += song * (30.0 * loud + 60.0 * kick) * vec2(sin(s * 31.0 + float(k) * 2.0), cos(s * 27.0 + float(k)));
     return p;
 }
-// The first is always there, another comes with every chat at work.
-float here(int k) { return k == 0 ? 1.0 : smoothstep(float(k), float(k) + 0.8, energy * 4.0); }
+// The first is always there, another comes with every chat at work, and all come for a song.
+float here(int k) { return k == 0 ? 1.0 : max(song, smoothstep(float(k), float(k) + 0.8, energy * 4.0)); }
 vec3 bugColor(int k) {
     return k == 0 ? vec3(0.86, 1.0, 0.36) : k == 1 ? vec3(1.0, 0.48, 0.36) : k == 2 ? vec3(0.38, 0.92, 1.0) : vec3(1.0, 0.42, 0.86);
 }

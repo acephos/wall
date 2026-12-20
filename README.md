@@ -40,6 +40,12 @@ are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons);
 (this painting) or `eyes`; `wall look NAME` sets it. `eyes` is `Eyes.qml`: eyes
 and mouths from `shaders/eyes.*`, all watching the bugs of `shaders/bugs.*`. One
 bug flies for every chat at work, a chat that waits turns every eye red and at
-you, and with each minute one great eye opens across both monitors. `Misfit.qml`
-deals every digit of its clock another typeface from `fonts/` (Google Fonts,
-open licences, cut down to the digits).
+you, and with each minute one great eye opens across both monitors. `Eerie.qml` is its clock, in Instrument Serif
+(open licence, cut down to the digits).
+
+For a song, `World.qml` finds the drum hits in cava's beats (`listen`); both
+walls get the same beats, so they find the same hits. Everything in the shaders
+moves by `kick`, `snap`, `loud` and `voice`. Hits are at least 340 ms apart, so
+it thumps and does not strobe. The lyrics are sung word by word in the great
+mouth; `lyrics.py` takes their times from BetterLyrics, lrc.red, YouTube Music
+(the very recording that plays) or LRCLIB.

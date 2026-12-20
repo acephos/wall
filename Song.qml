@@ -19,6 +19,30 @@ Item {
     return found
   }
 
+  // Sung now: from its first word until it ends
+  readonly property bool voiced: shown && current >= 0 && position < till(current) + 350
+  function till(index) {
+    var line = lines[index], next = lines[index + 1]
+    var most = next ? next.at : line.at + 6000
+    return line.end > line.at ? Math.min(line.end, most) : Math.min(most, line.at + 900 + line.text.length * 130)
+  }
+  readonly property bool centered: synced && wall !== null && wall.strange // in the great mouth
+  Binding { target: stage.wall; property: "sungHeight"; value: stage.synced && rows.count > 0 && rows.itemAt(Math.max(0, stage.current)) ? rows.itemAt(Math.max(0, stage.current)).height : 100; when: stage.wall !== null && stage.wall.side }
+  Binding { target: stage.wall; property: "singing"; value: stage.voiced; when: stage.wall !== null && stage.wall.side }
+  // Its words, each with the moment it begins. Without those, by their length.
+  function wordsOf(index) {
+    var line = lines[index], text = line.text, marks = line.words || [], out = []
+    var parts = /\s/.test(text) || text.length < 13 ? text.match(/\S+\s*/g) : text.match(/[^]{1,2}/g)
+    var span = till(index) - line.at, at = 0
+    for (var i = 0; i < parts.length; i++) {
+      var begins = line.at + span * 0.92 * at / text.length
+      for (var j = 0; j < marks.length && marks[j][1] <= at; j++) begins = marks[j][0]
+      out.push({ text: parts[i].trim(), gap: /\s$/.test(parts[i]), at: begins })
+      at += parts[i].length
+    }
+    return out
+  }
+
   opacity: shown ? 1 : 0
   visible: opacity > 0.01
   Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -37,7 +61,7 @@ Item {
       Column {
         id: column
         width: parent.width
-        spacing: stage.synced ? 26 : 18
+        spacing: stage.centered ? 118 : stage.synced ? 44 : 18
         readonly property real goal: {
           if (stage.synced) {
             var line = rows.count > 0 ? rows.itemAt(Math.max(0, stage.current)) : null
@@ -61,14 +85,84 @@ Item {
             readonly property bool now: stage.synced && index === stage.current
             width: column.width
             spacing: 4
-            transformOrigin: Item.Left
-            scale: !stage.synced || now ? 1 : 0.62
+            transformOrigin: !stage.centered ? Item.Left : index > stage.current ? Item.Top : index < stage.current ? Item.Bottom : Item.Center
+            scale: !stage.synced || now ? 1 : stage.centered ? 0.5 : 0.62
             readonly property real seat: y + height / 2 + column.goal
-            readonly property real edge: Math.max(0, Math.min(1, seat / 110, (view.height - seat) / 110))
-            opacity: edge * (!stage.synced ? 0.85 : now ? 1 : index === stage.current + 1 ? 0.5 : index < stage.current ? 0.2 : 0.32)
+            readonly property real edge: Math.max(0, Math.min(1, seat / 110, (view.height - seat) / (stage.centered ? 40 : 110)))
+            opacity: edge * (!stage.synced ? 0.85 : now ? 1 : index === stage.current + 1 ? (stage.centered ? 0.85 : 0.5) : index < stage.current ? 0.2 : 0.32)
             Behavior on scale { NumberAnimation { duration: Style.duration(290); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut } }
             Behavior on opacity { NumberAnimation { duration: Style.duration(220); easing.type: Easing.OutCubic } }
+            readonly property bool latin: !/[^\u0000-\u024f\u2000-\u206f]/.test(modelData.text) // others must keep their letters joined
+            readonly property var words: stage.synced ? stage.wordsOf(index) : []
+            readonly property int sung: { // how many words have begun
+              if (!now) return index < stage.current ? words.length : 0
+              var n = 0
+              while (n < words.length && words[n].at <= stage.position + 120) n++
+              return n
+            }
+            Item {
+              id: verse
+              visible: stage.synced
+              readonly property real room: stage.centered ? Math.min(width, 1740) : width
+              width: parent.width
+              // Set by hand: a Flow cannot center its lines.
+              function arrange() {
+                var lines = [[]], wide = [0], tall = 0
+                for (var i = 0; i < spoken.count; i++) {
+                  var word = spoken.itemAt(i)
+                  if (!word) return
+                  var last = lines.length - 1
+                  if (wide[last] > 0 && wide[last] + word.implicitWidth - word.rightPadding > room) { lines.push([]); wide.push(0); last++ }
+                  lines[last].push(word)
+                  wide[last] += word.implicitWidth
+                  tall = Math.max(tall, word.implicitHeight)
+                }
+                for (var l = 0; l < lines.length; l++) {
+                  if (!lines[l].length) continue
+                  var x = stage.centered ? (width - wide[l] + lines[l][lines[l].length - 1].rightPadding) / 2 : 0
+                  for (var w = 0; w < lines[l].length; w++) { lines[l][w].x = x; lines[l][w].y = l * tall; x += lines[l][w].implicitWidth }
+                }
+                height = lines.length * tall
+              }
+              onRoomChanged: arrange()
+              Component.onCompleted: arrange()
+              Repeater {
+                id: spoken
+                model: row.words
+                onItemAdded: if (count === row.words.length) Qt.callLater(verse.arrange)
+                Text {
+                  id: word
+                  onImplicitWidthChanged: Qt.callLater(verse.arrange)
+                  required property var modelData
+                  required property int index
+                  readonly property bool begun: row.now && index < row.sung
+                  readonly property bool lead: row.now && index === row.sung - 1 && stage.voiced
+                  readonly property real voice: lead ? stage.wall.world.voice : 0
+                  textFormat: Text.PlainText
+                  renderType: Text.CurveRendering
+                  text: modelData.text
+                  rightPadding: modelData.gap ? 25 : 0
+                  color: lead ? stage.wall.hot : stage.wall.brightInk
+                  Behavior on color { ColorAnimation { duration: Style.duration(260) } }
+                  opacity: !row.now || begun ? 1 : 0.42
+                  Behavior on opacity { NumberAnimation { duration: Style.duration(140) } }
+                  font.family: stage.wall.face
+                  font.weight: Font.Bold
+                  font.pixelSize: 98
+                  font.letterSpacing: row.latin ? -2.5 : 0
+                  lineHeight: 1.04
+                  // Thrown up as it is sung, and held up by the voice
+                  property real jump: lead ? 1 : 0
+                  Behavior on jump { NumberAnimation { duration: Style.duration(word.lead ? 90 : 280); easing.type: Easing.OutCubic } }
+                  transform: [
+                    Scale { origin.x: (word.width - word.rightPadding) / 2; origin.y: word.height * 0.8; xScale: 1 + 0.05 * word.jump + 0.06 * word.voice; yScale: 1 + 0.05 * word.jump + 0.20 * word.voice },
+                    Translate { y: -7 * word.jump - 10 * word.voice }
+                  ]
+                }
+              }
+            }
             Text {
+              visible: !stage.synced
               width: parent.width
               textFormat: Text.PlainText
               renderType: Text.CurveRendering
@@ -76,8 +170,8 @@ Item {
               color: stage.wall.brightInk
               font.family: stage.wall.face
               font.weight: Font.Bold
-              font.pixelSize: stage.synced ? 98 : 50
-              font.letterSpacing: stage.synced ? -2.5 : -1
+              font.pixelSize: 50
+              font.letterSpacing: row.latin ? -1 : 0
               lineHeight: 1.04
               wrapMode: Text.Wrap
             }
@@ -86,6 +180,7 @@ Item {
               visible: text !== ""
               textFormat: Text.PlainText
               text: row.modelData.rom
+              horizontalAlignment: stage.centered ? Text.AlignHCenter : Text.AlignLeft
               color: stage.wall.ink
               opacity: 0.7
               font.family: stage.wall.face
