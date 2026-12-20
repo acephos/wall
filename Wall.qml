@@ -19,8 +19,31 @@ Item {
 
   property var shell: null
   property var feed: ({ agents: { active: [], total: 0, last: "", today: 0 }, weather: {}, machine: {}, note: "", wallpaper: "" })
-  readonly property var workspace: Hyprland.focusedWorkspace
-  readonly property bool shown: !workspace || workspace.toplevels.values.length === 0
+  // Asked of Hyprland itself with every change: Quickshell's own idea of the
+  // focused workspace has been wrong after a restart, and the wall stayed away.
+  property int windows: 0
+  readonly property bool shown: windows === 0
+  Process {
+    id: askWindows
+    running: true
+    command: ["hyprctl", "activeworkspace", "-j"]
+    stdout: StdioCollector { onStreamFinished: try { root.windows = JSON.parse(text).windows || 0 } catch (error) {} }
+    onExited: if (askAgain.due) askAgain.restart()
+  }
+  Timer {
+    id: askAgain
+    property bool due: false
+    interval: 20
+    onTriggered: if (!askWindows.running) { due = false; askWindows.running = true }
+  }
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      if (["workspace", "focusedmon", "openwindow", "closewindow", "movewindow"].indexOf(event.name) < 0) return
+      askAgain.due = true
+      askAgain.restart()
+    }
+  }
 
   // ~/.config/omarchy/wall.json pairs this wall with the one on the next
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
