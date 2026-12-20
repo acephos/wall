@@ -1,13 +1,16 @@
 // Shared fragment shader for the merged single-pass opaque wall shader.
 // Combines paint, cover atmosphere, light, text shading, and night dimming in
-// one pass so there is no full-screen alpha blend.
+// one pass; steady-state variants omit all wave/bend/burst code.
 #include "world.glsl"
 
 layout(location = 0) in vec2 qt_TexCoord0;
-layout(location = 1) flat in vec4 v_minBurst;
-layout(location = 2) flat in vec4 v_newsBurst;
-layout(location = 3) flat in vec2 v_clock;
-layout(location = 4) flat in vec4 v_scales;
+layout(location = 1) flat in vec4 v_scales;
+
+#if defined(HAS_WAVE)
+layout(location = 2) flat in vec4 v_minBurst;
+layout(location = 3) flat in vec4 v_newsBurst;
+layout(location = 4) flat in vec4 v_burstBounds;
+#endif
 
 #if defined(MODE_JOINED)
 layout(location = 5) flat in vec2 v_rotB;
@@ -37,18 +40,38 @@ const vec3 PAPER = vec3(0.071, 0.063, 0.055);
 
 vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.y * b.x + a.x * b.y); }
 
-#if !defined(MODE_SONG)
-vec2 bendFast(vec2 p, vec2 o, float rad, float fadePow) {
-    if (fadePow <= 0.0) return vec2(0.0);
+#if defined(HAS_WAVE)
+// Combined radial wave evaluation: computes sqrt(d2) once for both bend and burst.
+void evalWave(vec2 p, vec2 o, vec4 bp, vec2 bnd2, float bendRatio, vec3 tint, inout vec2 bendSum, inout vec3 burstSum) {
+    if (bnd2.x > bnd2.y) return;
     vec2 diff = p - o;
     float d2 = dot(diff, diff);
-    float hi = rad + 360.0;
-    float lo = max(0.0, rad - 360.0);
-    if (d2 > hi * hi || d2 < lo * lo) return vec2(0.0);
+    if (d2 < bnd2.x || d2 > bnd2.y) return;
     float dist = sqrt(d2);
-    float u = (dist - rad) * (1.0 / 90.0);
-    float str = exp(-u * u) * fadePow;
-    return normalize(diff + 0.001) * (str * u * -46.0);
+#if !defined(MODE_SONG)
+    if (bp.y > 0.0) {
+        float ub = (dist - bp.x) * (1.0 / 90.0);
+        if (abs(ub) < 3.0) {
+            float str = exp(-ub * ub) * (bp.y * bendRatio);
+            vec2 dir = dist > 1.0 ? (diff * (1.0 / dist)) : normalize(diff + 0.001);
+            bendSum += dir * (str * ub * -46.0);
+        }
+    }
+#endif
+    float ax = 0.0;
+    if (bp.y > 0.0) {
+        float da = (dist - bp.x) * (1.0 / 16.0);
+        if (abs(da) < 3.0) ax = exp(-da * da) * bp.y;
+    }
+    float bx = 0.0;
+    if (bp.w > 0.0) {
+        float db = (dist - bp.z) * (1.0 / 46.0);
+        if (abs(db) < 3.05) bx = exp(-db * db) * bp.w;
+    }
+    if (ax > 0.0 || bx > 0.0) {
+        burstSum += tint * (ax * 0.75 + bx * 0.22);
+        if (bx > 0.02) burstSum += PALE * step(0.955, hash(floor(p / 7.0))) * bx * 1.3;
+    }
 }
 #endif
 
@@ -113,7 +136,6 @@ vec3 threadsFast(vec2 p) {
     vec3 light = vec3(0.0);
     float open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
     float middle = -95.0 * far;
-    // All 7 threads lie within +-0.94*open of middle; skip loop far outside.
     if (abs(d.y - middle) < 0.94 * open + 250.0) {
         float seen = smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far);
         float a0 = far * 4.0 - t * 0.30;
@@ -129,6 +151,7 @@ vec3 threadsFast(vec2 p) {
         float eBase = 0.26 + 0.25 * energy;
         float openSlope = open * (1.0 / 1400.0);
         float kA = 4.0;
+        float sumW = 0.0, sumP = 0.0;
         for (int i = 0; i < 7; i++) {
             float y = middle + open * (0.74 * ca.y + 0.20 * cb.y);
             float slope = openSlope * (0.74 * ca.x * kA + 2.6 * cb.x);
@@ -142,13 +165,15 @@ vec3 threadsFast(vec2 p) {
                 po = cmul(po, v_pOdd.zw);
             }
             float pulse = pow18(0.5 + 0.5 * sinP);
-            light += mix(GOLD, PALE, pulse) * (smoothstep(2.3, 0.4, offDist) * (eBase + 1.5 * pulse)
-                + (0.03 + 0.34 * pulse) / (1.0 + offDist * offDist * 0.035));
+            float w = smoothstep(2.3, 0.4, offDist) * (eBase + 1.5 * pulse)
+                + (0.03 + 0.34 * pulse) / (1.0 + offDist * offDist * 0.035);
+            sumW += w;
+            sumP += w * pulse;
             ca = cmul(ca, rA);
             cb = cmul(cb, v_rotB);
             kA += 1.1;
         }
-        light *= seen;
+        light = (GOLD * sumW + (PALE - GOLD) * sumP) * seen;
     }
     float r2 = dot(d, d);
     if (r2 < 1550.0 * 1550.0) {
@@ -231,16 +256,19 @@ vec3 crown(vec2 p) {
     if (r2 > rMax * rMax || r2 < rMin * rMin) return vec3(0.0);
     float r = sqrt(r2);
     float angle = atan(d.y, d.x);
-    vec3 light = vec3(0.0);
+    float sumW = 0.0, sumP = 0.0;
+    float eBase = 0.20 + 0.2 * energy;
     for (int i = 0; i < 5; i++) {
         float n = float(i), way = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
         float wave = 0.055 * sin(angle * (2.0 + n) + way * t * (0.35 + 0.06 * n) + n) + 0.018 * sin(angle * 9.0 - t * 0.9 + n * 2.0);
         float off = abs(r - halo.z * (1.0 + 0.045 * (n - 2.0) + wave));
         float pulse = pow26(0.5 + 0.5 * sin(angle + way * t * (0.5 + 0.08 * n) + n * 1.9));
-        light += mix(GOLD, PALE, pulse) * (smoothstep(2.1, 0.4, off) * (0.20 + 0.2 * energy + 1.5 * pulse)
-            + (0.025 + 0.30 * pulse) / (1.0 + off * off * 0.03));
+        float w = smoothstep(2.1, 0.4, off) * (eBase + 1.5 * pulse)
+            + (0.025 + 0.30 * pulse) / (1.0 + off * off * 0.03);
+        sumW += w;
+        sumP += w * pulse;
     }
-    return light;
+    return GOLD * sumW + (PALE - GOLD) * sumP;
 }
 #endif
 
@@ -269,7 +297,7 @@ vec3 stringsFast(vec2 p) {
     float baseAmp = held * from.y;
     float slopeScale = 0.65 * 3.14159 * invSpan;
     float k = k0;
-    vec3 light = vec3(0.0);
+    float sumW = 0.0, sumM = 0.0;
     for (int i = 0; i < 6; i++) {
         float n = float(i);
         float loud = i < 4 ? low[i] : high[i - 4];
@@ -277,11 +305,14 @@ vec3 stringsFast(vec2 p) {
         float move = (ca.y * 0.65 + cb.y * 0.35) * amp;
         float slope = ca.x * k * slopeScale * amp;
         float d = abs(y - move) * inversesqrt(1.0 + slope * slope);
-        light += mix(GOLD, PALE, n * (1.0 / 6.0)) * (smoothstep(2.2, 0.3, d) * 0.55 + 0.10 * loud / (1.0 + d * d * 0.02)) * (0.30 + loud);
+        float w = (smoothstep(2.2, 0.3, d) * 0.55 + 0.10 * loud / (1.0 + d * d * 0.02)) * (0.30 + loud);
+        sumW += w;
+        sumM += w * n;
         ca = cmul(ca, rA);
         cb = cmul(cb, rB);
         k += dk;
     }
+    vec3 light = GOLD * sumW + (PALE - GOLD) * (sumM * (1.0 / 6.0));
     float past = p.x - head;
     if (low.x > 0.001 && abs(past) < 520.0) {
         vec2 g = vec2((p.x + t * 60.0) / 24.0, y / 24.0 + (y > 0.0 ? -t : t) * 1.6);
@@ -328,44 +359,32 @@ vec3 strings(vec2 p) {
 }
 #endif
 
-vec3 burstFast(vec2 p, vec2 o, vec4 bp, vec3 tint) {
-    if (bp.y <= 0.0 && bp.w <= 0.0) return vec3(0.0);
-    vec2 diff = p - o;
-    float d2 = dot(diff, diff);
-    float hi = max(bp.x + 70.0, bp.z + 200.0);
-    float lo = max(0.0, min(bp.x - 70.0, bp.z - 200.0));
-    if (d2 > hi * hi || d2 < lo * lo) return vec3(0.0);
-    float dist = sqrt(d2);
-    float ax = 0.0;
-    if (bp.y > 0.0) {
-        float da = (dist - bp.x) * (1.0 / 16.0);
-        ax = exp(-da * da) * bp.y;
-    }
-    float bx = 0.0;
-    if (bp.w > 0.0) {
-        float db = (dist - bp.z) * (1.0 / 46.0);
-        bx = exp(-db * db) * bp.w;
-    }
-    vec3 light = tint * (ax * 0.75 + bx * 0.22);
-    if (bx > 0.02) light += PALE * step(0.955, hash(floor(p / 7.0))) * bx * 1.3;
-    return light;
-}
-
 void main() {
     vec2 p = off + qt_TexCoord0 * size;
+
+    vec3 light = vec3(0.0);
+#if defined(HAS_WAVE)
+    vec2 bendOff = vec2(0.0);
+    if (v_burstBounds.x <= v_burstBounds.y) {
+        evalWave(p, vec2(540.0, v_scales.z), v_minBurst, v_burstBounds.xy, 1.25, GOLD, bendOff, light);
+    }
+    if (v_burstBounds.z <= v_burstBounds.w) {
+        evalWave(p, news.xy, v_newsBurst, v_burstBounds.zw, 1.2 / 1.1, news.w > 1.5 ? ROSE : GOLD, bendOff, light);
+    }
+#endif
 
     // 1. Background (paint and/or blurred song cover)
     vec3 bg;
 #if defined(MODE_SONG)
     bg = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
 #else
+#if defined(HAS_WAVE)
+    vec2 q = p + bendOff;
+    vec2 uv = (bendOff.x != 0.0 || bendOff.y != 0.0) ? (q - off) / size : qt_TexCoord0;
+#else
     vec2 q = p;
     vec2 uv = qt_TexCoord0;
-    if (v_minBurst.y > 0.0 || v_newsBurst.y > 0.0) {
-        q = p + bendFast(p, v_clock, v_minBurst.x, v_minBurst.y * 1.25)
-              + bendFast(p, news.xy, v_newsBurst.x, v_newsBurst.y * (1.2 / 1.1));
-        uv = (q - off) / size;
-    }
+#endif
 #if defined(MODE_JOINED)
     bg = halo.w > 0.5 ? joined(q, uv) : PAPER;
 #elif defined(MODE_ALONE)
@@ -398,7 +417,6 @@ void main() {
 #endif
 
     // 2. Light effects (drifting dust is drawn as additive quads in Dust.qml)
-    vec3 light = vec3(0.0);
 #if defined(MODE_JOINED)
     light += threadsFast(p);
 #elif defined(MODE_ALONE)
@@ -414,8 +432,6 @@ void main() {
     }
     if (song > 0.0) light += strings(p) * song;
 #endif
-    if (v_minBurst.y > 0.0 || v_minBurst.w > 0.0) light += burstFast(p, v_clock, v_minBurst, GOLD);
-    if (v_newsBurst.y > 0.0 || v_newsBurst.w > 0.0) light += burstFast(p, news.xy, v_newsBurst, news.w > 1.5 ? ROSE : GOLD);
 
     // 3. Text shading and night dimming, applied analytically in the same opaque pass
     float y = qt_TexCoord0.y;
