@@ -24,6 +24,7 @@ layout(binding = 10) uniform sampler2D bed;   // meters off the middle, how hard
 const vec4 SHEET = vec4(110.0, 220.0, 520.0, 750.0); // as AREA in model/water.py
 
 const vec3 LOOK = vec3(0.30, 0.59, 0.11);
+const float GLOW = 0.8; // how strong the light of the lake and the fall is, all of it
 vec3 curtain(float size, float y, float grown, float hem, float glow, float fall) {
     float up = (hem - y) / size, high = (hem - y) * fall * (1.45 - 0.9 * grown);
     // A soft bright hem, and above it rays that fade far up into the other color
@@ -74,7 +75,7 @@ vec3 land(vec4 l, vec4 c, vec2 p) {
     vec3 v = l.rgb / max(l.a, 0.004); v *= v;
     // Deep night: a thin moon, and the aurora, which may brighten with the music but never turns it to day
     vec3 light = v.r * vec3(0.36, 0.46, 0.66) * lights.z * 0.15 + (v.g * hue * min(lights.x, 0.8) + v.b * hue2 * min(lights.y, 0.8)) * 0.085;
-    light += hue * (0.08 + 0.30 * song * (low.x + 0.6 * kick)) * exp(-max(HY - p.y, 0.0) / 38.0) * v.r; // the glowing lake lights its shore
+    light += GLOW * hue * (0.08 + 0.30 * song * (low.x + 0.6 * kick)) * exp(-max(HY - p.y, 0.0) / 38.0) * v.r; // the glowing lake lights its shore
     float clear = c.a;
     vec3 k = c.rgb / max(clear, 0.004);
     return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
@@ -246,7 +247,7 @@ void main() {
             float relief = 0.22 + 1.05 * smoothstep(0.28, 0.80, body) + 0.45 * (n3 - 0.5) + 0.25 * (n2 - n1);
             float pulse = song * (0.6 * low.x + 0.5 * kick);
             // Mostly dark water, as at night; the light is in its threads, which run down it with the water
-            vec3 white = wet * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + hue * (streak * (0.75 + 0.9 * pulse) + 0.12 * relief + 0.40 * surge) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25;
+            vec3 white = wet * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + GLOW * (hue * (streak * (0.75 + 0.9 * pulse) + 0.12 * relief + 0.40 * surge) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25);
             col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
         }
     }
@@ -282,7 +283,7 @@ void main() {
     col += written(p);
 #endif
     col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
-    col += deeper * (1.0 - l.a) * (1.0 - 0.72 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
+    col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.72 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
     col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
 
     col = 1.0 - exp(-col * 2.3);
