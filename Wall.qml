@@ -355,43 +355,35 @@ Item {
 
     Rectangle {
       anchors.fill: parent
+      visible: artImg.status !== Image.Ready
       radius: artBox.cornerRadius
       color: artBox.fallbackFill
       border.width: 1
       border.color: Util.alpha(root.ink, 0.16)
     }
 
-    Item {
-      id: artClipped
-      anchors.fill: parent
-      visible: artImg.status === Image.Ready
-      layer.enabled: true
-      layer.effect: MultiEffect {
-        maskEnabled: true
-        maskSource: artMask
-      }
-
-      Image {
-        id: artImg
-        anchors.fill: parent
-        source: artBox.artUrl
-        sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        smooth: true
-      }
+    Image {
+      id: artImg
+      source: artBox.artUrl
+      sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
+      asynchronous: true
+      smooth: true
+      visible: false
     }
 
-    Item {
-      id: artMask
+    ShaderEffect {
       anchors.fill: parent
-      visible: false
-      layer.enabled: true
-      Rectangle {
-        anchors.fill: parent
-        radius: artBox.cornerRadius
-        color: "white"
+      visible: artImg.status === Image.Ready
+      property var src: artImg
+      property real radius: artBox.cornerRadius
+      property vector2d size: Qt.vector2d(width, height)
+      property vector2d uvScale: {
+        var iw = artImg.implicitWidth, ih = artImg.implicitHeight
+        if (iw <= 0 || ih <= 0 || width <= 0 || height <= 0) return Qt.vector2d(1, 1)
+        var ia = iw / ih, ba = width / height
+        return ia > ba ? Qt.vector2d(ba / ia, 1) : Qt.vector2d(1, ia / ba)
       }
+      fragmentShader: Qt.resolvedUrl("shaders/art.frag.qsb")
     }
 
     Text {
@@ -402,15 +394,6 @@ Item {
       font.family: Style.font.family
       font.pixelSize: Math.round(Math.min(artBox.width, artBox.height) * 0.36)
       color: Util.alpha(root.ink, 0.35)
-    }
-
-    // Crisp rim over the clipped art
-    Rectangle {
-      anchors.fill: parent
-      radius: artBox.cornerRadius
-      color: "transparent"
-      border.width: 1
-      border.color: Util.alpha(root.brightInk, 0.14)
     }
   }
 
