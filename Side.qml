@@ -97,6 +97,11 @@ Item {
     shade: side.music ? Qt.vector4d(0.33, 0.36, 0.74, 0.82) : Qt.vector4d(0.13, 0.15, 0.80, 0.87)
     stops: Qt.vector4d(0.23, 0.70, side.wall.world.dim, air.fade)
   }
+  Dust {
+    anchors.fill: parent
+    world: side.wall.world
+    off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
+  }
 
   Item {
   anchors.fill: parent

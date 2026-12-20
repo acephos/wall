@@ -603,6 +603,13 @@ Item {
         stops: root.musicActive ? Qt.vector4d(root.duet ? 0.28 : 0.38, root.duet ? 0.54 : 0.68, root.world.dim, air.fade) : Qt.vector4d(0.30, 0.60, root.world.dim, air.fade)
       }
 
+      Dust {
+        visible: !root.side
+        width: 1080; height: panel.height / panel.unit
+        scale: panel.unit; transformOrigin: Item.TopLeft
+        world: root.world
+      }
+
       Loader {
         active: root.side
         width: 2160

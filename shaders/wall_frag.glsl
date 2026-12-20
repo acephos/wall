@@ -328,27 +328,6 @@ vec3 strings(vec2 p) {
 }
 #endif
 
-vec3 dust(vec2 p) {
-    float swayX = 30.0 * sin(t * 0.2 + p.y * 0.004);
-    vec3 light = vec3(0.0);
-    for (int i = 0; i < 2; i++) {
-        float n = float(i), wide = 150.0 - 55.0 * n;
-        vec2 g = (p + vec2(t * (15.0 + 9.0 * n) + swayX, t * (11.0 + 8.0 * n))) / wide + n * 17.0;
-        vec2 cell = floor(g);
-        float h = hash(cell);
-        if (h < 0.62) continue;
-        vec2 fg = fract(g);
-        float fx = (fg.x - 0.5 - 0.6 * (hash(cell + 1.3) - 0.5)) * wide;
-        if (abs(fx) > 8.0) continue;
-        float fy = (fg.y - 0.5 - 0.6 * (hash(cell + 9.2) - 0.5)) * wide;
-        float d2 = fx * fx + fy * fy;
-        if (d2 > 55.0) continue;
-        float tw = 0.5 + 0.5 * sin(t * (0.5 + h) + h * 90.0);
-        light += GOLD * exp(-d2 * (0.16 + 0.2 * n)) * (0.25 + 0.75 * tw * tw * tw);
-    }
-    return light * v_scales.z;
-}
-
 vec3 burstFast(vec2 p, vec2 o, vec4 bp, vec3 tint) {
     if (bp.y <= 0.0 && bp.w <= 0.0) return vec3(0.0);
     vec2 diff = p - o;
@@ -418,8 +397,8 @@ void main() {
     bg = clamp(bg, 0.0, 1.0);
 #endif
 
-    // 2. Light effects
-    vec3 light = dust(p);
+    // 2. Light effects (drifting dust is drawn as additive quads in Dust.qml)
+    vec3 light = vec3(0.0);
 #if defined(MODE_JOINED)
     light += threadsFast(p);
 #elif defined(MODE_ALONE)
