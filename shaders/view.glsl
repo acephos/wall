@@ -192,6 +192,10 @@ void main() {
             vec3 glow = (tone_ * 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + vec3(0.35, 0.48, 0.55) * thread * thread * (0.08 + 0.4 * bass)
                     + tone_ * spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass)
                     + mix(hue, hue2, 0.25) * bedGlow * (0.045 + 0.40 * bass + 0.70 * pulse)) * through * 0.55 * smoothstep(0.0, 90.0, down);
+            // The aurora overhead comes down into the water too: bent at the surface it lies in wavering
+            // bands under where it hangs, and lights the stones of the bed
+            float cau = smoothstep(0.30, 0.85, 0.55 * v1 + 0.45 * v2);
+            glow += (hue * 0.75 + hue2 * 0.25) * last.w * (0.0030 + 0.010 * cau + 0.012 * stones * exp(-path * 0.20)) * through * smoothstep(0.0, 60.0, down);
             // Foam and spray drift out from under the fall
             if (spread > 0.06 && r < 75.0) {
                 // Foam stays at the fall's foot: a few streaks of it tear away, gone within some 60 m
@@ -208,17 +212,26 @@ void main() {
             }
             deeper = glow; // added at the end: dimmed less than the surface behind what is written, and none over the land
             // A mirror tipped by n shows what is twice as far from level
-            vec2 m = vec2(p.x + n.x * F * 0.30, HY - down - n.y * F * 1.6);
-            m.y = HY - max(abs(HY - m.y), 3.0);
+            // about the far shore's own waterline, where the plates put the horizon (a little above HY)
+            float H2 = level > 0.5 ? 784.0 : 858.0;
+            vec2 m = vec2(p.x + n.x * F * 0.30, 2.0 * H2 - p.y - n.y * F * 1.6);
+            m.y = H2 - max(abs(H2 - m.y), 3.0);
             vec2 b = (m - box.xy) / vec2(box.z, HY + 12.0 - box.y);
-            vec3 shown = vec3(0.0), said = written(m);
+            vec3 shown = vec3(0.0), said = written(m), aur = vec3(0.0);
             b.x = 1.0 - abs(1.0 - abs(b.x));
             vec4 lb = texture(litBelow, b) * step(0.0, b.y);
-            if (lb.a < 0.996) shown = plain(m) + curtains(m);
-            if (lb.a > 0.004) shown = mix(shown, land(lb, texture(toneBelow, b), m), lb.a);
+            if (lb.a < 0.996) {
+                // The aurora's rays stand upright, so in the water they hang down in long columns; the waves
+                // break them into strokes that shiver up and down, and smear them along the way we look
+                vec2 ma = vec2(m.x - n.x * F * 0.18, m.y + (texture(grain, vec2(p.x * 0.004, p.y * 0.0009 - t * 0.010)).g - 0.5) * 60.0);
+                aur = curtains(ma) * (1.0 - lb.a);
+                shown = plain(m) * (1.0 - lb.a);
+            }
+            if (lb.a > 0.004) shown += land(lb, texture(toneBelow, b), m) * lb.a;
             shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
             vec3 deep = vec3(0.0012, 0.0026, 0.0040) + hue * 0.0045 + hue2 * 0.0012; // the water itself has the cover's color
-            col = mix(deep, shown * 0.55, mirror) + leapLight * song * 0.30; // dark water gives back less than a mirror
+            // Water gives back what lies low over it as well as a mirror; only what is under the surface is dark
+            col = mix(deep, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror) + leapLight * song * 0.30;
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
             col += (hue * lights.x + hue2 * lights.y * 0.6) * glint * 0.035;
@@ -235,7 +248,7 @@ void main() {
     float line_ = level > 0.5 ? 792.0 : 866.0;
     for (int b_ = 0; b_ < 2; b_++) {
         float near_ = float(b_), dy = p.y - line_ - near_ * (level > 0.5 ? 78.0 : 52.0);
-        float lay = dy < 0.0 ? exp(dy / mix(30.0, 22.0, near_)) : exp(-dy * dy / (2.0 * mix(40.0, 60.0, near_) * mix(40.0, 60.0, near_)));
+        float lay = dy < 0.0 ? exp(dy / mix(24.0, 18.0, near_)) : exp(-dy * dy / (2.0 * mix(30.0, 44.0, near_) * mix(30.0, 44.0, near_)));
         if (lay < 0.015) continue;
         float sc = mix(1.5, 0.6, near_), go = mix(0.7, 1.8, near_);
         vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + near_ * vec2(0.37, 0.61);
@@ -243,10 +256,10 @@ void main() {
         vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5; // the banks fold over
         float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
         float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
-        float thick = (0.22 + 1.1 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0); // above the shore only the puffs rise
-        float m = (1.0 - exp(-mix(1.5, 0.9, near_) * thick * lay)) * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
+        float thick = (0.10 + 0.9 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0); // above the shore only the puffs rise
+        float m = (1.0 - exp(-mix(0.75, 0.40, near_) * thick * lay)) * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
         vec3 mist = haze(p) * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) * mix(1.0, 0.8, near_) + vec3(0.010, 0.013, 0.018);
-        col = mix(col, mist, min(m, mix(0.50, 0.32, near_))); // thin: the far shore always shows through
+        col = mix(col, mist, min(m, mix(0.28, 0.14, near_))); // thin: the far shore always shows through
     }
 #endif
 
