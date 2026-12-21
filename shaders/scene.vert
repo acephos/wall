@@ -38,7 +38,7 @@ void main() {
     at = vec2(CX + (u - CX) * ((y > HY ? 2.0 * HY - y : y) + 5200.0) / 5600.0, y);
     swell = y < HY ? vec2(0.0) : swells(at);
     curtains(u, hems, glows, falls, last);
-    vec3 a = vec3(0.10, 0.95, 0.55), b = vec3(0.50, 0.24, 1.0);
+    vec3 a = vec3(0.10, 0.78, 1.0), b = vec3(0.34, 0.40, 1.0); // with no cover: cyan, and blue above it
     if (tint > 0.0) { // the two colors of the cover that say most, unlike each other
         vec3 best = vec3(0.5), next = vec3(0.5); float top = -1.0;
         vec3 c[12];

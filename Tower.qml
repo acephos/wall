@@ -91,19 +91,20 @@ Item {
       Column {
         visible: tower.onRight && !tower.solo
         width: parent.width
-        topPadding: 14
-        spacing: 2
-        Row {
+        topPadding: 30
+        spacing: 6
+        Row { // the time, large, its right edge on the cover's
           anchors.right: parent.right
-          spacing: 8
-          Line { text: Qt.formatTime(tower.now, "HH"); color: tower.wall.brightInk; font.pixelSize: 82; font.weight: Font.Bold; font.letterSpacing: -3; font.features: ({ "tnum": 1 }) }
-          Line { text: Qt.formatTime(tower.now, "mm"); color: tower.wall.brightInk; font.pixelSize: 82; font.weight: Font.Thin; font.letterSpacing: -3; font.features: ({ "tnum": 1 }) }
+          anchors.rightMargin: -4 // the digits' own side bearing
+          spacing: 14
+          Line { text: Qt.formatTime(tower.now, "HH"); color: tower.wall.brightInk; font.pixelSize: 150; font.weight: Font.Bold; font.letterSpacing: -6; font.features: ({ "tnum": 1 }); height: 124; verticalAlignment: Text.AlignVCenter }
+          Line { text: Qt.formatTime(tower.now, "mm"); color: tower.wall.brightInk; font.pixelSize: 150; font.weight: Font.Thin; font.letterSpacing: -6; font.features: ({ "tnum": 1 }); height: 124; verticalAlignment: Text.AlignVCenter }
         }
         Row {
           anchors.right: parent.right
-          spacing: 12
-          Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd, d MMM"); font.pixelSize: 26; opacity: 0.74 }
-          Line { visible: !!tower.wall.feed.weather.temp; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 26; opacity: 0.82 }
+          spacing: 14
+          Line { text: tower.now.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "ddd, d MMM"); font.pixelSize: 30; opacity: 0.74 }
+          Line { visible: !!tower.wall.feed.weather.temp; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 30; opacity: 0.82 }
         }
       }
     }

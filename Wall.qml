@@ -177,7 +177,7 @@ Item {
   readonly property color ink: look === "prism" ? "#e6eef8" : look === "mercury" ? "#dff2f6" : look === "tectonic" ? "#efe2d8" : look === "synapse" ? "#ebe4f8" : look === "clockwork" ? "#efe6d6" : pour ? "#e9e0d2" : strange ? "#e2dbd0" : "#d3cbb8"
   readonly property color brightInk: look === "prism" ? "#ffffff" : look === "mercury" ? "#f2fdff" : look === "tectonic" ? "#fff6ee" : look === "synapse" ? "#faf6ff" : look === "clockwork" ? "#fff8e8" : pour ? "#fff8ec" : strange ? "#f7f1e6" : "#f5efe2"
   readonly property color paper: look === "prism" ? "#040508" : look === "mercury" ? "#080b10" : look === "tectonic" ? "#070607" : look === "synapse" ? "#05040a" : look === "clockwork" ? "#070706" : pour ? "#0a0808" : strange ? "#060409" : "#12100e"
-  readonly property color accent: look === "prism" ? "#7ce8ff" : look === "mercury" ? "#68d8b0" : look === "tectonic" ? "#ff6e38" : look === "synapse" ? "#a57aff" : look === "clockwork" ? "#e6b355" : pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
+  readonly property color accent: look === "prism" ? "#7ce8ff" : look === "mercury" ? "#6cc8ee" : look === "tectonic" ? "#ff6e38" : look === "synapse" ? "#a57aff" : look === "clockwork" ? "#e6b355" : pour ? "#efa443" : strange ? "#cfc4b4" : "#c9a45c"
   // The word being sung: soft starlight-ivory on mercury so lyrics blend into the aurora sky
   readonly property color hot: look === "prism" ? "#ffffff" : look === "mercury" ? "#f4efe4" : look === "tectonic" ? "#ffc96b" : look === "synapse" ? "#5ef2ff" : look === "clockwork" ? "#ffd875" : pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
   readonly property color alert: tallLayout ? "#ff6a4d" : strange ? "#ff5f4a" : Commons.Color.urgent
@@ -551,6 +551,7 @@ Item {
       sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
       asynchronous: true
       smooth: true
+      mipmap: true
       visible: false
       onStatusChanged: if (status === Image.Ready && artBox.front !== 0 && String(source) === artBox.artUrl) artBox.ready()
     }
@@ -559,22 +560,29 @@ Item {
       sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
       asynchronous: true
       smooth: true
+      mipmap: true
       visible: false
       onStatusChanged: if (status === Image.Ready && artBox.front !== 1 && String(source) === artBox.artUrl) artBox.ready()
     }
 
     ShaderEffect {
       anchors.fill: parent
+      anchors.margins: -72 // room for the cover's light
       visible: artImg.status === Image.Ready
       property var src: artImg
       property real radius: artBox.cornerRadius
-      property vector2d size: Qt.vector2d(width, height)
-      property real punch: root.lively && root.musicActive ? 1 - 0.16 * root.world.kick : 1
-      property vector2d uvScale: Qt.vector2d(fill.x * punch, fill.y * punch)
+      property vector2d size: Qt.vector2d(artBox.width, artBox.height)
+      property vector2d full: Qt.vector2d(width, height)
+      property vector2d uvScale: fill
+      // No beat: the light around the cover swells and settles with the low notes, softly
+      property real swell: root.lively && root.musicActive ? Math.min(1, root.world.soft0.x * 0.8 + root.world.soft0.y * 0.3) : 0
+      Behavior on swell { NumberAnimation { duration: Style.duration(380); easing.type: Easing.OutCubic } }
+      property real glow: root.musicActive ? 0.30 + 0.55 * swell : 0
+      Behavior on glow { enabled: !root.musicActive; NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
       readonly property vector2d fill: {
-        var iw = artImg.implicitWidth, ih = artImg.implicitHeight
-        if (iw <= 0 || ih <= 0 || width <= 0 || height <= 0) return Qt.vector2d(1, 1)
-        var ia = iw / ih, ba = width / height
+        var iw = artImg.implicitWidth, ih = artImg.implicitHeight, bw = artBox.width, bh = artBox.height
+        if (iw <= 0 || ih <= 0 || bw <= 0 || bh <= 0) return Qt.vector2d(1, 1)
+        var ia = iw / ih, ba = bw / bh
         return ia > ba ? Qt.vector2d(ba / ia, 1) : Qt.vector2d(1, ia / ba)
       }
       fragmentShader: Qt.resolvedUrl("shaders/art.frag.qsb")

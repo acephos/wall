@@ -23,7 +23,7 @@ const float TURN = 6.2831853;
 
 float h(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
 vec3 accent() { // as in scene.vert, the first of the two
-    vec3 a = vec3(0.10, 0.95, 0.55);
+    vec3 a = vec3(0.10, 0.78, 1.0);
     if (tint > 0.0) {
         vec3 best = vec3(0.5); float top = -1.0;
         for (int i = 0; i < 12; i++) {
