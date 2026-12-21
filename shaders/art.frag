@@ -29,7 +29,12 @@ void main() {
 
     // Outside: the cover's own colors, blurred, as light on the air around it
     float spill = glow > 0.0 ? glow * exp(-max(sd, 0.0) / 30.0) * smoothstep(0.0, 6.0, sd + 4.0) * (1.0 - mask) : 0.0;
-    vec3 lightC = spill > 0.002 ? textureLod(src, clamp(uv, 0.04, 0.96), 6.0).rgb : vec3(0.0);
+    vec3 lightC = vec3(0.0);
+    if (spill > 0.002) { // a wide blur of the cover's edge, from a ring of samples
+        vec2 e = clamp(uv, 0.10, 0.90);
+        for (int i = 0; i < 8; i++) { float an = float(i) * 0.785398; lightC += texture(src, e + vec2(cos(an), sin(an)) * 0.09).rgb; }
+        lightC = (lightC + texture(src, e).rgb) / 9.0;
+    }
     lightC = lightC * lightC * 2.1; // as light
     vec4 halo = vec4(lightC * spill, spill * 0.22) * op;
     if (mask <= 0.0) { fragColor = halo; return; }

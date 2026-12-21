@@ -551,7 +551,6 @@ Item {
       sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
       asynchronous: true
       smooth: true
-      mipmap: true
       visible: false
       onStatusChanged: if (status === Image.Ready && artBox.front !== 0 && String(source) === artBox.artUrl) artBox.ready()
     }
@@ -560,7 +559,6 @@ Item {
       sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
       asynchronous: true
       smooth: true
-      mipmap: true
       visible: false
       onStatusChanged: if (status === Image.Ready && artBox.front !== 1 && String(source) === artBox.artUrl) artBox.ready()
     }
