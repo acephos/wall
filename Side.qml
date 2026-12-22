@@ -294,22 +294,24 @@ Item {
       return value === undefined || value === null ? "—" : Commons.I18n.formatNumber(value, decimals || 0) + unit
     }
     readonly property var items: [
-      { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), heat: metrics.m.temp, alert: metrics.m.cpu >= 85 },
-      { icon: "\u{F08AE}", label: "gpu", value: metrics.num(metrics.m.gpu, "%"), heat: metrics.m.gpu_temp, alert: metrics.m.gpu >= 90 },
+      { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), heat: metrics.m.temp, alert: metrics.m.cpu >= 85 }
+    ].concat((m.gpus || []).map(function(g) {
+      return { icon: "\u{F08AE}", label: g.kind, value: metrics.num(g.busy, "%"), heat: g.temp, alert: g.busy >= 90 }
+    }), [
       { icon: "\u{F0210}", label: metrics.fans.length > 1 ? "cpuFan" : "fan", value: metrics.num(metrics.fans[0], " rpm"), alert: false },
       { icon: "\u{F0210}", label: "gpuFan", value: metrics.num(metrics.fans[1], " rpm"), alert: false },
       { icon: "\u{F035B}", label: "memory", value: metrics.num(metrics.m.free, " GB", 1), alert: metrics.m.free < 1 },
-      { icon: "\u{F0A35}", label: "diskUsed", value: metrics.num(metrics.m.disk_used, "%"), alert: metrics.m.disk_used >= 90 },
+      { icon: "\u{F0A35}", label: "diskBusy", value: metrics.num(metrics.m.disk_busy, "%"), alert: metrics.m.disk_busy >= 90 },
       { icon: "\u{F02CA}", label: "disk", value: metrics.num(metrics.m.disk_free, " GB"), alert: metrics.m.disk_free < 10 },
       { icon: "\u{F0079}", label: "battery", value: metrics.num(metrics.m.battery, "%"), alert: metrics.m.battery !== null && metrics.m.battery <= 15 },
       { icon: "\u{F0150}", label: "uptime", value: metrics.m.uptime || "—", alert: false }
-    ]
+    ])
     Repeater {
       model: ScriptModel { values: side.wall.rows(metrics.items) }
       Column {
         required property string modelData
         readonly property var reading: JSON.parse(modelData)[1]
-        width: metrics.width / 9
+        width: metrics.width / metrics.items.length
         spacing: 8
         Row {
           spacing: 10

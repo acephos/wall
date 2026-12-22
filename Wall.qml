@@ -257,6 +257,7 @@ Item {
   // Colors picked from the painting, not from the theme
   // Several chats, or a note, leave one line of detail for each chat.
   readonly property bool compact: solo || feed.agents.active.length > (feed.note ? 0 : 2)
+  readonly property bool tight: compact || (staged && chats.length > 1) // or the readings below slide off the screen
   readonly property var chats: feed.agents.active.slice(0, feed.note ? 1 : solo ? 2 : feed.agents.total > 4 ? 3 : 4)
   // Rows for a ScriptModel, which makes again only those that differ: most
   // news changes one reading, not every text on the wall.
@@ -746,14 +747,10 @@ Item {
           value: m.cpu !== undefined && m.cpu !== null ? Commons.I18n.formatNumber(m.cpu) + "%" : "—",
           heat: m.temp,
           alert: m.cpu >= 85
-        },
-        {
-          icon: "\u{F08AE}",
-          label: strings.t("gpu"),
-          value: m.gpu !== undefined && m.gpu !== null ? Commons.I18n.formatNumber(m.gpu) + "%" : "—",
-          heat: m.gpu_temp,
-          alert: m.gpu >= 90
-        },
+        }
+      ].concat((m.gpus || []).map(function(g) {
+        return { icon: "\u{F08AE}", label: strings.t(g.kind), value: Commons.I18n.formatNumber(g.busy) + "%", heat: g.temp, alert: g.busy >= 90 }
+      }), [
         {
           icon: "\u{F0210}",
           label: strings.t("fan"),
@@ -768,9 +765,9 @@ Item {
         },
         {
           icon: "\u{F0A35}",
-          label: strings.t("diskUsed"),
-          value: m.disk_used !== undefined ? Commons.I18n.formatNumber(m.disk_used) + "%" : "—",
-          alert: m.disk_used >= 90
+          label: strings.t("diskBusy"),
+          value: m.disk_busy !== undefined && m.disk_busy !== null ? Commons.I18n.formatNumber(m.disk_busy) + "%" : "—",
+          alert: m.disk_busy >= 90
         },
         {
           icon: "\u{F02CA}",
@@ -796,7 +793,7 @@ Item {
           value: root.day(m.update),
           alert: false
         }
-      ].concat(spk ? [{
+      ], spk ? [{
         icon: "\u{F09A2}",
         label: String(spk.name || ""),
         value: Commons.I18n.formatNumber(spk.pct) + "%",
@@ -1101,7 +1098,7 @@ Item {
           // Where the clock was; the cover stands here
           Item { readonly property real room: root.staged ? (root.solo ? 220 : 0) : root.pour ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
-          Item { Layout.fillHeight: true; Layout.minimumHeight: root.solo ? 24 : 66 }
+          Item { Layout.fillHeight: true; Layout.minimumHeight: root.solo ? 24 : root.tight ? 48 : 66 }
 
           // Agents
           Repeater {
@@ -1111,15 +1108,15 @@ Item {
               required property int index
               required property string modelData
               Layout.fillWidth: true
-              Layout.bottomMargin: root.compact ? 18 : 28
-              spacing: root.compact ? 18 : 26
+              Layout.bottomMargin: root.tight ? 18 : 28
+              spacing: root.tight ? 18 : 26
               Rectangle { visible: agent.index > 0; width: parent.width; height: 1; color: Util.alpha(root.ink, 0.14) }
               Chat {
                 width: parent.width
                 wall: root; now: clock.date
                 about: JSON.parse(agent.modelData)[1]
                 big: root.compact ? 36 : 48
-                lines: root.feed.note || root.chats.length > (root.tallLayout && !root.musicActive ? 2 : 1) ? 1 : 2
+                lines: root.feed.note || root.chats.length > (root.pour && !root.musicActive ? 2 : 1) ? 1 : 2
                 before: root.compact ? 0 : root.chats.length > 1 ? 1 : 3
               }
             }

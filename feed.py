@@ -73,29 +73,55 @@ def read_agents():
     return out
 
 
-def gpu():
-    """How busy (percent) and how warm (°C) the graphics chip that draws the desktop is."""
+def gpus():
+    """Each graphics chip, the one in the processor first: how busy (percent) and how warm (°C)."""
+    built_in, cards = [], []
     try:  # Intel: measured by omace-gpu.service, as reading it takes privileges
         if time.time() - os.path.getmtime("/run/omace-gpu/busy") < 30:
-            return number("/run/omace-gpu/busy"), next(sensors("applesmc", "temp", "TCGC"), None)
+            built_in.append({"busy": number("/run/omace-gpu/busy"), "temp": next(sensors("applesmc", "temp", "TCGC"), None)})
     except (OSError, ValueError):
         pass
-    for output in glob.glob("/sys/class/drm/card*-*/status"):
-        with open(output) as f:
-            if f.read().strip() != "connected":
-                continue
-        card = os.path.realpath(os.path.dirname(output) + "/../device")
-        if os.path.exists(card + "/gpu_busy_percent"):
+    for path in sorted(glob.glob("/sys/class/drm/card*/device/gpu_busy_percent")):  # AMD
+        card = os.path.dirname(path)
+        try:
             temp = next((round(number(p) / 1000) for p in glob.glob(card + "/hwmon/*/temp1_input")), None)
-            return number(card + "/gpu_busy_percent"), temp
-        if os.path.exists("/proc/driver/nvidia"):
-            read = command("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits")
-            try:  # some drivers give the temperature with decimals
-                busy, temp = (round(float(v)) for v in read.split("\n")[0].split(","))
-                return busy, temp
-            except ValueError:
-                return None, None
-    return None, None
+            (cards if glob.glob(card + "/hwmon/*/fan1_input") else built_in).append({"busy": number(path), "temp": temp})
+        except (OSError, ValueError):
+            pass
+    for vendor in glob.glob("/sys/class/drm/card?/device/vendor"):
+        with open(vendor) as f:
+            if f.read().strip() != "0x10de":
+                continue
+        with open(os.path.dirname(vendor) + "/power/runtime_status") as f:
+            if f.read().strip() == "suspended":  # asking would wake it
+                cards.append({"busy": 0, "temp": None})
+                continue
+        read = command("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu", "--format=csv,noheader,nounits")
+        try:  # some drivers give the temperature with decimals
+            busy, temp = (round(float(v)) for v in read.split("\n")[0].split(","))
+            cards.append({"busy": busy, "temp": temp})
+        except ValueError:
+            pass
+        break
+    return [{"kind": "igpu", **c} for c in built_in[:1]] + [{"kind": "dgpu", **c} for c in cards[:1]]
+
+
+_disks = None
+
+
+def disk_busy():
+    """How much of the time since the last look the busiest disk was reading or writing, in percent."""
+    global _disks
+    now, before = {}, _disks
+    with open("/proc/diskstats") as f:
+        for v in map(str.split, f):
+            if os.path.exists(f"/sys/block/{v[2]}/device"):
+                now[v[2]] = int(v[12])
+    _disks = time.monotonic(), now
+    if not before:
+        return None
+    span = (_disks[0] - before[0]) * 1000
+    return max((min(100, round(100 * (t - before[1].get(d, t)) / span)) for d, t in now.items()), default=None)
 
 
 def sensors(chip, kind, label=None):
@@ -191,7 +217,6 @@ def read_speaker():
 def machine():
     temps = [*sensors("coretemp", "temp"), *sensors("k10temp", "temp")]
     fans = [*sensors("applesmc", "fan"), *sensors("acer", "fan")]  # Acer lists the processor's first, then the graphics'
-    gpu_busy, gpu_temp = gpu()
     info = dict(line.split(":") for line in open("/proc/meminfo"))
     free = round(int(info["MemAvailable"].split()[0]) / 1048576, 1)
     st = os.statvfs("/")
@@ -204,9 +229,8 @@ def machine():
         "fans": fans[:2],
         "free": free,
         "disk_free": disk_free,
-        "disk_used": round(100 * (st.f_blocks - st.f_bfree) / max(1, st.f_blocks - st.f_bfree + st.f_bavail)),
-        "gpu": gpu_busy,
-        "gpu_temp": gpu_temp,
+        "disk_busy": disk_busy(),
+        "gpus": gpus(),
         "uptime": read_uptime(),
         "battery": next((number(p) for p in glob.glob("/sys/class/power_supply/BAT*/capacity")), None),
         "speaker": speaker(),
