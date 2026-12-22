@@ -11,8 +11,15 @@ Item {
   property bool shown: false
   property int size: 98      // of the words
   readonly property real part: size / 98
-  readonly property var lines: music ? music.lines : []
-  readonly property bool synced: music !== null && music.lyrics === "synced"
+  // Kept through a pause, so the words are there the moment it plays again instead of being
+  // built anew while the song has already started.
+  property bool holds: true // false: let them go, nothing here is needed now
+  property var kept: null
+  onMusicChanged: if (music !== null) kept = music
+  onHoldsChanged: if (!holds) kept = null
+  readonly property var song: music !== null ? music : holds ? kept : null
+  readonly property var lines: song ? song.lines || [] : []
+  readonly property bool synced: song !== null && song.lyrics === "synced"
   readonly property bool lyrics: synced && lines.length > 0
   readonly property int current: {
     if (!synced) return -1
@@ -71,7 +78,7 @@ Item {
             return line ? view.height * 0.5 - line.y - line.height / 2 : 0
           }
           // Not timed: move through them evenly over the song.
-          var length = stage.music ? stage.music.length : 0
+          var length = stage.song ? stage.song.length : 0
           var spare = Math.max(0, height - view.height * 0.6)
           return view.height * 0.3 - (length > 0 ? spare * Math.min(1, stage.position / length) : 0)
         }

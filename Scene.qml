@@ -15,6 +15,7 @@ Item {
   property var words: null   // what is sung, as a picture, and where it stands
   property vector4d board: Qt.vector4d(0, 0, 1, 1)
   property bool on: false    // the look that is chosen
+  property bool drawAll: false // while it warms: the parts that only show with a song too
   readonly property string side: level ? "wide" : "tall"
 
   component Part: ShaderEffect {
@@ -49,9 +50,12 @@ Item {
     readonly property var grain: grainMap
     vertexShader: Qt.resolvedUrl("shaders/scene.vert.qsb")
   }
+  // Loaded a little after the start even when another look shows, so the first switch here is at once
+  property bool warm: false
+  Timer { interval: 20000; running: true; onTriggered: scene.warm = true }
   component Plate: Image {
     required property string name
-    source: scene.on || status === Image.Ready ? Qt.resolvedUrl("scene/" + name + ".webp") : ""
+    source: scene.on || scene.warm || status === Image.Ready ? Qt.resolvedUrl("scene/" + name + ".webp") : ""
     asynchronous: true
     visible: false
   }
@@ -65,6 +69,7 @@ Item {
   Plate { id: fishShape; name: "fish-shape"; smooth: false }
   Plate { id: fishSkin; name: "fish-skin"; mipmap: true }
   Plate { id: noise; name: "grain"; width: 512; height: 512; visible: true }
+  onReadyChanged: if (scene.world && scene.world.wall) scene.world.wall.probe("scene " + ready)
   readonly property bool ready: [litMap, toneMap, lifeMap, litBelowMap, toneBelowMap, flowMap, bedMap, noise, fishShape, fishSkin].every(function(p) { return p.status === Image.Ready })
   ShaderEffectSource {
     id: grainMap
@@ -119,7 +124,7 @@ Item {
   }
   Part {
     anchors.fill: parent
-    visible: scene.ready && (scene.world.leaps.x >= 0 || scene.world.leaps.z >= 0 || scene.world.leaps2.x >= 0 || scene.world.leaps2.z >= 0)
+    visible: scene.ready && (scene.drawAll || scene.world.leaps.x >= 0 || scene.world.leaps.z >= 0 || scene.world.leaps2.x >= 0 || scene.world.leaps2.z >= 0)
     mesh: GridMesh { resolution: Qt.size(1, 4 * 560 - 1) }
     vertexShader: Qt.resolvedUrl("shaders/leap.vert.qsb")
     fragmentShader: Qt.resolvedUrl("shaders/spray.frag.qsb")

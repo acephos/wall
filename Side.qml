@@ -24,6 +24,7 @@ Item {
   function follow() {
     position = !music ? 0 : music.playing ? Math.max(0, wall.now() - (Date.now() - wall.beganAt < 2500 ? wall.began : music.began)) : music.at
     wall.sidePosition = music && music.length > 0 ? position / music.length : 0
+    wall.sidePosMs = position
   }
   onMusicChanged: follow()
   Connections { target: side.wall.world; enabled: side.music !== null && side.music.playing; function onTChanged() { side.follow() } }
@@ -84,9 +85,11 @@ Item {
     id: air
     active: side.active
     art: side.music ? side.music.art : ""
-    switchAt: side.music ? side.music.artAt - side.wall.skew : 0 // the main wall's moment, by this clock
+    switchAt: side.music && side.music.artAt > 0 ? side.music.artAt - side.wall.skew : 0 // the main wall's moment, by this clock
     on: side.music !== null
     fromX: 1080 + side.wall.gap; fromY: side.wall.conf.drop
+    onSwapped: side.wall.probe("light")
+    onLoaded: function(url) { side.wall.sideReady = url }
   }
   Eyes {
     visible: side.wall.strange
@@ -111,17 +114,17 @@ Item {
     cover: air.source; tint: air.fade
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     level: true
-    sung: side.duet && side.music.lyrics === "synced" && side.music.lines.length > 0
+    sung: side.duet && side.music !== null && side.music.lyrics === "synced" && side.music.lines.length > 0
   }
   Stage {
-    visible: side.wall.staged
+    visible: side.wall.staged || warming !== ""
     anchors.fill: parent
     world: side.wall.world
     look: side.wall.look
     cover: air.source; tint: air.fade
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
     level: true
-    sung: side.duet && side.music.lyrics === "synced" && side.music.lines.length > 0
+    sung: side.duet && side.music !== null && side.music.lyrics === "synced" && side.music.lines.length > 0
     words: saidMap; board: Qt.vector4d(1080 + side.wall.gap + said.x, side.wall.conf.drop + said.y, said.width, said.height)
   }
   Effect {
@@ -211,7 +214,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, 900)
         font.features: ({ "tnum": 1 })
-        text: side.duet ? side.duration(side.second * 1000) + " / " + side.duration(side.music.length)
+        text: side.duet && side.music ? side.duration(side.second * 1000) + " / " + side.duration(side.music.length)
           : side.wall.t(side.wall.bonded ? "linked" : "away").arg(side.wall.conf.peerName)
         font.pixelSize: 34; font.weight: Font.Medium
         opacity: side.wall.bonded ? 1 : 0.6
@@ -230,7 +233,7 @@ Item {
     from: 1080 + side.wall.gap; total: from + nodeX
     nodeX: side.width - side.margin; nodeFirst: false
     linked: side.wall.bonded
-    progress: side.duet && side.music.length > 0 ? side.position / side.music.length : -1
+    progress: side.duet && side.music && side.music.length > 0 ? side.position / side.music.length : -1
     ink: side.wall.ink; accent: side.wall.accent; world: side.wall.world
     cover: air.source; tint: air.fade
   }

@@ -13,12 +13,13 @@ EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 400_000
 CTRL_PORT = 7669
 VALID_LOOKS = {"calm", "eyes", "ribbons", "clockwork", "prism", "mercury", "tectonic", "synapse"}
 mine, peer, pings = {}, {}, []
+words = None   # our song's words, sent once for each song and again to a new connection
 clocks = []    # (how long the answer took, how far their clock is ahead), in ms
 current = None  # the connection to the other wall
 shown = None
 changed = threading.Event()
 sending, telling = threading.Lock(), threading.Lock()
-GONE = {"shown": False, "busy": 0, "waiting": 0, "look": "", "news": None, "music": None}
+GONE = {"shown": False, "busy": 0, "waiting": 0, "look": "", "ready": "", "news": None, "music": None}
 
 
 def text(value, limit):
@@ -39,6 +40,8 @@ def checked(state):
     """Only the fields the wall draws, with the shapes it expects."""
     out = {"shown": state.get("shown") is True, "busy": number(state.get("busy"), 99),
            "waiting": number(state.get("waiting"), 99), "look": text(state.get("look"), 16), "news": None, "music": None}
+    ready = text(state.get("ready"), 500)  # the cover the other wall has loaded
+    out["ready"] = ready if ready.startswith("https://") else ""
     news = state.get("news")
     if isinstance(news, dict):
         out["news"] = {"at": number(news.get("at"), 1e14), "kind": number(news.get("kind"), 2), "x": number(news.get("x"), 1e4)}
@@ -53,6 +56,11 @@ def checked(state):
                         "lyrics": text(music.get("lyrics"), 8),
                         "lines": [verse(line) for line in (music.get("lines") or [])[:400]]}
     return out
+
+
+def lyrics(message):
+    told = message.get("lyrics") or {}
+    return {"lyrics": {"key": text(told.get("key"), 300), "lines": [verse(line) for line in (told.get("lines") or [])[:400]]}}
 
 
 def beats(message):
@@ -99,6 +107,8 @@ def end(connection):
 
 def keep(connection):
     told = None
+    if words:
+        send(connection, words)
     while connection is current:
         # Lyrics make the state long, so it goes only when it changed.
         changed.clear()
@@ -127,10 +137,13 @@ def talk(connection):
             if "beats" in message:
                 say(beats(message))
                 continue
+            if "lyrics" in message:
+                say(lyrics(message))
+                continue
             if "set_look" in message:
                 lk = text(message.get("set_look"), 16)
                 if lk in VALID_LOOKS:
-                    say({"set_look": lk})
+                    say({"set_look": lk, "at": number(message.get("at"), 1e14)})
                 continue
             if "back" in message:
                 took = (time.monotonic() - float(message["back"])) * 1000
@@ -171,12 +184,8 @@ def handle_ctrl(conn):
                 parts = raw.split()
                 lk = parts[1] if len(parts) >= 2 and parts[0] in ("L", "look") else raw
             if lk in VALID_LOOKS:
-                # Immediately update local Wall.qml AND push 20-byte packet to acephos!
+                # The main wall names a moment a little ahead and tells the other wall, so both change together
                 say({"set_look": lk})
-                if current:
-                    send(current, {"set_look": lk})
-                if isinstance(mine, dict):
-                    mine["look"] = lk
                 try:
                     conn.sendall(f"OK {lk}\n".encode())
                 except OSError:
@@ -226,7 +235,7 @@ def call(address, port):
 
 
 def main():
-    global mine
+    global mine, words
     mode, address, port, *rest = sys.argv[1:]
     threading.Thread(target=listen if mode == "listen" else call, args=(address, int(port), *rest), daemon=True).start()
     for line in sys.stdin.buffer:
@@ -238,7 +247,12 @@ def main():
                 continue
             if "set_look" in message:
                 if current:
-                    send(current, {"set_look": text(message["set_look"], 16)})
+                    send(current, {"set_look": text(message["set_look"], 16), "at": number(message.get("at"), 1e14)})
+                continue
+            if "lyrics" in message:
+                words = lyrics(message)
+                if current:
+                    send(current, words)
                 continue
             mine = checked(message)
             changed.set()

@@ -18,6 +18,22 @@ Item {
   readonly property real column: 392
   readonly property bool onRight: wall !== null && wall.look === "mercury"
   readonly property real colX: onRight ? 604 : 84
+  // The words show here only while the other wall is away. While it is there they are not
+  // built at all: laying out a whole song's words costs this machine ~100 ms at every change.
+  readonly property bool alone: wall !== null && wall.tallLayout && !(wall.link.linked && wall.link.shown)
+
+  // The tower and the lake's large clock digits are drawn once, too faint to see, soon after the
+  // wall starts (with the looks in Stage.qml), so the first switch doesn't stop to make them.
+  property bool warming: false
+  Timer { interval: 26700; running: true; onTriggered: { tower.warming = !tower.warming; if (tower.warming) { interval = 300; restart() } } }
+  Row {
+    visible: tower.warming && !tower.onRight
+    opacity: tower.wall !== null && tower.wall.tallLayout ? 0.002 : 1 // the whole tower is faint otherwise
+    Repeater {
+      model: [Font.Bold, Font.Thin]
+      Line { required property int modelData; text: "0123456789:"; font.pixelSize: 150; font.weight: modelData; font.letterSpacing: -6; font.features: ({ "tnum": 1 }); maximumLineCount: 1; elide: Text.ElideNone }
+    }
+  }
 
   component Line: Text {
     textFormat: Text.PlainText
@@ -42,15 +58,15 @@ Item {
   component Face: Item {
     property bool shown: false
     anchors.fill: parent
-    opacity: shown ? 1 : 0
+    opacity: shown || (tower.warming && !tower.wall.tallLayout) ? 1 : 0 // the whole tower is unseen while it warms
     visible: opacity > 0.01
     Behavior on opacity { NumberAnimation { duration: Style.duration(320); easing.type: Easing.OutCubic } }
   }
 
   Face {
     shown: !tower.wall.musicActive
-    Pair { x: tower.onRight ? 604 : 67; width: tower.onRight ? tower.column : implicitWidth; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; y: 62; text: Qt.formatTime(tower.now, "HH"); font.weight: Font.Bold }
-    Pair { x: tower.onRight ? 604 : 67; width: tower.onRight ? tower.column : implicitWidth; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; y: 330; text: Qt.formatTime(tower.now, "mm"); font.weight: Font.Thin }
+    Pair { x: tower.onRight ? 604 : 67; width: tower.column; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; y: 62; text: Qt.formatTime(tower.now, "HH"); font.weight: Font.Bold }
+    Pair { x: tower.onRight ? 604 : 67; width: tower.column; horizontalAlignment: tower.onRight ? Text.AlignRight : Text.AlignLeft; y: 330; text: Qt.formatTime(tower.now, "mm"); font.weight: Font.Thin }
     Column {
       x: tower.colX; y: 640; width: tower.column
       spacing: 4
@@ -145,7 +161,8 @@ Item {
       x: 84; y: 924; width: tower.width - 168; height: 450
       wall: tower.wall
       shown: tower.solo
-      music: tower.playing ? ({ lines: tower.wall.lyricsLines, lyrics: tower.wall.lyricsStatus, length: tower.wall.trackLengthMs }) : null
+      holds: tower.alone
+      music: tower.playing && tower.alone ? ({ lines: tower.wall.lyricsLines, lyrics: tower.wall.lyricsStatus, length: tower.wall.trackLengthMs }) : null
       position: tower.position
       centered: false; size: 72
     }

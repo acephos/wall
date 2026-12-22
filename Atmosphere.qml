@@ -18,14 +18,16 @@ Item {
   property real fromY: 0
   component Cover: Image {
     required property int which
-    anchors.fill: parent
-    sourceSize: Qt.size(412, 412)
-    fillMode: Image.PreserveAspectCrop
+    // Square, its middle across the strip: the same picture as the cover's, so it is fetched once
+    width: 412; height: 412; y: -86
+    sourceSize: Qt.size(544, 544)
     asynchronous: true
     opacity: air.front === which ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(500); easing.type: Easing.OutCubic } }
     onStatusChanged: if (status === Image.Ready && air.front !== which && String(source) === air.art) air.ready()
   }
+  signal swapped()
+  signal loaded(string url)
   property int front: 0
   property string shownArt: ""
   readonly property bool lit: on && shownArt !== ""
@@ -45,7 +47,9 @@ Item {
   }
   onLitChanged: capture()
   onActiveChanged: capture()
-  onOnChanged: if (!on) shownArt = ""
+  // A pause keeps the light, so it comes back at once; after 15 s of silence the next song starts from dark
+  onOnChanged: if (on) forget.stop(); else forget.restart()
+  Timer { id: forget; interval: 15000; onTriggered: if (!air.on) air.shownArt = "" }
   onArtChanged: load()
   Component.onCompleted: load()
   function load() {
@@ -55,8 +59,14 @@ Item {
     else if (back.status === Image.Ready) ready()
   }
   function ready() {
+    loaded(art)
+    if (switchAt <= 0) return // the moment is named once both walls have it
     var wait = switchAt - Date.now()
-    if (wait > 15 && wait < 3000) { swap.interval = wait; swap.restart() } else swap.go()
+    if (wait > 4 && wait < 3000) { swap.interval = wait; swap.restart() } else swap.go()
+  }
+  onSwitchAtChanged: {
+    var back = front === 0 ? b : a
+    if (switchAt > 0 && art !== "" && art !== shownArt && back.status === Image.Ready && String(back.source) === art) ready()
   }
   Timer {
     id: swap
@@ -67,6 +77,7 @@ Item {
       air.front = 1 - air.front
       air.shownArt = air.art
       air.capture()
+      air.swapped()
     }
   }
 

@@ -71,12 +71,34 @@ Item {
   readonly property real lineY: 1176 // where the line between the walls crosses the main one
   readonly property real gap: 54     // between the two pictures, in the same units
 
-  property var link: ({ linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", skew: 0, news: null, music: null })
+  property var link: ({ linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", ready: "", skew: 0, news: null, music: null })
   // All 8 dual-monitor looks: calm, eyes, ribbons, clockwork, prism, mercury, tectonic, synapse.
   // The main wall decides for both; overrideLook allows sub-millisecond live switching from apportd.
   property string told: ""
   property string overrideLook: ""
-  readonly property string look: side && told ? told : (overrideLook !== "" ? overrideLook : conf.look)
+  // A new look is taken on both walls at one moment a little ahead (LEAD ms), named by the main
+  // wall: what travels between them, and how busy each is, then no longer shows as one before the other.
+  readonly property int lookLead: 200
+  readonly property string chosenLook: overrideLook !== "" ? overrideLook : conf.look
+  property string shownLook: ""
+  readonly property string look: side ? (told || conf.look) : (shownLook || chosenLook)
+  onChosenLookChanged: {
+    if (side || !shownLook) return
+    var at = Date.now() + (link.linked ? lookLead : 0)
+    send({ set_look: chosenLook, at: at })
+    probe("looksend " + chosenLook + " " + at)
+    lookTurn.take(chosenLook, at)
+  }
+  Timer {
+    id: lookTurn
+    property string next: ""
+    function take(name, at) { // at: by the main wall's clock
+      next = name
+      var wait = at - root.now()
+      if (wait > 4 && wait < 1000) { interval = wait; restart() } else { stop(); triggered() }
+    }
+    onTriggered: { root.probe("turn " + next); if (root.side) root.told = next; else root.shownLook = next }
+  }
   readonly property bool strange: look === "eyes"
   readonly property bool pour: look === "ribbons" // made for a tall monitor beside a wide one
   readonly property bool staged: look === "clockwork" || look === "prism" || look === "mercury" || look === "tectonic" || look === "synapse"
@@ -87,7 +109,9 @@ Item {
   // it stays silent does this wall go back to standing on its own.
   property bool bonded: false
   onLinkChanged: {
-    if (link.look) told = link.look
+    probeLink()
+    if (!side && link.ready) armArt()
+    if (link.look && link.look !== told && !lookTurn.running) told = link.look
     if (link.linked && Math.abs(link.skew - skew) > 3) skew = link.skew
     if (link.linked) { apart.stop(); bonded = true }
     else if (bonded && !apart.running) apart.start()
@@ -98,13 +122,18 @@ Item {
     busy: feed.agents.total,
     waiting: feed.agents.active.filter(function(chat) { return chat.waiting }).length,
     look: side ? "" : look,
+    ready: side ? sideReady : "",
     news: world.mine,
     music: musicActive ? {
       title: trackTitle, artist: trackArtist, art: displayArtUrl, artAt: artAt, length: trackLengthMs, playing: playerIsPlaying,
       began: startMs, at: playerIsPlaying ? 0 : livePosMs,
-      lyrics: hasLyrics ? lyricsStatus : "", lines: hasLyrics ? lyricsLines : []
+      lyrics: hasLyrics ? lyricsStatus : ""
     } : null
   })
+  // The words go on their own, once for each song: the state above changes with every pause and
+  // goes at once, and the words would make it long to write, check and read on both machines.
+  readonly property string lyricsLink: side ? "" : JSON.stringify({ lyrics: { key: lyricsTrackKey, lines: lyricsStatus === "synced" ? lyricsLines : [] } })
+  property var peerLines: [] // the main wall's words, on the side wall
   // Both walls are up, so a song is shown across the two of them. On its own,
   // the main wall shows all of it.
   readonly property bool duet: musicActive && link.linked && link.shown
@@ -112,23 +141,40 @@ Item {
   readonly property bool songAcross: side ? link.music !== null && link.shown : duet
   property var songBar: null // the progress bar in view on the main wall
   readonly property bool songLight: side ? link.music !== null : musicActive
-  onLinkStateChanged: if (linkProcess.running) linkProcess.write(linkState + "\n")
+  // Written at once: the words first, so the other wall has them when the state says they are there
+  property string sentState: ""
+  property string sentLyrics: ""
+  function writeLink() {
+    if (!linkProcess.running) return
+    if (lyricsLink && lyricsLink !== sentLyrics) { sentLyrics = lyricsLink; linkProcess.write(lyricsLink + "\n") }
+    if (linkState !== sentState) { sentState = linkState; linkProcess.write(linkState + "\n") }
+  }
+  onLinkStateChanged: writeLink()
+  onLyricsLinkChanged: writeLink()
   Process {
     id: linkProcess
     running: root.conf.peer !== ""
     stdinEnabled: true
     command: ["python3", "-I", decodeURIComponent(String(Qt.resolvedUrl("link.py")).replace("file://", ""))]
       .concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
-    onStarted: write(root.linkState + "\n")
+    onStarted: { root.sentState = ""; root.sentLyrics = ""; root.writeLink() }
     stdout: SplitParser {
       onRead: function(line) {
         try {
           var message = JSON.parse(line)
           if (message.set_look) {
-            if (root.side) root.told = message.set_look
-            else root.overrideLook = message.set_look
+            if (!root.side) root.overrideLook = message.set_look // from apportd: the main wall names the moment
+            else if (message.at) { root.probe("lookmsg " + message.set_look + " " + Math.round(message.at - root.now())); lookTurn.take(message.set_look, message.at) }
+            else root.told = message.set_look
             return
           }
+          if (message.lyrics) {
+            root.peerLines = message.lyrics.lines || []
+            var was = root.link
+            if (was.music) root.link = Object.assign({}, was, { music: Object.assign({}, was.music, { lines: root.peerLines }) })
+            return
+          }
+          if (message.music) message.music.lines = root.peerLines
           if (message.beats) {
             message.beats.forEach(world.hear)
             root.began = message.began
@@ -140,7 +186,7 @@ Item {
       }
     }
     onExited: {
-      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", skew: 0, news: null, music: null }
+      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", ready: "", skew: 0, news: null, music: null }
       linkRetry.start()
     }
   }
@@ -151,6 +197,42 @@ Item {
   // One clock for both walls: the main machine's. link.py finds how far off ours is.
   property real skew: 0
   function now() { return side ? Date.now() + skew : Date.now() }
+  // Timing probes ("probe": true in wall.json): when each wall did what, by the main wall's clock,
+  // and when that first reached the screen, in the journal as "wallprobe".
+  readonly property bool probing: conf.probe === true
+  property var probed: []
+  function probe(what) {
+    if (!probing) return
+    var at = Math.round(now())
+    console.log("wallprobe " + (side ? "side " : "main ") + at + " " + what)
+    probed = probed.concat([what])
+  }
+  Connections {
+    target: root
+    enabled: root.probing
+    function onLookChanged() { root.probe("look " + root.look) }
+    function onMusicActiveChanged() { if (!root.side) root.probe("music " + root.musicActive) }
+    function onPlayerIsPlayingChanged() { if (!root.side) root.probe("playing " + root.playerIsPlaying) }
+    function onTrackKeyChanged() { if (!root.side) root.probe("track " + root.trackTitle) }
+    function onLyricsStatusChanged() { if (!root.side) root.probe("lyrics " + root.lyricsStatus) }
+    function onDisplayArtUrlChanged() { root.probe("pick " + Math.round(root.artAt - Date.now())) }
+  }
+  property int sidePosMs: 0
+  Timer {
+    interval: 1000; repeat: true
+    running: root.probing && (root.side ? !!(root.link.music && root.link.music.playing) : root.playerIsPlaying)
+    onTriggered: root.probe("pos " + (root.side ? root.sidePosMs : root.livePosMs))
+  }
+  property var lastMusic: null
+  function probeLink() {
+    if (!side || !probing) return
+    var m = link.linked ? link.music : null, was = lastMusic
+    if (!!m !== !!was) probe("music " + !!m)
+    if (m && was && m.title !== was.title) probe("track " + m.title)
+    if (m && (!was || m.playing !== was.playing)) probe("playing " + m.playing)
+    if (m && (!was || m.lyrics !== was.lyrics)) probe("lyrics " + (m.lyrics || "none"))
+    lastMusic = m
+  }
   property real sungHeight: 100
   property bool singing: false // a line of the lyrics is being sung now
   property real sidePosition: 0 // the song's, as the side wall follows it
@@ -254,19 +336,53 @@ Item {
   property string lyricsCover: ""
   // Only render lyrics when genuinely time-synced; untimed ("plain") lyrics
   // fall back gracefully to the full-bleed visuals / hero album showcase.
-  readonly property bool hasLyrics: lyricsStatus === "synced" && lyricsLines.length > 0
+  // Only the playing song's: the next one's name comes in parts, and the last words must not show under it
+  readonly property bool hasLyrics: lyricsStatus === "synced" && lyricsLines.length > 0 && lyricsTrackKey === trackKey
   // The cover shown. At a new song it waits a moment for lyrics.py's cover, so the picture changes once and
   // not twice; then both walls change to it at artAt, by this clock, once each has it loaded.
+  // The player's own cover is the album's, square, and comes with the song, so it is taken at once;
+  // only for a video's frame (or none) does it wait up to 0.9 s for lyrics.py's. Then the walls
+  // load it behind what they show, and when both have it the main wall names the moment (artAt,
+  // 0 until then) a few ms ahead, and both change to it together. A pause keeps it, so it is
+  // back at once; after 15 s of silence it is let go.
   property string displayArtUrl: ""
   property double artAt: 0
+  property double pickedAt: 0
+  property string coverReady: "" // what this wall has loaded, for the cover and for its light
+  property string lightReady: ""
+  property string sideReady: ""  // on the side wall: what its light has loaded, told to the main wall
+  function squareArt(url) { return url.indexOf("https://") === 0 && url.indexOf("i.ytimg.com") < 0 && url.indexOf("ytimg.com/vi") < 0 }
   function pickArt() {
-    var best = lyricsCover || mprisArtUrl
-    if (!musicActive) { displayArtUrl = ""; return }
-    if (best && best !== displayArtUrl) { artAt = Date.now() + 600; displayArtUrl = best }
+    if (side) return
+    if (!musicActive) { if (displayArtUrl) forgetArt.restart(); return }
+    forgetArt.stop()
+    var best = squareArt(mprisArtUrl) ? mprisArtUrl : (lyricsCover || mprisArtUrl)
+    if (best && best !== displayArtUrl) { artAt = 0; pickedAt = Date.now(); displayArtUrl = best; armArt() }
   }
+  function armArt() {
+    if (side || artAt > 0 || !displayArtUrl) return
+    var url = displayArtUrl, mine = lightReady === url && coverReady === url, theirs = !duet || link.ready === url
+    // The other wall is waited for up to 1.5 s, this one (which has to show it) up to 6 s;
+    // one that does not load is not waited for.
+    var waited = Date.now() - pickedAt, limit = mine ? 1500 : 6000
+    if ((mine && theirs) || waited >= limit) {
+      armLate.stop()
+      artAt = Date.now() + (duet ? Math.min(200, Math.max(100, link.ms * 2 + 60)) : 0) // the other wall hears of it in time
+    } else {
+      armLate.interval = Math.max(20, limit - waited)
+      armLate.restart()
+    }
+  }
+  Timer { id: armLate; interval: 1500; onTriggered: root.armArt() }
+  Timer { id: forgetArt; interval: 15000; onTriggered: if (!root.musicActive) { root.displayArtUrl = ""; root.artAt = 0 } }
+  onCoverReadyChanged: armArt()
+  onLightReadyChanged: armArt()
   Timer { id: artWait; interval: 900; onTriggered: root.pickArt() }
-  onLyricsCoverChanged: if (lyricsCover) { artWait.stop(); pickArt() }
-  onMprisArtUrlChanged: if (!artWait.running) pickArt()
+  onLyricsCoverChanged: if (lyricsCover && artWait.running) { artWait.stop(); pickArt() } else if (lyricsCover && !squareArt(mprisArtUrl)) pickArt()
+  onMprisArtUrlChanged: {
+    if (squareArt(mprisArtUrl)) { artWait.stop(); pickArt() }
+    else if (!artWait.running && !lyricsCover) artWait.restart()
+  }
   onLyricsStatusChanged: if (lyricsStatus !== "loading" && artWait.running) { artWait.stop(); pickArt() }
 
   // Smooth local playback position clock anchored to MPRIS
@@ -291,7 +407,7 @@ Item {
   function start() {
     if (side) return
     began = Math.round(anchorWallMs - anchorPosMs)
-    if (Math.abs(began - startMs) > 1500) startMs = began
+    if (Math.abs(began - startMs) > 120) startMs = began
   }
 
   function syncPosition(force) {
@@ -313,7 +429,7 @@ Item {
   }
 
   readonly property int activeLineIndex: {
-    if (lyricsStatus !== "synced" || lyricsLines.length === 0) return -1
+    if (!hasLyrics) return -1
     var target = livePosMs + 200
     var lines = lyricsLines // read once, this runs for every frame
     var idx = -1
@@ -325,12 +441,7 @@ Item {
   }
 
   function updateLyricsForTrack() {
-    if (!musicActive || !trackKey) {
-      lyricsProcess.running = false
-      lyricsTrackKey = ""
-      lyricsStatus = "none"
-      lyricsLines = []
-      lyricsCover = ""
+    if (!musicActive || !trackKey) { // kept: the same song again shows them at once
       return
     }
     syncPosition(true)
@@ -354,14 +465,17 @@ Item {
   }
 
   Component.onCompleted: {
+    shownLook = chosenLook
     if (playerIsPlaying) pauseHold = true
     updateLyricsForTrack()
   }
   onTrackKeyChanged: {
     if (playerIsPlaying) playedTitle = trackTitle
-    if (displayArtUrl) artWait.restart(); else pickArt()
-    updateLyricsForTrack()
+    if (!musicActive) return
+    if (squareArt(mprisArtUrl) || !displayArtUrl) pickArt(); else artWait.restart()
+    lyricsKick.restart() // a skip names the title, artist and length one by one: ask once, for all of them
   }
+  Timer { id: lyricsKick; interval: 40; onTriggered: root.updateLyricsForTrack() }
 
   onPlayerIsPlayingChanged: {
     if (playerIsPlaying) {
@@ -433,7 +547,7 @@ Item {
       }
     }
     onExited: function(code) {
-      if (code !== 0 && root.lyricsStatus === "loading") {
+      if (code !== 0 && !running && root.lyricsStatus === "loading") { // not the one stopped for the next song
         root.lyricsLines = []
         root.lyricsStatus = "none"
       }
@@ -523,8 +637,17 @@ Item {
       else if (back.status === Image.Ready) ready()
     }
     function ready() {
+      root.coverReady = artUrl
+      if (root.artAt <= 0) return // the moment is named once both walls have it
       var wait = root.artAt - Date.now()
-      if (wait > 15 && wait < 3000) { artSwap.interval = wait; artSwap.restart() } else artSwap.go()
+      if (wait > 4 && wait < 3000) { artSwap.interval = wait; artSwap.restart() } else artSwap.go()
+    }
+    Connections {
+      target: root
+      function onArtAtChanged() {
+        var back = artBox.front === 0 ? artB : artA
+        if (root.artAt > 0 && artBox.artUrl !== artBox.shownUrl && back.status === Image.Ready && String(back.source) === artBox.artUrl) artBox.ready()
+      }
     }
     Timer {
       id: artSwap
@@ -534,6 +657,7 @@ Item {
         if (back.status !== Image.Ready || String(back.source) !== artBox.artUrl) return
         artBox.front = 1 - artBox.front
         artBox.shownUrl = artBox.artUrl
+        root.probe("cover")
       }
     }
 
@@ -548,7 +672,7 @@ Item {
 
     Image {
       id: artA
-      sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
+      sourceSize: Qt.size(544, 544) // as the player gives it, and the same everywhere: one download for all
       asynchronous: true
       smooth: true
       visible: false
@@ -556,7 +680,7 @@ Item {
     }
     Image {
       id: artB
-      sourceSize: Qt.size(Math.max(256, Math.round(artBox.width)), Math.max(256, Math.round(artBox.height)))
+      sourceSize: Qt.size(544, 544) // as the player gives it, and the same everywhere: one download for all
       asynchronous: true
       smooth: true
       visible: false
@@ -745,6 +869,18 @@ Item {
       WlrLayershell.namespace: "acephos-wall"
       WlrLayershell.layer: WlrLayer.Top
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+      Item {
+        id: probeHook
+        Connections {
+          target: root.probing && panel.modelData.name === root.monitor ? probeHook.Window.window : null
+          enabled: root.probed.length > 0
+          function onFrameSwapped() {
+            var at = Math.round(root.now()), done = root.probed
+            root.probed = []
+            for (var i = 0; i < done.length; i++) console.log("wallprobe " + (root.side ? "side " : "main ") + at + " shown " + done[i])
+          }
+        }
+      }
 
       // The painting, its paint still running
       Image {
@@ -770,9 +906,11 @@ Item {
         id: air
         visible: !root.side
         active: !root.side && panel.visible
-        art: root.musicActive ? root.displayArtUrl : ""
+        art: root.displayArtUrl
         switchAt: root.artAt
         on: root.musicActive
+        onSwapped: root.probe("light")
+        onLoaded: function(url) { root.lightReady = url }
       }
 
       Loader {
@@ -801,7 +939,7 @@ Item {
             cover: air.source; tint: air.fade
           }
           Stage {
-            visible: root.staged
+            visible: root.staged || warming !== ""
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
@@ -1024,8 +1162,12 @@ Item {
         Still { of: dial; still: idle.resting && root.calm; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
+        // Kept while another look is up, hidden: making it anew cost ~200 ms at each switch back.
         Loader {
-          active: root.tallLayout
+          id: towerLoader
+          active: root.tallLayout || !root.side
+          visible: root.tallLayout || (item !== null && item.warming)
+          opacity: root.tallLayout ? 1 : 0.002 // drawn once, unseen, while it warms
           anchors.fill: parent
           sourceComponent: Tower { wall: root; now: clock.date; playing: root.musicActive; solo: root.solo; position: root.livePosMs; title: root.trackTitle; artist: root.trackArtist }
         }
@@ -1039,7 +1181,7 @@ Item {
         RoundedArt {
           x: root.look === "mercury" ? 604 : (root.tallLayout ? 84 : (1080 - width) / 2); y: root.tallLayout ? 84 : 424; width: root.tallLayout ? 392 : 520; height: width
           cornerRadius: root.tallLayout ? 10 : 28
-          artUrl: root.musicActive ? root.displayArtUrl : ""
+          artUrl: root.displayArtUrl
           opacity: root.duet || (root.tallLayout && root.musicActive) ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }

@@ -53,6 +53,20 @@ few ms. `ear.c` also finds where the song is: players tell it about once a
 second, so what counts is the moment it changes. If a speaker is later than it
 says, `wall sync MS` in `wall.json` moves effects and lyrics together.
 
+Both walls change together. `link.py` sends the main wall's state the moment it
+changes (a pause reaches the other wall in about 15 ms), and the words of a song
+go on their own, once for each song, ahead of the state that says they are there.
+A switch of look is not shown at once: the main wall names a moment 200 ms ahead
+(`set_look` with `at`, by the main machine's clock) and both walls turn then, to
+within a frame. A new cover is fetched at 544 px once for every use of it; each
+wall says when it has it (`ready`), and the main wall then names `artAt`, a moment
+for both to cross over to it (it waits up to 1.5 s for the other wall, 6 s for its own). A pause keeps
+the cover, its light and the words, so a song comes back at once; after 15 s of
+silence they go. Soon after the wall starts every look is drawn once, too faint to
+see (`warming` in `Stage.qml`, `Tower.qml`), so even the first switch to one does
+not stop to load it. `"probe": true` in `wall.json` logs when each wall did and
+showed what, by the main clock (`wallprobe` in the journal).
+
 The eyes move by `kick`, `snap`, `loud` and `voice`; their lyrics are sung word
 by word in the great mouth. `lyrics.py` takes the times from BetterLyrics,
 lrc.red, YouTube Music (the very recording that plays) or LRCLIB.
@@ -110,7 +124,7 @@ over the whole lake as chop and broken rings; foam stays at its foot, lather boi
 and a few streaks torn away within some 60 m. Mist lies on the far water in two banks, a far one of
 small slow puffs against the shore and a nearer one of larger, faster billows. A new cover loads
 behind the shown one (`Atmosphere.qml`, `RoundedArt`) and both walls cross over to it at `artAt`, a
-moment the main wall picks; at a new song it waits up to 0.9 s for lyrics.py's cover, so it changes once. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
+moment the main wall picks once both have it; a cover that is not square waits up to 0.9 s for lyrics.py's, so it changes once. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
 the near shore is soft, the fall sharp. The fall glows in threads that run down with the water; mist boils up
 from its foot, hidden by what stands nearer (the land maps' distance, `tone` alpha).
 
