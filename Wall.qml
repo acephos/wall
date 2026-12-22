@@ -61,9 +61,9 @@ Item {
 
   // ~/.config/omarchy/wall.json pairs this wall with the one on the next
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
-  // "port", "drop"}. Without it, this is a main wall on its own.
+  // "port", "drop"} and more, see README.md. Without it, this is a main wall on its own.
   property var conf: {
-    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm", sync: 0, monitor: "" }
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm", sync: 0, monitor: "", picture: "" }
     try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
   }
   FileView { id: confFile; path: Quickshell.env("WALL_CONF") || Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
