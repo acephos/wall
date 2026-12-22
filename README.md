@@ -20,6 +20,7 @@ screen arrives on the other.
 - **Changes together.** Songs, covers and looks switch at an agreed moment on both screens, typically within 40 ms.
 - **Takes the color of the cover.** The aurora, the lake and the line between the screens turn to match the album.
 - **Keeps an eye on things.** Clock, weather, temperatures, fans, memory and disks of both computers, and what your [T3 Code](https://t3.codes) agents are doing.
+- **Follows the work.** A build or a render on either computer fills the line that runs across both screens, and ends in a wave over both.
 - **Steps aside.** It lives on the empty desktop. Open a window on one screen and the other carries on by itself.
 
 ## Eight looks

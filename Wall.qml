@@ -124,12 +124,19 @@ Item {
     look: side ? "" : look,
     ready: side ? sideReady : "",
     news: world.mine,
+    jobs: feed.work ? feed.work.jobs : [],
+    failed: failedHere,
     music: musicActive ? {
       title: trackTitle, artist: trackArtist, art: displayArtUrl, artAt: artAt, length: trackLengthMs, playing: playerIsPlaying,
       began: startMs, at: playerIsPlaying ? 0 : livePosMs,
       lyrics: hasLyrics ? lyricsStatus : ""
     } : null
   })
+  // Builds, tests and renders on either machine, the longest running first
+  readonly property var jobs: (feed.work ? feed.work.jobs : []).concat(link.linked && link.jobs ? link.jobs : []).sort(function(a, b) { return a.began - b.began })
+  readonly property var job: jobs.length > 0 ? jobs[0] : null
+  readonly property string failedHere: feed.work && feed.work.ended && !feed.work.ended.ok ? feed.work.ended.name : ""
+  readonly property string failed: failedHere || (link.linked && link.failed ? link.failed : "")
   // The words go on their own, once for each song: the state above changes with every pause and
   // goes at once, and the words would make it long to write, check and read on both machines.
   readonly property string lyricsLink: side ? "" : JSON.stringify({ lyrics: { key: lyricsTrackKey, lines: lyricsStatus === "synced" ? lyricsLines : [] } })
@@ -186,7 +193,7 @@ Item {
       }
     }
     onExited: {
-      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", ready: "", skew: 0, news: null, music: null }
+      root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", ready: "", skew: 0, news: null, music: null, jobs: [], failed: "" }
       linkRetry.start()
     }
   }
@@ -1069,7 +1076,15 @@ Item {
               RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: 20
+                JobText { // without the side wall the words stand here, in place of the date
+                  id: work
+                  visible: shown && !root.bonded
+                  wall: root; active: visible
+                  room: 740
+                }
+                Item { visible: work.visible; Layout.fillWidth: true }
                 Label {
+                  visible: !work.visible
                   Layout.fillWidth: true
                   text: clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
                   font.pixelSize: 44; font.weight: Font.Medium
@@ -1197,6 +1212,18 @@ Item {
           progress: root.duet && root.trackLengthMs > 0 ? root.livePosMs / root.trackLengthMs : -1
           ink: root.ink; accent: root.accent; world: root.world
           cover: air.source; tint: air.fade
+        }
+
+        JobLine {
+          y: root.lineY - 1; width: parent.width
+          wall: root; total: root.bonded ? 1080 + root.gap + 2160 - 84 : 1080 - 84
+          visible: opacity > 0.01 && !root.pour && !root.musicActive
+        }
+
+        JobText { // the looks with the time at the top have no date row above the line
+          x: 84; y: root.lineY - (root.pour ? 212 : 96)
+          visible: shown && root.tallLayout && !root.bonded && !root.musicActive
+          wall: root; active: visible; room: 912
         }
 
         Binding { target: root; property: "songBar"; value: root.hasLyrics ? lyricsBar : coverBar }

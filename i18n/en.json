@@ -34,5 +34,11 @@
   "delay": "%1 ms",
   "battery": "Battery",
   "gpu": "GPU",
-  "diskUsed": "Disk used"
+  "diskUsed": "Disk used",
+  "building": "Building %1",
+  "testing": "Testing %1",
+  "rendering": "Rendering %1",
+  "running": "Running %1",
+  "failed": "%1 failed",
+  "ofAbout": "%1 of about %2"
 }

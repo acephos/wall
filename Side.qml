@@ -193,8 +193,14 @@ Item {
   Item {
     x: side.margin; width: side.width - 2 * side.margin
     y: side.lineY - 96 - side.rise + (side.wall.pour && side.duet ? 26 : 0); height: 53
+    JobText { // a build, a test or a render on either machine; JobLine fills the line below it
+      id: work
+      wall: side.wall; active: side.active
+      anchors.verticalCenter: parent.verticalCenter
+      x: side.wall.tallLayout && !side.joined && !side.duet ? 420 : 0
+    }
     Label {
-      visible: !side.duet
+      visible: !side.duet && !work.shown
       anchors.verticalCenter: parent.verticalCenter
       x: side.wall.tallLayout && !side.joined ? 420 : 0 // beside the time
       text: side.joined ? side.wall.conf.name : clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
@@ -236,6 +242,14 @@ Item {
     progress: side.duet && side.music && side.music.length > 0 ? side.position / side.music.length : -1
     ink: side.wall.ink; accent: side.wall.accent; world: side.wall.world
     cover: air.source; tint: air.fade
+  }
+
+  JobLine {
+    y: side.lineY - 1; width: side.width
+    wall: side.wall
+    start: side.wall.bonded ? 93 : side.margin
+    from: side.wall.bonded ? 1080 + side.wall.gap : 0; total: from + side.width - side.margin
+    visible: opacity > 0.01 && !side.wall.pour && !side.duet
   }
 
   // This machine's chats — cleanly below the reactive LinkLine with zero overlap

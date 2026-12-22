@@ -244,6 +244,24 @@ def note():
         return ""
 
 
+def work():
+    """Builds and other long jobs that run here, from the file their queue keeps (see docs/how-it-works.md)."""
+    try:
+        with open(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}") + "/duo/now.json") as f:
+            told = json.load(f)
+        now = time.time() * 1000
+        jobs = [{"name": clean(j["name"], 28), "kind": j["kind"], "began": int(j["began"]), "expect": int(j["expect"])}
+                for j in told["jobs"] if now - j["began"] > 2500 and os.path.exists(f"/proc/{int(j['pid'])}")]
+        end = told.get("ended")
+        # Short ones come and go unseen
+        if end and (end["at"] - end["began"] < 10_000 or now - end["at"] > 60_000):
+            end = None
+        return {"jobs": sorted(jobs, key=lambda j: j["began"])[:4],
+                "ended": end and {"name": clean(end["name"], 28), "at": int(end["at"]), "ok": end["ok"] is True}}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"jobs": [], "ended": None}
+
+
 state, last, due = {"agents": {"active": [], "total": 0, "last": "", "today": 0}, "weather": {}, "machine": {}}, "", {}
 while True:
     for key, read, every in (("agents", agents, 2), ("machine", machine, 8), ("weather", weather, 900)):
@@ -258,6 +276,7 @@ while True:
                 continue
             state[key] = fresh
     state["note"] = note()
+    state["work"] = work()
     state["wallpaper"] = os.path.realpath(WALLPAPER)
     line = json.dumps(state)
     if line != last:

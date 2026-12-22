@@ -19,7 +19,7 @@ current = None  # the connection to the other wall
 shown = None
 changed = threading.Event()
 sending, telling = threading.Lock(), threading.Lock()
-GONE = {"shown": False, "busy": 0, "waiting": 0, "look": "", "ready": "", "news": None, "music": None}
+GONE = {"shown": False, "busy": 0, "waiting": 0, "look": "", "ready": "", "news": None, "music": None, "jobs": [], "failed": ""}
 
 
 def text(value, limit):
@@ -45,6 +45,9 @@ def checked(state):
     news = state.get("news")
     if isinstance(news, dict):
         out["news"] = {"at": number(news.get("at"), 1e14), "kind": number(news.get("kind"), 2), "x": number(news.get("x"), 1e4)}
+    out["jobs"] = [{"name": text(job.get("name"), 28), "kind": text(job.get("kind"), 9), "began": number(job.get("began"), 1e14),
+                    "expect": number(job.get("expect"), 1e9)} for job in (state.get("jobs") or [])[:4]]
+    out["failed"] = text(state.get("failed"), 28)
     music = state.get("music")
     if isinstance(music, dict):
         art = text(music.get("art"), 500)

@@ -27,7 +27,7 @@ Item {
   onNewsChanged: follow()
   property real bond: wall.bonded ? 1 : 0
   readonly property vector2d touch: Qt.vector2d(1080 + wall.gap / 2, 700)
-  property real energy: Math.min(1, (wall.feed.agents.total + wall.link.busy) / 4)
+  property real energy: Math.min(1, (wall.feed.agents.total + wall.link.busy + wall.jobs.length) / 4)
   // Somebody waits for an answer, on either machine: the eyes will not let go.
   property real alarm: wall.feed.agents.active.some(function(chat) { return chat.waiting }) || wall.link.waiting > 0 ? 1 : 0
   property real song: wall.songLight && (wall.songAcross || !wall.side) ? 1 : 0
@@ -67,6 +67,7 @@ Item {
 
   property int seenTotal: -1
   property int seenWaiting: 0
+  property real seenEnd: 0
   Connections {
     target: world.wall
     function onFeedChanged() {
@@ -79,6 +80,12 @@ Item {
       }
       world.seenTotal = agents.total
       world.seenWaiting = waiting
+      // A job that ended here: gold when it worked, rose when it failed
+      var ended = world.wall.feed.work ? world.wall.feed.work.ended : null
+      if (ended && ended.at !== world.seenEnd) {
+        if (Date.now() - ended.at < 8000) world.tell(ended.ok ? 1 : 2, here)
+        world.seenEnd = ended.at
+      }
     }
   }
   readonly property bool met: bond === 1
@@ -309,7 +316,7 @@ Item {
   }
   Timer {
     // Quick while something crosses the screens, calm in between
-    readonly property bool crossing: world.wall.lively || world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
+    readonly property bool crossing: world.wall.lively || (world.wall.job !== null && world.song === 0) || world.wave || world.news.z >= 0 || (world.bond > 0 && world.bond < 1) || (world.bond === 1 && world.song === 0 && world.pulse >= 0)
     interval: Math.round(1000 / (crossing ? world.wall.conf.fast : world.wall.conf.fps)); repeat: true; triggeredOnStart: true
     running: world.running && Style.duration(100) > 0
     onTriggered: world.tick()
