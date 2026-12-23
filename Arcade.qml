@@ -22,6 +22,7 @@ Item {
   readonly property real ground: 182
   readonly property color cream: "#fff6e0"
   readonly property color gold: "#ffc94f"
+  readonly property color dusk: "#8d7fc4"
   readonly property color lilac: "#b7a5f2"
   readonly property color cyan: "#62e4ff"
   readonly property color rose: "#ff4d7d"
@@ -520,60 +521,68 @@ Item {
       anchors.bottom: parent.bottom; anchors.bottomMargin: 54
       spacing: 6
       Row { spacing: 0; opacity: noteBox.visible ? 0 : 1; bottomPadding: 14; Repeater { model: 38; Rectangle { required property int index; width: 24; height: 6; color: index % 2 ? "transparent" : "#3a2b78" } } }
-      Column { // the plans are the party: what is left of each is its strength and its magic
-        visible: arcade.wall.plans.length > 0
-        bottomPadding: 8
+      Column { // the plans are the party: what is left of the session is its strength, of the week its magic
+        visible: arcade.members.length > 0
+        bottomPadding: 12
+        Item {
+          width: 912; height: 30
+          Words { x: 264; dots: 2; text: arcade.tr("session"); color: arcade.dusk }
+          Words { x: 600; dots: 2; text: arcade.tr("weekly"); color: arcade.dusk }
+        }
         Repeater {
-          model: ScriptModel { values: arcade.wall.rows(arcade.wall.plans.slice(0, 4)) }
-          Row {
+          model: ScriptModel { values: arcade.wall.rows(arcade.members) }
+          Item {
             id: member
             required property string modelData
-            readonly property var plan: JSON.parse(modelData)[1]
-            height: 54; spacing: 30
-            opacity: plan.old ? 0.55 : 1
-            Words { width: 234; text: member.plan.name; color: arcade.lilac }
+            readonly property var it: JSON.parse(modelData)[1]
+            width: 912; height: it.of ? 72 : 48
+            opacity: it.old ? 0.55 : 1
+            Words { width: 252; text: member.it.name }
+            Words { y: 40; width: 252; dots: 2; text: member.it.of; color: arcade.dusk }
             Repeater {
-              model: member.plan.parts
+              model: member.it.parts
               Item {
                 id: strength
                 required property var modelData
                 required property int index
                 readonly property int rest: arcade.wall.planLeft(modelData)
-                width: 309; height: 54
-                Bar { y: 9; width: 144; cells: 8; value: strength.rest / 100; fill: strength.rest <= 10 ? arcade.rose : strength.index ? "#4bb0ff" : "#7dff8a" }
-                Words { y: 25; width: 174; dots: 2; text: arcade.wall.planPart(strength.modelData); color: arcade.lilac }
-                Words { x: 144; width: 93; horizontalAlignment: Text.AlignRight; text: Commons.I18n.formatNumber(strength.rest) + "%"; color: strength.rest <= 10 ? arcade.rose : arcade.cream }
-                Words { x: 237; width: 72; horizontalAlignment: Text.AlignRight; text: arcade.wall.planUntil(strength.modelData, true); color: arcade.lilac }
+                x: 264 + 336 * index; width: 312; height: 48
+                Bar { y: 17; width: 144; cells: 8; value: strength.rest / 100; fill: strength.rest <= 10 ? arcade.rose : strength.index ? "#4bb0ff" : "#7dff8a" }
+                Words { x: 144; width: 96; horizontalAlignment: Text.AlignRight; text: Commons.I18n.formatNumber(strength.rest) + "%"; color: strength.rest <= 10 ? arcade.rose : arcade.cream }
+                Words { x: 246; y: 12; width: 66; dots: 2; horizontalAlignment: Text.AlignRight; text: arcade.wall.planUntil(strength.modelData, true); color: arcade.dusk }
               }
             }
           }
         }
       }
       Grid {
-        columns: 2; columnSpacing: 36; rowSpacing: 6
+        columns: 3; columnSpacing: 36; rowSpacing: 0
         Repeater {
           model: ScriptModel { values: arcade.wall.rows(arcade.meters) }
           Row {
             id: meter
             required property string modelData
             readonly property var it: JSON.parse(modelData)[1]
-            width: 438; height: 48; spacing: 12
-            Words { width: 96; text: meter.it.name; color: arcade.lilac }
-            Bar { width: 438 - 96 - 24 - 132; cells: 10; value: meter.it.part; fill: meter.it.bad ? arcade.rose : meter.it.color; y: 17 }
-            Words { width: 132; horizontalAlignment: Text.AlignRight; text: meter.it.text; color: meter.it.bad ? arcade.rose : arcade.cream }
+            width: 280; height: 48; spacing: 6
+            Words { width: 91; text: meter.it.name; color: arcade.lilac }
+            Bar { width: 60; cells: 5; value: meter.it.part; fill: meter.it.bad ? arcade.rose : meter.it.color; y: 17 }
+            Words { width: 117; horizontalAlignment: Text.AlignRight; text: meter.it.text; color: meter.it.bad ? arcade.rose : arcade.cream }
           }
         }
       }
-      Grid {
-        columns: 2; columnSpacing: 36
+      Row { // what seldom changes, in small
+        id: seldom
+        readonly property real words: { var w = 0; for (var i = 0; i < children.length; i++) if (children[i].it) w += children[i].width; return w }
+        spacing: Math.max(12, (912 - words) / Math.max(1, arcade.facts.length - 1))
+        topPadding: 6
         Repeater {
           model: ScriptModel { values: arcade.wall.rows(arcade.facts) }
-          Item {
+          Row {
             required property string modelData
             readonly property var it: JSON.parse(modelData)[1]
-            width: 438; height: 48
-            Words { text: parent.it[0]; color: arcade.lilac }
-            Words { anchors.right: parent.right; text: parent.it[1]; width: 290; horizontalAlignment: Text.AlignRight }
+            spacing: 9
+            Words { dots: 2; text: parent.it[0]; color: arcade.dusk }
+            Words { dots: 2; text: parent.it[1]; color: arcade.lilac }
           }
         }
       }
@@ -592,6 +601,11 @@ Item {
     }
     return out
   }
+  readonly property var members: {
+    var out = []
+    wall.plans.forEach(function(p) { p.pools.forEach(function(q) { out.push({ name: q.name ? q.name.replace(" and ", ", ") : p.name, of: q.name ? p.name : "", old: p.old, parts: q.parts }) }) })
+    return out.slice(0, 5)
+  }
   readonly property var meters: {
     var m = wall.feed.machine || {}, n = Commons.I18n.formatNumber, out = []
     out.push({ name: tr("cpu"), part: (m.cpu || 0) / 100, text: n(m.cpu || 0) + "%", bad: m.cpu >= 85, color: "#ff8149" })
@@ -603,10 +617,11 @@ Item {
   }
   readonly property var facts: {
     var m = wall.feed.machine || {}, n = Commons.I18n.formatNumber, out = []
-    out.push([tr("heat"), (m.temp !== undefined && m.temp !== null ? n(m.temp) + "°" : "—") + (m.fans && m.fans.length ? " · " + n(m.fans[0]) + " rpm" : "")])
+    out.push([tr("heat"), m.temp !== undefined && m.temp !== null ? n(m.temp) + "°" : "—"])
     out.push([tr("uptime"), m.uptime || "—"])
     out.push([tr("backup"), wall.day(m.backup)])
-    if (m.speaker) out.push([tr("speaker"), n(m.speaker.pct) + "%"]); else out.push([tr("update"), wall.day(m.update)])
+    out.push([tr("update"), wall.day(m.update)])
+    if (m.speaker) out.push([tr("speaker"), n(m.speaker.pct) + "%"])
     return out
   }
 

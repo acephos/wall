@@ -22,7 +22,7 @@ Row {
     textFormat: Text.PlainText
     color: work.wall.ink
     font.family: work.wall.face
-    font.pixelSize: 34
+    font.pixelSize: 36
     anchors.baseline: doing.baseline
     opacity: 0.62
   }
@@ -31,7 +31,7 @@ Row {
     anchors.baseline: undefined
     text: work.job ? work.wall.said(work.job) : work.wall.t("failed").arg(work.wall.failed)
     color: work.job && work.job.kind !== "unknown" ? work.wall.brightInk : work.wall.alert
-    font.pixelSize: 44; font.weight: Font.Medium; opacity: 1
+    font.weight: Font.DemiBold; opacity: 1
     readonly property real limit: work.room || work.most
     width: limit > 0 ? Math.min(implicitWidth, limit - (took.visible ? took.implicitWidth + work.spacing : 0) - (others.visible ? others.implicitWidth + work.spacing : 0)) : implicitWidth
     elide: Text.ElideRight

@@ -42,7 +42,7 @@ Item {
     textFormat: Text.PlainText
     color: side.wall.ink
     font.family: side.wall.face
-    font.pixelSize: 30
+    font.pixelSize: 25; font.weight: Font.Medium
     elide: Text.ElideRight
     maximumLineCount: 1
   }
@@ -50,10 +50,9 @@ Item {
     textFormat: Text.PlainText
     renderType: Text.CurveRendering
     color: side.wall.ink
-    font.family: side.wall.face
-    font.pixelSize: 390
-    font.letterSpacing: -18
-    font.features: ({ "tnum": 1 })
+    font.family: side.wall.clockFace; font.weight: side.wall.clockWeight
+    font.pixelSize: side.wall.classic ? 424 : 372
+    font.letterSpacing: side.wall.classic ? -4 : -7
     height: 310
     verticalAlignment: Text.AlignVCenter
     Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -152,6 +151,18 @@ Item {
   anchors.fill: parent
   opacity: 1 - side.wall.world.dim
 
+  Rectangle { // deeper water under the small text, as on the main wall
+    visible: side.wall.look === "mercury"
+    y: side.lineY; width: parent.width; height: parent.height - y
+    opacity: side.music ? 0.55 : 1
+    Behavior on opacity { NumberAnimation { duration: Style.duration(600); easing.type: Easing.OutCubic } }
+    gradient: Gradient {
+      GradientStop { position: 0; color: "#00040c12" }
+      GradientStop { position: 0.4; color: "#92040c12" }
+      GradientStop { position: 1; color: "#b0040c12" }
+    }
+  }
+
   // The time stands whole on the main wall; here only when on its own
   Eerie {
     visible: side.wall.strange && !side.joined && !side.duet
@@ -168,8 +179,7 @@ Item {
     spacing: 35
     opacity: side.joined || side.duet ? 0 : 1
     Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
-    Digits { text: Qt.formatTime(clock.date, "HH"); font.weight: Font.Bold }
-    Digits { text: Qt.formatTime(clock.date, "mm"); font.weight: Font.Thin }
+    Digits { text: Qt.formatTime(clock.date, "HH:mm") }
   }
 
   ShaderEffectSource { // on the water wall the words are light in the sky, and on the lake
@@ -205,7 +215,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       x: side.wall.tallLayout && !side.joined ? 420 : 0 // beside the time
       text: side.joined ? side.wall.conf.name : clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
-      font.pixelSize: 44; font.weight: Font.Medium
+      font.pixelSize: 36; font.weight: side.joined ? Font.DemiBold : Font.Medium
     }
     Row {
       id: told
@@ -214,7 +224,7 @@ Item {
       Label {
         anchors.verticalCenter: parent.verticalCenter
         text: side.duet ? "\u{F075A}" : side.wall.bonded ? "\u{F0337}" : "\u{F0338}"
-        font.family: Style.font.family; font.pixelSize: 34
+        font.family: Style.font.family; font.pixelSize: 30
         color: side.wall.bonded ? side.wall.accent : side.wall.ink
         opacity: side.wall.bonded ? 1 : 0.6
       }
@@ -224,14 +234,13 @@ Item {
         font.features: ({ "tnum": 1 })
         text: side.duet && side.music ? side.duration(side.second * 1000) + " / " + side.duration(side.music.length)
           : side.wall.t(side.wall.bonded ? "linked" : "away").arg(side.wall.conf.peerName)
-        font.pixelSize: 34; font.weight: Font.Medium
-        opacity: side.wall.bonded ? 1 : 0.6
+        opacity: side.wall.bonded ? 0.86 : 0.6
       }
       Label {
         visible: side.wall.bonded && !side.duet
         anchors.verticalCenter: parent.verticalCenter
         text: side.wall.t("delay").arg(Commons.I18n.formatNumber(side.link.ms))
-        font.pixelSize: 34; font.features: ({ "tnum": 1 }); opacity: 0.55
+        font.features: ({ "tnum": 1 }); opacity: 0.55
       }
     }
   }
@@ -269,76 +278,55 @@ Item {
         width: side.chats.length > 1 ? (chatRow.width - chatRow.spacing) / 2 : chatRow.width
         wall: side.wall; now: clock.date
         about: JSON.parse(modelData)[1]
-        big: 44; before: 1
+        big: side.chats.length > 1 ? 42 : 52; before: side.wall.pour ? 1 : 0
       }
     }
     Column {
       visible: side.chats.length === 0
       spacing: 10
-      Label { text: side.wall.t("ready"); font.pixelSize: 48; font.weight: Font.DemiBold; font.letterSpacing: -1 }
-      Label { visible: side.feed.agents.last !== ""; width: chatRow.width; text: side.wall.t("lastDone").arg(side.feed.agents.last); opacity: 0.62 }
+      Label { text: side.wall.t("ready"); color: side.wall.brightInk; font.pixelSize: 52; font.weight: Font.DemiBold; font.letterSpacing: -0.9 }
+      Label { visible: side.feed.agents.last !== ""; width: chatRow.width; text: side.wall.t("lastDone").arg(side.feed.agents.last); opacity: 0.74 }
     }
   }
 
-  // This machine
-  Rectangle {
-    x: side.margin; width: side.width - 2 * side.margin; height: 2
-    y: metrics.y - 24
-    color: Util.alpha(side.wall.ink, 0.22)
-  }
+  // This machine: one row of readings, and what matters less in small beside them
   Row {
     id: metrics
     x: side.margin; width: side.width - 2 * side.margin
-    anchors { bottom: parent.bottom; bottomMargin: 44 }
+    anchors { bottom: parent.bottom; bottomMargin: 48 }
+    spacing: 44
     readonly property var m: side.feed.machine || {}
     readonly property var fans: m.fans || []
-    // A disk takes the room of one and a half readings
-    readonly property var disks: m.disks || []
-    readonly property real cell: width / (items.length + 1.5 * disks.length)
-    function num(value, unit, decimals) {
-      return value === undefined || value === null ? "—" : Commons.I18n.formatNumber(value, decimals || 0) + unit
-    }
-    readonly property var items: [
-      { icon: "\u{F0EE0}", label: "cpu", value: metrics.num(metrics.m.cpu, "%"), heat: metrics.m.temp, alert: metrics.m.cpu >= 85 }
-    ].concat((m.gpus || []).map(function(g) {
-      return { icon: "\u{F08AE}", label: g.kind, value: metrics.num(g.busy, "%"), heat: g.temp, alert: g.busy >= 90 }
-    }), [
-      { icon: "\u{F0210}", label: metrics.fans.length > 1 ? "cpuFan" : "fan", value: metrics.num(metrics.fans[0], " rpm"), alert: false },
-      { icon: "\u{F0210}", label: "gpuFan", value: metrics.num(metrics.fans[1], " rpm"), alert: false },
-      { icon: "\u{F035B}", label: "memory", value: metrics.num(metrics.m.free, " GB", 1), alert: metrics.m.free < 1 },
-      { icon: "\u{F0079}", label: "battery", value: metrics.num(metrics.m.battery, "%"), alert: metrics.m.battery !== null && metrics.m.battery <= 15 },
-      { icon: "\u{F0150}", label: "uptime", value: metrics.m.uptime || "—", alert: false }
-    ])
+    readonly property real cell: Math.floor((width - spacing * cells.length) / (cells.length + 1))
+    readonly property var cells: page.machineCells.concat(page.diskCells)
+    readonly property var facts: [
+      [side.wall.t(fans.length > 1 ? "fans" : "fan"), fans.length ? fans.map(function(f) { return page.num(f, "") }).join("  ") : "—"],
+      [side.wall.t("battery"), page.num(m.battery, "%"), typeof m.battery === "number" && m.battery <= 15],
+      [side.wall.t("uptime"), m.uptime || "—"]
+    ]
     Repeater {
-      model: ScriptModel { values: side.wall.rows(metrics.items) }
-      Column {
+      model: ScriptModel { values: side.wall.rows(metrics.cells) }
+      Cell {
         required property string modelData
-        readonly property var reading: JSON.parse(modelData)[1]
-        width: metrics.cell
-        spacing: 8
-        Row {
-          spacing: 10
-          Label { anchors.verticalCenter: parent.verticalCenter; text: reading.icon; font.family: Style.font.family; font.pixelSize: 24; color: reading.alert ? side.wall.alert : side.wall.accent }
-          Label { anchors.verticalCenter: parent.verticalCenter; text: side.wall.t(reading.label); font.pixelSize: 21; font.weight: Font.Medium; opacity: 0.78 }
-        }
-        Row {
-          spacing: 10
-          Label {
-            text: reading.value
-            color: reading.alert ? side.wall.alert : side.wall.brightInk
-            font.pixelSize: 29; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 })
-          }
-          Label {
-            visible: typeof reading.heat === "number"
-            text: metrics.num(reading.heat, "°C")
-            color: reading.heat >= 95 ? side.wall.alert : side.wall.ink
-            opacity: reading.heat >= 95 ? 1 : 0.7
-            font.pixelSize: 29; font.weight: Font.Medium; font.features: ({ "tnum": 1 })
-          }
+        readonly property var it: JSON.parse(modelData)[1]
+        wall: side.wall; width: metrics.cell
+        label: it.label; aside: it.aside || ""; value: it.value; unit: it.unit; alert: it.alert; fill: it.fill === undefined ? -1 : it.fill
+      }
+    }
+    Column {
+      width: metrics.width - metrics.cells.length * (metrics.cell + metrics.spacing)
+      Repeater {
+        model: ScriptModel { values: side.wall.rows(metrics.facts) }
+        Item {
+          required property string modelData
+          readonly property var fact: JSON.parse(modelData)[1]
+          width: parent.width; height: 31
+          Label { text: fact[0]; font.pixelSize: 23; opacity: 0.6 }
+          Label { anchors.right: parent.right; text: fact[1]; font.pixelSize: 23; font.weight: Font.DemiBold; opacity: 0.92; font.features: ({ "tnum": 1 }); color: fact[2] ? side.wall.alert : side.wall.ink }
         }
       }
     }
-    DiskRow { wall: side.wall; disks: metrics.disks; gap: 48; width: metrics.cell * 1.5 * metrics.disks.length }
   }
+  Wording { id: page; wall: side.wall; machine: side.feed.machine || {} }
   }
 }

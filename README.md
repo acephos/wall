@@ -98,9 +98,10 @@ modelled in Blender and is lit live by the shaders. [How it works](docs/how-it-w
 ## Credits
 
 - *The Creation of Adam*, Michelangelo, public domain, by way of Wikimedia Commons
+- [Instrument Sans](https://github.com/Instrument/instrument-sans), [SIL Open Font License](fonts/OFL-InstrumentSans.txt), cut into four weights
 - [Instrument Serif](https://github.com/Instrument/instrument-serif), [SIL Open Font License](fonts/OFL.txt)
 - Lyrics from [LRCLIB](https://lrclib.net), BetterLyrics, lrc.red and YouTube Music. They are fetched for the song that plays and belong to their owners
 
 ## License
 
-[MIT](LICENSE). The font keeps its own license, linked above.
+[MIT](LICENSE). The fonts keep their own licenses, linked above.

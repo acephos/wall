@@ -305,11 +305,6 @@ Item {
     var m = part.until ? Math.ceil((new Date(part.until) - clock.date) / 60000) : 0, h = Math.floor(m / 60), d = Math.floor(h / 24)
     return !(m > 0) ? "" : d > 0 ? d + "d" + (short ? "" : " " + h % 24 + "h") : h > 0 ? h + "h" + (short ? "" : " " + m % 60 + "m") : m + "m"
   }
-  // Omarchy has the marks of all these tools; without one a small robot stands there
-  function planMark(id) {
-    var own = { claudeAgent: "claude", antigravity: "agy" }
-    return Util.fileUrl("/usr/share/omarchy/shell/plugins/agents/assets/" + (own[id] || String(id).replace(/[^a-z0-9-]/gi, "")) + ".svg")
-  }
 
   // Colors picked from the painting, not from the theme
   // Rows for a ScriptModel, which makes again only those that differ: most
@@ -325,8 +320,18 @@ Item {
   readonly property color hot: look === "prism" ? "#ffffff" : look === "mercury" ? "#f4efe4" : look === "tectonic" ? "#ffc96b" : look === "synapse" ? "#5ef2ff" : look === "clockwork" ? "#ffd875" : pour ? "#ffc65c" : strange ? Qt.hsva(world.turn, 0.62, 1, 1) : "#ffd98a"
   readonly property color alert: tallLayout ? "#ff6a4d" : strange ? "#ff5f4a" : Commons.Color.urgent
 
-  readonly property string face: "Adwaita Sans"
-  readonly property string serif: serifFile.font.family // the strange clock's
+  // Two faces of one family: the sans for all that is read, the serif for the time where the picture is a landscape,
+  // a painting or old brass. Sizes: 52 what is being done, 38 readings, 36 the day and names, 25 labels.
+  readonly property string face: sansFile.font.family
+  readonly property string serif: serifFile.font.family
+  readonly property bool classic: look === "mercury" || look === "clockwork" || look === "calm" || strange
+  readonly property string clockFace: classic ? serif : face
+  readonly property int clockWeight: classic || look === "prism" ? Font.Normal : look === "tectonic" ? Font.Bold : look === "synapse" ? Font.Medium : Font.DemiBold
+  // One file for each weight: Qt takes a variable font's weights only by name of the axis, on every text anew
+  FontLoader { id: sansFile; source: Qt.resolvedUrl("fonts/InstrumentSans-Regular.ttf") }
+  FontLoader { source: Qt.resolvedUrl("fonts/InstrumentSans-Medium.ttf") }
+  FontLoader { source: Qt.resolvedUrl("fonts/InstrumentSans-SemiBold.ttf") }
+  FontLoader { source: Qt.resolvedUrl("fonts/InstrumentSans-Bold.ttf") }
   FontLoader { id: serifFile; source: Qt.resolvedUrl("fonts/InstrumentSerif.ttf") }
 
   // Live MPRIS player selection: prefer refryt (even across brief track-switch
@@ -658,20 +663,19 @@ Item {
   component Digits: Text {
     textFormat: Text.PlainText
     renderType: Text.CurveRendering // sharp at every size, it shrinks for a song
-    font.family: root.face
-    font.pixelSize: 390
-    font.letterSpacing: -18
-    font.features: ({ "tnum": 1 })
+    font.family: root.clockFace; font.weight: root.clockWeight
+    font.pixelSize: 424
+    font.letterSpacing: -4
     verticalAlignment: Text.AlignVCenter
     Layout.preferredHeight: 310
-    Layout.leftMargin: -21
+    Layout.leftMargin: -14
   }
 
   component Label: Text {
     textFormat: Text.PlainText
     color: root.ink
     font.family: root.face
-    font.pixelSize: 30
+    font.pixelSize: 25; font.weight: Font.Medium
     wrapMode: Text.Wrap
   }
 
@@ -798,130 +802,6 @@ Item {
       font.family: Style.font.family
       font.pixelSize: Math.round(Math.min(artBox.width, artBox.height) * 0.36)
       color: Util.alpha(root.ink, 0.35)
-    }
-  }
-
-  component MetricGrid: Item {
-    id: mgrid
-    property var machine: ({})
-    implicitHeight: metrics.height + 20 + quiet.height
-
-    readonly property real cell: Math.floor((width - metrics.columnSpacing * 4) / 5)
-    readonly property bool wide: (machine && machine.gpus || []).length > 1 // two graphics chips take the place of the uptime
-    readonly property var uptime: ({ icon: "\u{F0150}", label: strings.t("uptime"), value: machine && machine.uptime || "—", alert: false })
-    readonly property var facts: {
-      var m = machine || {}, spk = m.speaker
-      return (wide ? [uptime] : []).concat([
-        { icon: "\u{F006F}", label: strings.t("backup"), value: root.day(m.backup), alert: false },
-        { icon: "\u{F06B0}", label: strings.t("update"), value: root.day(m.update), alert: false }
-      ], spk ? [{ icon: "\u{F09A2}", label: String(spk.name || ""), value: Commons.I18n.formatNumber(spk.pct) + "%", alert: spk.pct <= 15 }] : [])
-    }
-    readonly property var items: {
-      var m = machine || {}
-      return [
-        {
-          icon: "\u{F0EE0}",
-          label: strings.t("cpu"),
-          value: m.cpu !== undefined && m.cpu !== null ? Commons.I18n.formatNumber(m.cpu) + "%" : "—",
-          heat: m.temp,
-          alert: m.cpu >= 85
-        }
-      ].concat((m.gpus || []).map(function(g) {
-        return { icon: "\u{F08AE}", label: strings.t(g.kind), value: Commons.I18n.formatNumber(g.busy) + "%", heat: g.temp, alert: g.busy >= 90 }
-      }), [
-        {
-          icon: "\u{F0210}",
-          label: strings.t("fan"),
-          value: m.fans && m.fans.length ? Commons.I18n.formatNumber(m.fans[0]) + " rpm" : "—",
-          alert: false
-        },
-        {
-          icon: "\u{F035B}",
-          label: strings.t("memory"),
-          value: m.free ? Commons.I18n.formatNumber(m.free, 1) + " GB" : "—",
-          alert: m.free !== undefined && m.free !== null && m.free < 1.0
-        }
-      ], wide ? [] : [uptime])
-    }
-
-    Grid {
-    id: metrics
-    columns: 5; columnSpacing: 20; rowSpacing: 24
-    Repeater {
-      model: ScriptModel { values: root.rows(mgrid.items) }
-      Column {
-        required property string modelData
-        readonly property var reading: JSON.parse(modelData)[1]
-        width: mgrid.cell
-        spacing: 8
-
-        Row {
-          spacing: 10
-          Text {
-            textFormat: Text.PlainText
-            text: reading.icon
-            font.family: Style.font.family
-            font.pixelSize: 24
-            color: reading.alert ? root.alert : root.accent
-            anchors.verticalCenter: parent.verticalCenter
-          }
-          Label {
-            text: reading.label
-            color: root.ink
-            opacity: 0.78
-            font.pixelSize: 21
-            font.weight: Font.Medium
-            anchors.verticalCenter: parent.verticalCenter
-          }
-        }
-
-        Row {
-          spacing: 10
-          Label {
-            width: Math.min(implicitWidth, mgrid.cell)
-            text: reading.value
-            color: reading.alert ? root.alert : root.brightInk
-            opacity: 0.96
-            font.pixelSize: 29
-            font.weight: Font.DemiBold
-            font.features: ({ "tnum": 1 })
-            maximumLineCount: 1
-            elide: Text.ElideRight
-          }
-          Label {
-            visible: typeof reading.heat === "number"
-            text: visible ? Commons.I18n.formatNumber(reading.heat) + "°C" : ""
-            color: reading.heat >= 95 ? root.alert : root.ink
-            opacity: reading.heat >= 95 ? 1 : 0.7
-            font.pixelSize: 29
-            font.weight: Font.Medium
-            font.features: ({ "tnum": 1 })
-          }
-        }
-      }
-    }
-    }
-    Row { // what changes once a day: one quiet line
-      id: quiet
-      anchors { top: metrics.bottom; topMargin: 20 }
-      height: 28; spacing: 28
-      Repeater {
-        model: ScriptModel { values: root.rows(mgrid.facts) }
-        Row {
-          required property string modelData
-          readonly property var fact: JSON.parse(modelData)[1]
-          width: Math.floor((mgrid.width - quiet.spacing * (mgrid.facts.length - 1)) / mgrid.facts.length)
-          spacing: 10
-          Text {
-            textFormat: Text.PlainText
-            text: fact.icon; font.family: Style.font.family; font.pixelSize: 24
-            color: fact.alert ? root.alert : root.accent
-            anchors.verticalCenter: parent.verticalCenter
-          }
-          Label { text: fact.label; opacity: 0.78; font.pixelSize: 21; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
-          Label { text: fact.value; color: fact.alert ? root.alert : root.brightInk; font.pixelSize: 21; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }); anchors.verticalCenter: parent.verticalCenter }
-        }
-      }
     }
   }
 
@@ -1073,7 +953,7 @@ Item {
           horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
           text: root.trackTitle
           color: "#fffaf0"
-          font.pixelSize: 54; font.weight: Font.Bold; font.letterSpacing: -0.5
+          font.pixelSize: 52; font.weight: Font.DemiBold; font.letterSpacing: -0.5
           fontSizeMode: Text.HorizontalFit; minimumPixelSize: 38
           wrapMode: Text.NoWrap; maximumLineCount: 1; elide: Text.ElideRight
         }
@@ -1082,7 +962,7 @@ Item {
           horizontalAlignment: Text.AlignHCenter
           text: root.trackArtist
           color: "#e6c583"
-          font.pixelSize: 34; font.weight: Font.DemiBold
+          font.pixelSize: 36
           wrapMode: Text.NoWrap; maximumLineCount: 1; elide: Text.ElideRight
         }
       }
@@ -1094,6 +974,19 @@ Item {
         height: panel.height / panel.unit
         scale: panel.unit
         transformOrigin: Item.TopLeft
+
+        // Deeper water under the small text; lighter while the bed glows to a song
+        Rectangle {
+          visible: root.look === "mercury"
+          y: 1176; width: 1080; height: parent.height - y
+          opacity: root.musicActive ? 0.55 : 1
+          Behavior on opacity { NumberAnimation { duration: Style.duration(600); easing.type: Easing.OutCubic } }
+          gradient: Gradient {
+            GradientStop { position: 0; color: "#00040c12" }
+            GradientStop { position: 0.3; color: "#92040c12" }
+            GradientStop { position: 1; color: "#b0040c12" }
+          }
+        }
 
         // For a song across both walls the clock glides to the top.
         QtObject {
@@ -1131,8 +1024,7 @@ Item {
               RowLayout {
                 spacing: 18 // ends at the right margin
                 visible: !root.strange
-                Digits { text: Qt.formatTime(clock.date, "HH"); color: root.ink; font.weight: Font.Bold }
-                Digits { text: Qt.formatTime(clock.date, "mm"); color: root.ink; font.weight: Font.Thin }
+                Digits { text: Qt.formatTime(clock.date, "HH:mm"); color: root.ink }
               }
               Eerie {
                 visible: root.strange
@@ -1157,34 +1049,35 @@ Item {
                   visible: !work.visible
                   Layout.fillWidth: true
                   text: clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
-                  font.pixelSize: 44; font.weight: Font.Medium
+                  font.pixelSize: 36
                 }
                 Label {
                   visible: !!root.feed.weather.temp
                   text: root.feed.weather.icon || ""
-                  font.family: Style.font.family; font.pixelSize: 44; color: root.accent
+                  font.family: Style.font.family; font.pixelSize: 36; color: root.accent
                 }
-                Label { visible: !!root.feed.weather.temp; text: root.feed.weather.temp || ""; font.pixelSize: 44; font.weight: Font.Medium }
+                Label { visible: !!root.feed.weather.temp; text: root.feed.weather.temp || ""; font.pixelSize: 36 }
               }
             }
           }
           // Where the clock was; the cover stands here
-          Item { id: beneath; readonly property real room: root.staged ? (root.solo ? 148 : 0) : root.pour ? (root.solo ? 388 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { id: beneath; readonly property real room: root.staged ? (root.solo ? 122 : 0) : root.pour ? (root.solo ? 358 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
-          Item { Layout.fillHeight: true; Layout.minimumHeight: 24 }
+          Item { Layout.fillHeight: true; Layout.minimumHeight: idle.clear }
 
           // Agents: as many as there is room for, each with as much as there is room for, so that nothing below slides off
           readonly property real room: height - above.drop - beneath.room - (dial.visible ? dial.implicitHeight : 0) - (noteBox.visible ? noteBox.implicitHeight + 24 : 0)
-            - 32 - readings.implicitHeight - 26 - diskRow.implicitHeight - (planRow.visible ? 26 + planRow.implicitHeight : 0)
+            - 10 - readings.implicitHeight
+          readonly property real clear: root.solo ? 24 : 46 // below the line, as on the other wall
           readonly property var fit: {
-            var most = Math.min(root.feed.agents.active.length, 4), free = room - 24
-            var forms = [[48, 2, 3], [48, 2, 2], [48, 2, 1], [48, 1, 1], [48, 1, 0], [42, 1, 0], [36, 1, 0]] // size, lines, earlier steps
+            var most = Math.min(root.feed.agents.active.length, 4), free = room - clear
+            var forms = [[52, 2, 3], [52, 2, 2], [52, 2, 1], [52, 2, 0], [42, 2, 0], [42, 1, 0], [38, 1, 0]] // size, lines, earlier steps
             for (var count = most; count > 0; count--)
               for (var i = 0; i < forms.length; i++) {
-                var f = forms[i], each = 40 + f[1] * f[0] * 1.29 + (f[2] ? 12 + 42 * f[2] : 0)
-                if (count * each + (count * 2 - 1) * 18 <= free) return { count: count, big: f[0], lines: f[1], before: f[2] }
+                var f = forms[i], each = 36 + f[1] * f[0] * 1.16 + (f[2] ? 8 + 36 * f[2] : 0)
+                if (count * each + count * 24 <= free) return { count: count, big: f[0], lines: f[1], before: f[2] }
               }
-            return { count: root.note ? 0 : Math.min(most, 1), big: 36, lines: 1, before: 0 }
+            return { count: root.note ? 0 : Math.min(most, 1), big: 38, lines: 1, before: 0 }
           }
           Repeater {
             model: ScriptModel { values: root.rows(root.feed.agents.active.slice(0, idle.fit.count)) }
@@ -1193,9 +1086,7 @@ Item {
               required property int index
               required property string modelData
               Layout.fillWidth: true
-              Layout.bottomMargin: 18
-              spacing: 18
-              Rectangle { visible: agent.index > 0; width: parent.width; height: 1; color: Util.alpha(root.ink, 0.14) }
+              Layout.bottomMargin: 24
               Chat {
                 width: parent.width
                 wall: root; now: clock.date
@@ -1209,10 +1100,10 @@ Item {
           ColumnLayout {
             visible: root.feed.agents.active.length === 0
             Layout.fillWidth: true
-            Layout.bottomMargin: 44
-            spacing: 14
-            Label { text: strings.t("ready"); font.pixelSize: 48; font.weight: Font.DemiBold; font.letterSpacing: -1 }
-            Label { text: strings.t("readyHint"); opacity: 0.62 }
+            Layout.bottomMargin: 36
+            spacing: 6
+            Label { text: strings.t("ready"); color: root.brightInk; font.pixelSize: 52; font.weight: Font.DemiBold; font.letterSpacing: -0.9 }
+            Label { text: strings.t("readyHint"); opacity: 0.74 }
             Label {
               visible: root.feed.agents.last !== ""
               Layout.fillWidth: true
@@ -1235,27 +1126,16 @@ Item {
               anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 32 }
               text: root.note || ""
               color: root.paper
-              font.pixelSize: text.length > 110 ? 28 : 34; font.weight: Font.DemiBold
+              font.pixelSize: text.length > 110 ? 25 : 38; font.weight: Font.DemiBold
               maximumLineCount: text.length > 110 ? 4 : 3; elide: Text.ElideRight
             }
           }
 
-          // Machine
-          Rectangle { Layout.fillWidth: true; implicitHeight: 2; color: Util.alpha(root.ink, 0.22) }
-          MetricGrid {
-            id: readings
-            Layout.fillWidth: true
-            Layout.topMargin: 30
-            machine: root.feed.machine
-          }
-          DiskRow { id: diskRow; Layout.fillWidth: true; Layout.topMargin: 26; wall: root; disks: root.feed.machine.disks || [] }
-          PlanRow { id: planRow; visible: root.plans.length > 0; Layout.fillWidth: true; Layout.topMargin: 26; wall: root; plans: root.plans }
+          Readings { id: readings; Layout.fillWidth: true; Layout.topMargin: 10; wall: root; machine: root.feed.machine; plans: root.plans }
         }
 
         Still { of: dial; still: idle.resting && root.calm; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
-        Still { of: diskRow; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
-        Still { of: planRow; still: idle.resting && planRow.visible; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         // Kept while another look is up, hidden: making it anew cost ~200 ms at each switch back.
         Loader {
@@ -1304,7 +1184,7 @@ Item {
           x: 84; y: root.lineY - (root.pour ? 212 : root.tallLayout ? 96 : 500) - (root.tallLayout ? 0 : 40)
           height: 53; verticalAlignment: Text.AlignVCenter
           text: root.conf.name
-          font.pixelSize: 44; font.weight: Font.Medium
+          font.pixelSize: 36; font.weight: Font.DemiBold
           opacity: text !== "" && !root.musicActive && !jobWords.visible ? 1 : 0
           visible: opacity > 0.01
           Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
@@ -1335,26 +1215,11 @@ Item {
             Layout.bottomMargin: 44
             spacing: 24
 
-            Row {
-              spacing: 14
-              Label {
-                text: Qt.formatTime(clock.date, "HH")
-                color: root.brightInk
-                font.family: root.strange ? root.serif : root.face
-                font.pixelSize: 132; font.weight: Font.Bold
-                font.letterSpacing: -5
-                font.features: ({ "tnum": 1 })
-                renderType: Text.NativeRendering
-              }
-              Label {
-                text: Qt.formatTime(clock.date, "mm")
-                color: root.ink
-                font.family: root.strange ? root.serif : root.face
-                font.pixelSize: 132; font.weight: Font.Thin
-                font.letterSpacing: -5
-                font.features: ({ "tnum": 1 })
-                renderType: Text.NativeRendering
-              }
+            Label {
+              text: Qt.formatTime(clock.date, "HH:mm")
+              color: root.brightInk
+              font.family: root.clockFace; font.weight: root.clockWeight
+              font.pixelSize: 148; font.letterSpacing: -1.5
             }
 
             Item { Layout.fillWidth: true }
@@ -1367,7 +1232,7 @@ Item {
               Label {
                 Layout.alignment: Qt.AlignRight
                 text: clock.date.toLocaleString(Qt.locale(Commons.I18n.formatLocale), "dddd, d MMMM")
-                font.pixelSize: 32; font.weight: Font.Medium; opacity: 0.78
+                font.pixelSize: 36
               }
 
               RowLayout {
@@ -1376,12 +1241,12 @@ Item {
                 spacing: 12
                 Label {
                   text: root.feed.weather.icon || ""
-                  font.family: Style.font.family; font.pixelSize: 34; color: root.accent
+                  font.family: Style.font.family; font.pixelSize: 36; color: root.accent
                 }
                 Label {
                   text: root.feed.weather.temp || ""
                   color: root.brightInk
-                  font.pixelSize: 34; font.weight: Font.Medium; opacity: 0.90
+                  font.pixelSize: 36
                 }
               }
             }
@@ -1422,7 +1287,7 @@ Item {
                     Layout.fillWidth: true
                     text: root.trackTitle
                     color: root.brightInk
-                    font.pixelSize: 44; font.weight: Font.Bold; font.letterSpacing: -0.8
+                    font.pixelSize: 52; font.weight: Font.DemiBold; font.letterSpacing: -0.9; lineHeight: 1.0
                     maximumLineCount: 2; elide: Text.ElideRight
                   }
                   Label {
@@ -1430,7 +1295,7 @@ Item {
                     visible: root.trackArtist !== ""
                     text: root.trackArtist
                     color: root.ink; opacity: 0.74
-                    font.pixelSize: 29; font.weight: Font.Medium
+                    font.pixelSize: 36
                     maximumLineCount: 1; elide: Text.ElideRight
                   }
 
@@ -1452,20 +1317,20 @@ Item {
                       Layout.fillWidth: true
                       Label {
                         text: root.formatDuration(root.songSecond * 1000)
-                        font.pixelSize: 21; opacity: 0.56
+                        font.pixelSize: 25; opacity: 0.6
                         font.features: ({ "tnum": 1 })
                       }
                       Item { Layout.fillWidth: true }
                       Label {
                         visible: root.lyricsStatus === "plain"
                         text: strings.t("lyricsPlain")
-                        font.pixelSize: 21; opacity: 0.45
+                        font.pixelSize: 25; opacity: 0.5
                       }
                       Item { Layout.fillWidth: true }
                       Label {
                         visible: root.trackLengthMs > 0
                         text: root.formatDuration(root.trackLengthMs)
-                        font.pixelSize: 21; opacity: 0.56
+                        font.pixelSize: 25; opacity: 0.6
                         font.features: ({ "tnum": 1 })
                       }
                     }
@@ -1535,9 +1400,9 @@ Item {
                           width: parent.width
                           text: String(modelData.text || "")
                           color: isActive ? root.brightInk : root.ink
-                          font.pixelSize: isActive ? 46 : 38
-                          font.weight: isActive ? Font.Bold : Font.Medium
-                          font.letterSpacing: isActive ? -0.6 : -0.3
+                          font.pixelSize: isActive ? 52 : 38
+                          font.weight: isActive ? Font.DemiBold : Font.Medium
+                          font.letterSpacing: isActive ? -0.9 : -0.3
                           lineHeight: 1.24
                         }
 
@@ -1547,7 +1412,7 @@ Item {
                           text: String(modelData.rom || "")
                           color: root.ink
                           opacity: isActive ? 0.76 : 0.55
-                          font.pixelSize: isActive ? 27 : 24
+                          font.pixelSize: 25
                           font.weight: Font.Normal
                           lineHeight: 1.2
                         }
@@ -1582,7 +1447,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: root.trackTitle
                 color: root.brightInk
-                font.pixelSize: 54; font.weight: Font.Bold; font.letterSpacing: -1.0
+                font.pixelSize: 52; font.weight: Font.DemiBold; font.letterSpacing: -1.0
                 maximumLineCount: 2; elide: Text.ElideRight
               }
 
@@ -1593,7 +1458,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: root.trackArtist
                 color: root.ink; opacity: 0.74
-                font.pixelSize: 34; font.weight: Font.Medium
+                font.pixelSize: 36
                 maximumLineCount: 1; elide: Text.ElideRight
               }
 
@@ -1615,14 +1480,14 @@ Item {
                   Layout.fillWidth: true
                   Label {
                     text: root.formatDuration(root.songSecond * 1000)
-                    font.pixelSize: 24; opacity: 0.58
+                    font.pixelSize: 25; opacity: 0.6
                     font.features: ({ "tnum": 1 })
                   }
                   Item { Layout.fillWidth: true }
                   Label {
                     visible: root.trackLengthMs > 0
                     text: root.formatDuration(root.trackLengthMs)
-                    font.pixelSize: 24; opacity: 0.58
+                    font.pixelSize: 25; opacity: 0.6
                     font.features: ({ "tnum": 1 })
                   }
                 }
@@ -1658,7 +1523,7 @@ Item {
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 28 }
                 text: root.note || ""
                 color: root.paper
-                font.pixelSize: 34; font.weight: Font.DemiBold
+                font.pixelSize: 38; font.weight: Font.DemiBold
                 maximumLineCount: 3; elide: Text.ElideRight
               }
             }
@@ -1671,7 +1536,7 @@ Item {
                 Layout.fillWidth: true
                 wall: root; now: clock.date
                 about: JSON.parse(modelData)[1]
-                big: 36; before: 0
+                big: 38; before: 0
               }
             }
 
@@ -1679,7 +1544,7 @@ Item {
               readonly property int hiddenMusic: root.feed.agents.total - root.musicChats.length
               visible: hiddenMusic > 0
               text: strings.tn("more", hiddenMusic).arg(Commons.I18n.formatNumber(hiddenMusic))
-              font.pixelSize: 25; opacity: 0.56
+              opacity: 0.5
             }
 
             ColumnLayout {
@@ -1689,31 +1554,19 @@ Item {
               Label {
                 text: strings.t("ready")
                 color: root.brightInk; opacity: 0.9
-                font.pixelSize: 38; font.weight: Font.DemiBold; font.letterSpacing: -0.6
+                font.pixelSize: 38; font.weight: Font.DemiBold; font.letterSpacing: -0.4
               }
               Label {
                 visible: root.feed.agents.last !== ""
                 Layout.fillWidth: true
                 text: strings.t("lastDone").arg(root.feed.agents.last)
-                font.pixelSize: 26; opacity: 0.58
+                opacity: 0.74
                 maximumLineCount: 1; elide: Text.ElideRight
               }
             }
           }
 
-          // Clean 4x2 System Metrics Grid with modern Material icons
-          Rectangle {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 28
-            implicitHeight: 2
-            color: Util.alpha(root.ink, 0.22)
-          }
-          MetricGrid {
-            Layout.fillWidth: true
-            machine: root.feed.machine
-          }
-          DiskRow { Layout.fillWidth: true; Layout.topMargin: 28; wall: root; disks: root.feed.machine.disks || [] }
-          PlanRow { visible: root.plans.length > 0; Layout.fillWidth: true; Layout.topMargin: 28; wall: root; plans: root.plans }
+          Readings { Layout.fillWidth: true; wall: root; machine: root.feed.machine; plans: root.plans }
         }
       }
       } // the wall as it always is

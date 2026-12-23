@@ -58,8 +58,7 @@ The same program keeps the two walls in touch (`feed listen`, `feed call`): one 
 
 What is left of the AI plans is read from where T3 Code's server keeps it, `~/.t3/caches/<tool>.json`, refreshed there about once a
 minute; nothing is asked of any service. All tools look the same in it, so none is named in the code but for the order
-(`feed/plans.blood`). A plan shows up to two parts: its session and its week, or, where kinds of models have their own allowance, the
-tightest of each. Signed-out tools and free plans are left out, and one not refreshed for half an hour fades.
+(`feed/plans.blood`). A plan shows its session and its week, and does so for each kind of models that has its own allowance. Signed-out tools and free plans are left out, and one not refreshed for half an hour fades.
 `feed.py` does not read them; the row is then left out.
 
 Without `feed`, or after three failures in a row, the wall runs `feed.py` and `link.py`, which say the same, slower.
@@ -175,6 +174,14 @@ Time goes into a sine as `spin(k)`, `t * k` kept under one turn: Intel's chip lo
 a large angle, and on omace the song's line came out in steps.
 
 In QML a property bound to an id of its own name binds to itself and stays empty.
+
+## Type
+
+One family in two faces: Instrument Sans for all that is read, Instrument Serif for the time where the picture is a landscape, a
+painting or old brass (`clockFace` and `clockWeight` in `Wall.qml`; every other look gives the time one weight that goes with it).
+Four sizes, in units of 3.6 to the millimetre: 52 for what is being done, 38 for readings, 36 for the day and for names, 25 for
+labels. `Readings.qml` lays everything measured on one grid of three, made of `Cell.qml`, and `Wording.qml` names it, the same on
+both walls. The fonts lie there as one file for each weight, because Qt does not take a weight from a variable font.
 
 ## The gaming look
 

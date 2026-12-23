@@ -79,12 +79,12 @@ test "plans" {
     let a = "{\"id\":\"five_hour\",\"kind\":\"session\",\"label\":\"Session\",\"usedPercent\":23,\"resetsAt\":\"r1\"}"
     let b = "{\"id\":\"seven_day\",\"kind\":\"weekly\",\"label\":\"Weekly\",\"usedPercent\":51.4,\"resetsAt\":\"r2\"}"
     let f = "{\"id\":\"fable\",\"kind\":\"weekly\",\"label\":\"Fable\",\"usedPercent\":90}"
-    let front = "{\"id\":\"x\",\"name\":\"X\",\"old\":false,\"parts\":[{\"kind\":\"session\",\"name\":\"\",\"left\":77,\"until\":\"r1\"},"
-    assert (plan("$head$a,$b]}}", false) ?? "") == "$front{\"kind\":\"weekly\",\"name\":\"\",\"left\":49,\"until\":\"r2\"}]}"
-    assert (plan("$head$a,$b,$f]}}", false) ?? "") == "$front{\"kind\":\"weekly\",\"name\":\"Fable\",\"left\":10,\"until\":\"\"}]}"
+    let front = "{\"id\":\"x\",\"name\":\"X\",\"old\":false,\"pools\":[{\"name\":\"\",\"parts\":[{\"kind\":\"session\",\"name\":\"\",\"left\":77,\"until\":\"r1\"},"
+    assert (plan("$head$a,$b]}}", false) ?? "") == "$front{\"kind\":\"weekly\",\"name\":\"\",\"left\":49,\"until\":\"r2\"}]}]}"
+    assert (plan("$head$a,$b,$f]}}", false) ?? "") == "$front{\"kind\":\"weekly\",\"name\":\"Fable\",\"left\":10,\"until\":\"\"}]}]}"
     let g = "{\"id\":\"gemini-5h\",\"kind\":\"session\",\"label\":\"Session\",\"usedPercent\":0},{\"id\":\"gemini-weekly\",\"kind\":\"weekly\",\"label\":\"Weekly\",\"usedPercent\":100}"
     let o = "{\"id\":\"3p-5h\",\"kind\":\"session\",\"label\":\"Claude and GPT session\",\"usedPercent\":60},{\"id\":\"3p-weekly\",\"kind\":\"weekly\",\"label\":\"Claude and GPT weekly\",\"usedPercent\":51}"
-    assert (plan("$head$g,$o]}}", false) ?? "") == "{\"id\":\"x\",\"name\":\"X\",\"old\":false,\"parts\":[{\"kind\":\"weekly\",\"name\":\"Gemini\",\"left\":0,\"until\":\"\"},{\"kind\":\"session\",\"name\":\"Claude and GPT\",\"left\":40,\"until\":\"\"}]}"
+    assert (plan("$head$g,$o]}}", false) ?? "") == "{\"id\":\"x\",\"name\":\"X\",\"old\":false,\"pools\":[{\"name\":\"Gemini\",\"parts\":[{\"kind\":\"session\",\"name\":\"\",\"left\":100,\"until\":\"\"},{\"kind\":\"weekly\",\"name\":\"\",\"left\":0,\"until\":\"\"}]},{\"name\":\"Claude and GPT\",\"parts\":[{\"kind\":\"session\",\"name\":\"\",\"left\":40,\"until\":\"\"},{\"kind\":\"weekly\",\"name\":\"\",\"left\":49,\"until\":\"\"}]}]}"
     assert plan("$head]}}", false) is .None
     assert plan("$head$a", false) is .None
     assert plan("{\"enabled\":false}", false) is .None

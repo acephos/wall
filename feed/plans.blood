@@ -33,29 +33,11 @@ fn pool(id: str, label: str) -> str {
     label.clone()
 }
 
-/// The parts worth a place, at most two. A plan with several allowances, each with its own session, shows for each the
-/// window that will run out first; any other plan its first window and the tightest of the rest.
-fn chosen(all: Vec<Part>) -> Vec<Part> {
-    let pools: Vec<str> = []
-    let same = true
-    for p in all {
-        if p.name != all[0].name { same = false }
-        if p.kind == "session" && !pools.contains(p.name) { pools.push(p.name.clone()) }
-    }
+struct Pool { name: str, parts: Vec<Part> }
+
+/// The first window, and the tightest of the rest.
+fn tightest(all: Vec<Part>) -> Vec<Part> {
     let out: Vec<Part> = []
-    if pools.len() > 1 {
-        for name in pools {
-            let best: u64 = all.len()
-            for i in 0..all.len() { if all[i].name == name && (best == all.len() || all[i].left <= all[best].left) { best = i } }
-            if best < all.len() { out.push(all[best].clone()) }
-        }
-        while out.len() > 2 {
-            let most: u64 = 0
-            for i in 0..out.len() { if out[i].left > out[most].left { most = i } }
-            try { out.remove(most)?; () } catch { _ => break }
-        }
-        return out
-    }
     if all.is_empty() { return out }
     out.push(all[0].clone())
     if all.len() > 1 {
@@ -63,7 +45,30 @@ fn chosen(all: Vec<Part>) -> Vec<Part> {
         for i in 1..all.len() { if all[i].left < all[best].left { best = i } }
         out.push(all[best].clone())
     }
-    if same { for i in 0..out.len() { out[i].name = "" } } // "Go session", "Go weekly": the same allowance
+    out
+}
+
+/// What is worth a place: a plan with several allowances, each with its own session, shows its session and week for each (at
+/// most three); any other plan is one.
+fn chosen(all: Vec<Part>) -> Vec<Pool> {
+    let owners: Vec<str> = []
+    let same = true
+    for p in all {
+        if p.name != all[0].name { same = false }
+        if p.kind == "session" && !owners.contains(p.name) && owners.len() < 3 { owners.push(p.name.clone()) }
+    }
+    let out: Vec<Pool> = []
+    if owners.len() > 1 {
+        for name in owners {
+            let own: Vec<Part> = []
+            for p in all { if p.name == name { own.push(Part { kind: p.kind.clone(), name: "", left: p.left, until: p.until.clone() }) } }
+            out.push(Pool { name: name.clone(), parts: tightest(own) })
+        }
+        return out
+    }
+    let parts = tightest(all)
+    if same { for i in 0..parts.len() { parts[i].name = "" } } // "Go session", "Go weekly": the same allowance
+    out.push(Pool { name: "", parts })
     out
 }
 
@@ -94,7 +99,15 @@ fn plan(told: str, old: bool) -> Option<str> {
         text(mut o, "id", words(c, "driver", 24)?)
         text(mut o, "name", clean(words(c, "displayName", 60)?, 18))
         flag(mut o, "old", old)
-        put_parts(mut o, chosen(all))
+        key(mut o, "pools")
+        let pools = chosen(all)
+        for i in 0..pools.len() {
+            o.push_str(if i == 0 { "[{" } else { ",{" })
+            text(mut o, "name", clean(pools[i].name, 18))
+            put_parts(mut o, pools[i].parts)
+            o.push_byte('}')
+        }
+        o.push_byte(']')
         o.push_byte('}')
         return .Some(o.to_str() ?? "{}")
     } catch { _ => .None }
