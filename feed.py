@@ -9,6 +9,7 @@ NOTE = f"{HOME}/.local/state/omace/wall-note"
 WALLPAPER = f"{HOME}/.local/state/omarchy/current/background"
 SNAPSHOTS = f"{HOME}/Storage/backups/home/snapshots"
 SHOWN = 4  # chats the wall has room for
+OPEN = ["unknown", "playing", "testing"]  # what the owner may hear and wonder about: named before any build
 LABELS = {"reasoning": "Thinking", "web_search": "Searching the web", "file_change": "Editing files"}
 
 _prev_cpu = None
@@ -109,19 +110,52 @@ def gpus():
 _disks = None
 
 
-def disk_busy():
-    """How much of the time since the last look the busiest disk was reading or writing, in percent."""
+def disks():
+    """Every disk, the system's first: how much of it is used, of how much, in GB, and how busy it was since the last look, in percent."""
     global _disks
     now, before = {}, _disks
     with open("/proc/diskstats") as f:
         for v in map(str.split, f):
-            if os.path.exists(f"/sys/block/{v[2]}/device"):
+            if os.path.exists(f"/sys/block/{v[2]}/device") and number(f"/sys/block/{v[2]}/size"):
                 now[v[2]] = int(v[12])
     _disks = time.monotonic(), now
-    if not before:
-        return None
-    span = (_disks[0] - before[0]) * 1000
-    return max((min(100, round(100 * (t - before[1].get(d, t)) / span)) for d, t in now.items()), default=None)
+    used, first, low, seen = dict.fromkeys(now, 0), None, set(), set()
+    with open("/proc/mounts") as f:
+        places = [line.split()[:3] for line in f if line.startswith("/dev/")]
+    for source, where, kind in places:
+        if source in seen or kind == "squashfs":
+            continue
+        seen.add(source)
+        part = os.path.basename(os.path.realpath(source))
+        while under := os.listdir(f"/sys/block/{part}/slaves") if os.path.exists(f"/sys/block/{part}/slaves") else []:
+            part = under[0]
+        name = part if part in now else os.path.basename(os.path.dirname(os.path.realpath(f"/sys/class/block/{part}")))
+        if name not in now:
+            continue
+        try:
+            st = os.statvfs(where.replace("\\040", " "))
+        except OSError:
+            continue
+        used[name] += (st.f_blocks - st.f_bfree) * st.f_frsize
+        if where == "/":
+            first = name
+        if where != "/boot" and st.f_bavail * st.f_frsize < 10e9:
+            low.add(name)
+    try:  # what lies beside Linux, such as Windows, is measured by a small service of ours at the start
+        with open("/run/disk-space.json") as f:
+            for part, its in json.load(f).items():
+                name = next((d for d in now if os.path.exists(f"/sys/block/{d}/{part}")), None)
+                if name and f"/dev/{part}" not in seen:
+                    used[name] += its["used"]
+    except (OSError, ValueError):
+        pass
+    out = []
+    for d in sorted(now, key=lambda d: (d != first, d)):
+        usb = "/usb" in os.path.realpath(f"/sys/block/{d}")
+        out.append({"kind": "usb" if usb else "hdd" if number(f"/sys/block/{d}/queue/rotational") else "ssd",
+                    "used": round(used[d] / 1e9), "size": round(number(f"/sys/block/{d}/size") * 512 / 1e9), "low": d in low,
+                    "busy": min(100, round((now[d] - before[1].get(d, now[d])) / (_disks[0] - before[0]) / 10)) if before else None})
+    return out
 
 
 def sensors(chip, kind, label=None):
@@ -219,8 +253,6 @@ def machine():
     fans = [*sensors("applesmc", "fan"), *sensors("acer", "fan")]  # Acer lists the processor's first, then the graphics'
     info = dict(line.split(":") for line in open("/proc/meminfo"))
     free = round(int(info["MemAvailable"].split()[0]) / 1048576, 1)
-    st = os.statvfs("/")
-    disk_free = round((st.f_bavail * st.f_frsize) / (1024 ** 3))
     backups = [os.path.getmtime(p) for p in glob.glob(SNAPSHOTS + "/*")]
     cpu = read_cpu_pct()
     return {
@@ -228,8 +260,7 @@ def machine():
         "temp": temps[0] if temps else None,
         "fans": fans[:2],
         "free": free,
-        "disk_free": disk_free,
-        "disk_busy": disk_busy(),
+        "disks": disks(),
         "gpus": gpus(),
         "uptime": read_uptime(),
         "battery": next((number(p) for p in glob.glob("/sys/class/power_supply/BAT*/capacity")), None),
@@ -274,13 +305,14 @@ def work():
         with open(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}") + "/duo/now.json") as f:
             told = json.load(f)
         now = time.time() * 1000
-        jobs = [{"name": clean(j["name"], 28), "kind": j["kind"], "began": int(j["began"]), "expect": int(j["expect"])}
-                for j in told["jobs"] if now - j["began"] > 2500 and os.path.exists(f"/proc/{int(j['pid'])}")]
+        jobs = [{"name": clean(j["name"], 28), "kind": j["kind"], "began": int(j["began"]), "expect": int(j["expect"]),
+                 "by": clean(j.get("by"), 28)}
+                for j in told["jobs"] if (now - j["began"] > 2500 or j["kind"] in OPEN) and os.path.exists(f"/proc/{int(j['pid'])}")]
         end = told.get("ended")
         # Short ones come and go unseen
         if end and (end["at"] - end["began"] < 10_000 or now - end["at"] > 60_000):
             end = None
-        return {"jobs": sorted(jobs, key=lambda j: j["began"])[:4],
+        return {"jobs": sorted(jobs, key=lambda j: (OPEN.index(j["kind"]) if j["kind"] in OPEN else 9, j["began"]))[:4],
                 "ended": end and {"name": clean(end["name"], 28), "at": int(end["at"]), "ok": end["ok"] is True}}
     except (OSError, ValueError, KeyError, TypeError):
         return {"jobs": [], "ended": None}

@@ -28,8 +28,8 @@ Row {
   Words {
     id: doing
     anchors.baseline: undefined
-    text: work.job ? work.wall.t(["building", "testing", "rendering"].indexOf(work.job.kind) < 0 ? "running" : work.job.kind).arg(work.job.name) : work.wall.t("failed").arg(work.wall.failed)
-    color: work.job ? work.wall.brightInk : work.wall.alert
+    text: work.job ? work.wall.said(work.job) : work.wall.t("failed").arg(work.wall.failed)
+    color: work.job && work.job.kind !== "unknown" ? work.wall.brightInk : work.wall.alert
     font.pixelSize: 44; font.weight: Font.Medium; opacity: 1
     width: work.room > 0 ? Math.min(implicitWidth, work.room - (took.visible ? took.implicitWidth + work.spacing : 0)) : implicitWidth
     elide: Text.ElideRight

@@ -132,9 +132,20 @@ Item {
       lyrics: hasLyrics ? lyricsStatus : ""
     } : null
   })
-  // Builds, tests and renders on either machine, the longest running first
-  readonly property var jobs: (feed.work ? feed.work.jobs : []).concat(link.linked && link.jobs ? link.jobs : []).sort(function(a, b) { return a.began - b.began })
+  // Who is testing or making sound on either machine, then builds and renders, each the longest running first
+  readonly property var openKinds: ["unknown", "playing", "testing"]
+  function rank(job) { var at = openKinds.indexOf(job.kind); return at < 0 ? 9 : at }
+  readonly property var jobs: (feed.work ? feed.work.jobs : []).concat(link.linked && link.jobs ? link.jobs : []).sort(function(a, b) { return rank(a) - rank(b) || a.began - b.began })
   readonly property var job: jobs.length > 0 ? jobs[0] : null
+  // A chat is named before what it does; a sound nobody here knows stands out
+  function said(job) {
+    if (job.kind === "unknown") return t("soundUnknown").arg(job.name)
+    if (job.kind === "playing") return job.by ? t("playingBy").arg(job.by).arg(job.name) : t("playing").arg(job.name)
+    if (job.kind === "testing" && job.by) return t("testingBy").arg(job.by).arg(job.name)
+    return t(["building", "testing", "rendering"].indexOf(job.kind) < 0 ? "running" : job.kind).arg(job.name)
+  }
+  // With a song on and no side wall there is no line for it, so it stands where a note would
+  readonly property string note: feed.note || (musicActive && !bonded && job && rank(job) < 9 ? said(job) : "")
   readonly property string failedHere: feed.work && feed.work.ended && !feed.work.ended.ok ? feed.work.ended.name : ""
   readonly property string failed: failedHere || (link.linked && link.failed ? link.failed : "")
   // The words go on their own, once for each song: the state above changes with every pause and
@@ -256,13 +267,13 @@ Item {
 
   // Colors picked from the painting, not from the theme
   // Several chats, or a note, leave one line of detail for each chat.
-  readonly property bool compact: solo || feed.agents.active.length > (feed.note ? 0 : 2)
+  readonly property bool compact: solo || feed.agents.active.length > (note ? 0 : 2)
   readonly property bool tight: compact || (staged && chats.length > 1) // or the readings below slide off the screen
-  readonly property var chats: feed.agents.active.slice(0, feed.note ? 1 : solo ? 2 : feed.agents.total > 4 ? 3 : 4)
+  readonly property var chats: feed.agents.active.slice(0, note ? 1 : solo ? 2 : (feed.agents.total > 4 ? 3 : 4) - (staged || (tallLayout && musicActive) ? 1 : 0))
   // Rows for a ScriptModel, which makes again only those that differ: most
   // news changes one reading, not every text on the wall.
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
-  readonly property var musicChats: feed.agents.active.slice(0, feed.note ? 1 : 2)
+  readonly property var musicChats: feed.agents.active.slice(0, note ? 1 : 2)
 
   readonly property color ink: look === "prism" ? "#e6eef8" : look === "mercury" ? "#dff2f6" : look === "tectonic" ? "#efe2d8" : look === "synapse" ? "#ebe4f8" : look === "clockwork" ? "#efe6d6" : pour ? "#e9e0d2" : strange ? "#e2dbd0" : "#d3cbb8"
   readonly property color brightInk: look === "prism" ? "#ffffff" : look === "mercury" ? "#f2fdff" : look === "tectonic" ? "#fff6ee" : look === "synapse" ? "#faf6ff" : look === "clockwork" ? "#fff8e8" : pour ? "#fff8ec" : strange ? "#f7f1e6" : "#f5efe2"
@@ -764,18 +775,6 @@ Item {
           alert: m.free !== undefined && m.free !== null && m.free < 1.0
         },
         {
-          icon: "\u{F0A35}",
-          label: strings.t("diskBusy"),
-          value: m.disk_busy !== undefined && m.disk_busy !== null ? Commons.I18n.formatNumber(m.disk_busy) + "%" : "—",
-          alert: m.disk_busy >= 90
-        },
-        {
-          icon: "\u{F02CA}",
-          label: strings.t("disk"),
-          value: m.disk_free !== undefined && m.disk_free !== null ? Commons.I18n.formatNumber(m.disk_free) + " GB" : "—",
-          alert: m.disk_free !== undefined && m.disk_free !== null && m.disk_free < 10
-        },
-        {
           icon: "\u{F0150}",
           label: strings.t("uptime"),
           value: m.uptime || "—",
@@ -1116,7 +1115,7 @@ Item {
                 wall: root; now: clock.date
                 about: JSON.parse(agent.modelData)[1]
                 big: root.compact ? 36 : 48
-                lines: root.feed.note || root.chats.length > (root.pour && !root.musicActive ? 2 : 1) ? 1 : 2
+                lines: root.note || root.chats.length > (root.pour && !root.musicActive ? 2 : 1) ? 1 : 2
                 before: root.compact ? 0 : root.chats.length > 1 ? 1 : 3
               }
             }
@@ -1145,7 +1144,7 @@ Item {
 
           // A note an agent left with `wall say`
           Rectangle {
-            visible: !!root.feed.note
+            visible: !!root.note
             Layout.fillWidth: true
             Layout.bottomMargin: 44
             implicitHeight: noteText.implicitHeight + 72
@@ -1154,7 +1153,7 @@ Item {
             Label {
               id: noteText
               anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 40 }
-              text: root.feed.note || ""
+              text: root.note || ""
               color: root.paper
               font.pixelSize: text.length > 110 ? 32 : 42; font.weight: Font.DemiBold
               maximumLineCount: text.length > 110 ? 4 : 3; elide: Text.ElideRight
@@ -1169,10 +1168,12 @@ Item {
             Layout.topMargin: 30
             machine: root.feed.machine
           }
+          DiskRow { id: diskRow; Layout.fillWidth: true; Layout.topMargin: 28; wall: root; disks: root.feed.machine.disks || [] }
         }
 
         Still { of: dial; still: idle.resting && root.calm; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
+        Still { of: diskRow; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         // Kept while another look is up, hidden: making it anew cost ~200 ms at each switch back.
         Loader {
@@ -1554,7 +1555,7 @@ Item {
 
             // Note if an agent left one
             Rectangle {
-              visible: !!root.feed.note
+              visible: !!root.note
               Layout.fillWidth: true
               implicitHeight: musicNoteText.implicitHeight + 44
               radius: 22
@@ -1562,7 +1563,7 @@ Item {
               Label {
                 id: musicNoteText
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 28 }
-                text: root.feed.note || ""
+                text: root.note || ""
                 color: root.paper
                 font.pixelSize: 34; font.weight: Font.DemiBold
                 maximumLineCount: 3; elide: Text.ElideRight
@@ -1589,7 +1590,7 @@ Item {
             }
 
             ColumnLayout {
-              visible: root.feed.agents.active.length === 0 && !root.feed.note
+              visible: root.feed.agents.active.length === 0 && !root.note
               Layout.fillWidth: true
               spacing: 10
               Label {
@@ -1618,6 +1619,7 @@ Item {
             Layout.fillWidth: true
             machine: root.feed.machine
           }
+          DiskRow { Layout.fillWidth: true; Layout.topMargin: 28; wall: root; disks: root.feed.machine.disks || [] }
         }
       }
     }

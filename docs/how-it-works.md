@@ -26,7 +26,9 @@ readings and chats are made again only when they differ (`rows`); updating a
 Text in place also loses those fine edges.
 
 An Intel chip's load takes privileges to read, so a small service of ours writes it to
-`/run/omace-gpu/busy` (0 to 100); without it that reading is left out. The two hands
+`/run/omace-gpu/busy` (0 to 100); without it that reading is left out. Another measures disk parts
+that are not open, such as Windows beside Linux, into `/run/disk-space.json`:
+`{"nvme0n1p3": {"name", "size", "used"}}` in bytes; without it a disk's use leaves them out. The two hands
 are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons);
 `art/compose.py` laid them out around the gap.
 
@@ -59,6 +61,10 @@ Builds, tests and renders fill the line across both screens (`JobLine.qml`, word
 unknown: then only a light runs along the line. `feed.py` drops jobs whose `pid` is gone, and each
 wall adds the other's jobs to its own. A job that ran for 10 s or more ends with a wave over both
 screens, gold when it worked and rose when it failed; the name of a failed one stays for a minute.
+
+Three more kinds come first, before any build, so the owner is never left wondering: `testing` with
+`by`, the chat that runs the test, `playing`, a chat that makes sound, and `unknown`, in the alert colour,
+for sound from a program nobody listed. With a song on and no side wall they stand where a note would.
 
 Both walls change together. `link.py` sends the main wall's state the moment it
 changes (a pause reaches the other wall in about 15 ms), and the words of a song

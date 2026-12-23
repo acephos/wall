@@ -46,7 +46,7 @@ def checked(state):
     if isinstance(news, dict):
         out["news"] = {"at": number(news.get("at"), 1e14), "kind": number(news.get("kind"), 2), "x": number(news.get("x"), 1e4)}
     out["jobs"] = [{"name": text(job.get("name"), 28), "kind": text(job.get("kind"), 9), "began": number(job.get("began"), 1e14),
-                    "expect": number(job.get("expect"), 1e9)} for job in (state.get("jobs") or [])[:4]]
+                    "expect": number(job.get("expect"), 1e9), "by": text(job.get("by"), 28)} for job in (state.get("jobs") or [])[:4]]
     out["failed"] = text(state.get("failed"), 28)
     music = state.get("music")
     if isinstance(music, dict):
