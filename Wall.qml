@@ -1300,7 +1300,18 @@ Item {
           visible: opacity > 0.01 && !root.pour && !root.musicActive
         }
 
+        Label { // this computer's name, level with the other's on its wall; where the date has that place, above the time
+          x: 84; y: root.lineY - (root.pour ? 212 : root.tallLayout ? 96 : 500) - (root.tallLayout ? 0 : 40)
+          height: 53; verticalAlignment: Text.AlignVCenter
+          text: root.conf.name
+          font.pixelSize: 44; font.weight: Font.Medium
+          opacity: text !== "" && !root.musicActive && !jobWords.visible ? 1 : 0
+          visible: opacity > 0.01
+          Behavior on opacity { NumberAnimation { duration: Style.duration(280); easing.type: Easing.OutCubic } }
+        }
+
         JobText { // the looks with the time at the top have no date row above the line
+          id: jobWords
           x: 84; y: root.lineY - (root.pour ? 212 : 96)
           visible: shown && root.tallLayout && !root.bonded && !root.musicActive
           wall: root; active: visible; room: 912
