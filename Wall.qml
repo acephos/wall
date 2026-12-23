@@ -244,6 +244,8 @@ Item {
 
   function send(message) { if (linkProcess.running) linkProcess.write(JSON.stringify(message) + "\n") }
   readonly property alias world: world
+  property var painter: null
+  readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"
   // One clock for both walls: the main machine's. `wall listen` and `wall call` find how far off ours is.
   property real skew: 0
   function now() { return side ? Date.now() + skew : Date.now() }
@@ -810,13 +812,19 @@ Item {
 
       screen: modelData
       visible: !root.covered[modelData.name]
-      color: root.paper
-      surfaceFormat.opaque: true
+      readonly property bool painted: painter.item !== null && painter.item.up // bin/paint draws what is behind the words
+      color: painted ? "transparent" : root.paper
+      surfaceFormat.opaque: false // or it could never be seen through, having begun as paper
       anchors { top: true; bottom: true; left: true; right: true }
       exclusionMode: ExclusionMode.Ignore
       WlrLayershell.namespace: "acephos-wall"
-      WlrLayershell.layer: WlrLayer.Top
+      WlrLayershell.layer: painter.item !== null && painter.item.lifted ? WlrLayer.Overlay : WlrLayer.Top // from there back over the picture
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+      Loader {
+        id: painter
+        active: panel.modelData.name === root.monitor
+        sourceComponent: Painter { wall: root; Component.onCompleted: root.painter = this }
+      }
       Item {
         id: probeHook
         Connections {
@@ -878,13 +886,13 @@ Item {
             stops: Qt.vector4d(0.46, 0.67, root.world.dim, air.fade)
           }
           Backdrop {
-            visible: root.pour && air.fade > 0
+            visible: root.pour && !panel.painted && air.fade > 0
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world; cover: air.source; fade: air.fade
           }
           Ribbons {
-            visible: root.pour
+            visible: root.pour && !panel.painted
             width: 1080; height: panel.height / panel.unit
             scale: panel.unit; transformOrigin: Item.TopLeft
             world: root.world
@@ -930,7 +938,7 @@ Item {
         height: panel.height / scale
         scale: panel.width / 2160
         transformOrigin: Item.TopLeft
-        sourceComponent: Side { wall: root; active: panel.visible }
+        sourceComponent: Side { wall: root; active: panel.visible; painted: panel.painted }
       }
 
       // The song under its cover, left out of the dimming so it stands clear of

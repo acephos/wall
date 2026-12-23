@@ -19,6 +19,7 @@ Item {
   readonly property bool joined: link.linked && link.shown && !music
   // And while it plays a song, this one is the stage.
   readonly property bool duet: link.shown && music !== null
+  property bool painted: false // the ribbons are drawn behind this window, by bin/paint
   property int position: 0
   readonly property int second: Math.floor(position / 1000)
   function follow() {
@@ -101,13 +102,13 @@ Item {
     stops: Qt.vector4d(0.46, 0.80, side.wall.world.dim, air.fade)
   }
   Backdrop {
-    visible: side.wall.pour && air.fade > 0
+    visible: side.wall.pour && !side.painted && air.fade > 0
     anchors.fill: parent
     world: side.wall.world; cover: air.source; fade: air.fade
     off: Qt.vector2d(1080 + side.wall.gap, side.wall.conf.drop)
   }
   Ribbons {
-    visible: side.wall.pour
+    visible: side.wall.pour && !side.painted
     anchors.fill: parent
     world: side.wall.world
     cover: air.source; tint: air.fade

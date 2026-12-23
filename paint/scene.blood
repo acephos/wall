@@ -11,7 +11,7 @@ const TALL: Screen = Screen { x: 0.0, y: 0.0, w: 1080.0, h: 1920.0, from: -40.0,
 fn side(drop: f32) -> Screen { Screen { x: 1134.0, y: drop, w: 2160.0, h: 1215.0, from: 780.0, to: 3040.0 } }
 
 /// What the drawing needs to know besides the cloth.
-struct Mood { head: f32 = -99.0, tint: f32 = 0.0, fade: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0 }
+struct Mood { head: f32 = -99.0, tint: f32 = 0.0, fade: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0, ground: f64 = 0.0 }
 
 fn compiled(kind: u32, text: str) -> u32 needs { G, std.sys.Stdio } {
     let s = G.shader(kind)
@@ -106,9 +106,9 @@ fn Drawing.draw(d: Drawing, at: Screen, now: f64, m: Music, mood: Mood) needs { 
     G.use_program(d.ground)
     G.set2(p[0], at.x, at.y)
     G.set2(p[1], at.w, at.h)
-    G.set1(p[2], t)
+    G.set1(p[2], (mood.ground / 1000.0 % 3600.0).to_f32())
     G.set1(p[3], mood.fade)
-    G.set1(p[4], m.soft[0] * m.song)
+    G.set1(p[4], m.thump * m.song)
     G.draw(4, 0, 3)
     G.enable(0x0BE2)
     G.blend(1, 0x0303)

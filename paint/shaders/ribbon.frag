@@ -90,11 +90,11 @@ void main() {
 
     // What has not been played yet lies in half the light, up to one bright edge over all eight
     seen *= mix(1.0, 0.30, (1.0 - fall.w) * song);
-    seen += seen * fall.z * 2.6 + (shape.y > 0.0 ? front : back) * min(fall.z, 1.5) * 0.22;
+    seen += seen * fall.z * 3.6 + (shape.y > 0.0 ? front : back) * fall.z * 0.34;
     float here = abs(place.y - head) * place.z;
     if (here < 160.0) seen += song * vec3(1.0, 0.92, 0.78) * (0.9 * smoothstep(4.5, 1.5, here) + 0.16 * exp(-here / 30.0) * fall.w);
     seen *= power;
-    seen = seen * (1.0 + seen * 0.18) / (1.0 + seen); // bright light bends off, as on film
+    seen = seen * (1.0 + seen * 0.03) / (1.0 + seen); // bright light bends off, as on film
     seen = sqrt(seen);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     seen += grain / 255.0;

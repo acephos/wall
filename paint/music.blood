@@ -19,6 +19,8 @@ struct Music {
     song: f32 = 0.0 // 1 while music plays, on its way there in between
     open: f32 = 0.0 // 1 while they make room for the words
     voice: f32 = 0.0
+    thump: f32 = 0.0 // the last drum, dying away
+    blow: f32 = 0.0  // and what it strives for
     usual: f32 = 0.3
     press: Vec<f32> // how much of the bass each place along the ribbons feels
 }
@@ -63,7 +65,7 @@ fn Music.play(mut m: Music, now: f64, mut s: Silk) {
     if m.song > 0.01 {
         let t = (now / 1000.0 % 600.0).to_f32()
         // The bass leans on the heavy ones, most at the corner, where they turn
-        let lean = m.song * (m.soft[0] * 0.75 + m.soft[1] * 0.45) * 2.4
+        let lean = m.song * (m.soft[0] * 0.75 + m.soft[1] * 0.45) * 3.0
         let h = eight(HEAVY, 0) * eight([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], 0) * all(lean)
         for i in 0..NODES { (eight(s.lift.speed, i) + h * all(m.press[i])).store_slice(mut s.lift.speed, i * 8) }
         // The light ones flutter with what is high; beside the words, two tremble with the voice
@@ -75,6 +77,8 @@ fn Music.play(mut m: Music, now: f64, mut s: Silk) {
         if v > 0.0 { s.side.flutter(eight([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0], 0) * all(v), 0.015, t * 14.0, 3.0) }
     }
 
+    m.blow *= 0.965
+    m.thump += (m.blow - m.thump) * 0.16
     let i: u64 = 0
     while i < m.blows.len() {
         let b = m.blows[i]
@@ -83,12 +87,13 @@ fn Music.play(mut m: Music, now: f64, mut s: Silk) {
         if now - b.at > 400.0 { continue }
         let p = b.power * m.song
         if b.kind == DRUM {
+            m.blow = std.f32.max(m.blow, b.power)
             // It lands on the corner and runs out along both walls; all of them feel the floor
             for lane in 0..LANES {
                 let h = HEAVY[lane]
-                s.lift.strike(lane, TURN, 170.0, p * (700.0 + 3000.0 * h))
-                s.side.strike(lane, TURN, 150.0, p * (120.0 + 420.0 * h) * if lane < 4 { -0.7 } else { 1.0 })
-                s.turn.strike(lane, TURN, 150.0, p * (2.5 + 4.5 * h) * if lane % 2 == 0 { 1.0 } else { -1.0 })
+                s.lift.strike(lane, TURN, 170.0, p * (1300.0 + 4700.0 * h))
+                s.side.strike(lane, TURN, 150.0, p * (260.0 + 760.0 * h) * if lane < 4 { -0.7 } else { 1.0 })
+                s.turn.strike(lane, TURN, 150.0, p * (5.0 + 8.0 * h) * if lane % 2 == 0 { 1.0 } else { -1.0 })
                 for n in 0..NODES { s.lift.speed[n * 8 + lane] += p * 150.0 * h }
             }
         } else if b.kind == NOTE {
@@ -97,19 +102,19 @@ fn Music.play(mut m: Music, now: f64, mut s: Silk) {
             let lane = 4 - third
             let u = 140.0 + 2710.0 * b.place
             let way: f32 = if dice(b.at, 104729) > 0.5 { 1.0 } else { -1.0 }
-            s.side.strike(lane, u, 66.0, p * way * 760.0)
-            s.lift.strike(lane, u, 80.0, p * 1100.0)
-            s.turn.strike(lane, u + 60.0, 70.0, p * way * 11.0)
+            s.side.strike(lane, u, 66.0, p * way * 1150.0)
+            s.lift.strike(lane, u, 80.0, p * 1900.0)
+            s.turn.strike(lane, u + 60.0, 70.0, p * way * 17.0)
         } else if b.kind == SHARP {
             for lane in 0..2u64 {
                 let u = 120.0 + 2800.0 * dice(b.at + lane.to_f64() * 31.0, 7919)
-                for k in 0..4u64 { s.side.strike(lane, u + k.to_f32() * 46.0, 24.0, p * 330.0 * if k % 2 == 0 { 1.0 } else { -1.0 }) }
-                s.turn.strike(lane, u + 70.0, 90.0, p * 5.0)
+                for k in 0..4u64 { s.side.strike(lane, u + k.to_f32() * 46.0, 24.0, p * 520.0 * if k % 2 == 0 { 1.0 } else { -1.0 }) }
+                s.turn.strike(lane, u + 70.0, 90.0, p * 9.0)
             }
         } else {
             // A clap wrings all of them around one place, one after the other
             let u = 150.0 + 2700.0 * b.place
-            for lane in 0..LANES { s.turn.strike(lane, u + 34.0 * (lane.to_f32() - 3.5), 150.0, p * 15.0 * if lane % 2 == 0 { 1.0 } else { -1.0 }) }
+            for lane in 0..LANES { s.turn.strike(lane, u + 34.0 * (lane.to_f32() - 3.5), 170.0, p * 24.0 * if lane % 2 == 0 { 1.0 } else { -1.0 }) }
         }
     }
 }

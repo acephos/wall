@@ -106,6 +106,7 @@ Item {
   property var clapped: [] // snares and claps: { at, x: where they fold the ribbons, power }
   function hear(frame) {
     var b = frame.beat
+    if (wall.painter) wall.painter.hear(frame)
     heard.push(frame)
     if (heard.length > 60) heard.shift()
     if (b[8] > 0) { hits.push({ at: frame.at, x: 60 + (frame.at * 7919 % 3173), power: b[8] / 100 }); if (hits.length > 8) hits.shift()
@@ -314,7 +315,7 @@ Item {
     if (song > 0) {
       place()
       sense(now - lag)
-      if (wall.lively) pound(now - lag)
+      if (wall.lively && !(wall.painter && wall.painter.up)) pound(now - lag)
       if (wall.look === "mercury") ripple(now - lag)
     }
   }

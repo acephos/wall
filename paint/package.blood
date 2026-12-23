@@ -2,7 +2,7 @@ Package {
     name: "paint"
     entry: "paint.main"
     ffi: Ffi {
-        symbols: ["egl*", "gl*", "clock_gettime", "clock_nanosleep", "write"]
-        linux: Link { libs: ["EGL", "GLESv2"] }
+        symbols: ["egl*", "gl*", "clock_gettime", "clock_nanosleep", "gbm_*", "open", "close", "socket", "connect", "calloc", "memcpy", "sendmsg", "read", "write", "ppoll"]
+        linux: Link { libs: ["EGL", "GLESv2", "gbm"] }
     }
 }

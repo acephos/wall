@@ -1,0 +1,216 @@
+/// The ribbons on a real monitor. What happens is told line by line on the
+/// standard input; what a monitor shows is worked out for the moment it shows it.
+///
+///   beat AT B1 .. B13   a sound, and when it is heard here, in ms on the clock both walls share
+///   clock MS            how far that clock is ahead of this computer's
+///   song 0|1            it plays; open 0|1: words are shown between the ribbons
+///   head U PER_MS AT    where the song's edge is at a moment, and how fast it runs
+///   cover AT PATH       the next cover, 64 x 64 in PPM, from that moment on; lit 0|1: it lights the wall
+///   alarm 0|1, rate N   someone waits for an answer; how many pictures in a second
+namespace paint
+
+@derive(Copy) struct Ease { at: f32 = 0.0, to: f32 = 0.0 }
+/// Follows what it is told to, most of the way within `ms`.
+fn Ease.step(mut e: Ease, dt: f32, ms: f32) { e.at += (e.to - e.at) * (1.0 - std.f32.exp(-3.0 * dt / ms)); if (e.to - e.at).abs() < 0.002 { e.at = e.to } }
+
+struct Told {
+    ahead: f64 = 0.0
+    song: Ease = Ease {}
+    open: Ease = Ease {}
+    alarm: Ease = Ease {}
+    tint: Ease = Ease {}
+    head: f64 = -99.0
+    per: f64 = 0.0
+    since: f64 = 0.0
+    rate: f64 = 30.0
+    cover: Vec<u8>   // as it is drawn now
+    before: Vec<u8>  // the one it comes from
+    next: Vec<u8>    // the one it goes to
+    turn: f64 = 0.0  // when that begins
+    turning: bool = false
+    rest: str = ""   // a line that is not whole yet
+}
+
+/// The cover's picture, softened: three times the mean of what is around each point.
+fn soften(move p: Vec<u8>) -> Vec<u8> {
+    let now = p
+    for _ in 0..3u64 {
+        for down in [false, true] {
+            let to: Vec<u8> = std.Vec.filled(16384, 255)
+            for y in 0..64i64 { for x in 0..64i64 { for c in 0..3u64 {
+                let sum: u32 = 0
+                for k in -4..5i64 {
+                    let at = if down { std.num.clamp(y + k, 0, 63) * 64 + x } else { y * 64 + std.num.clamp(x + k, 0, 63) }
+                    sum += now[at.to_u64() * 4 + c].to_u32()
+                }
+                to[(y * 64 + x).to_u64() * 4 + c] = (sum / 9).to_u8()
+            } } }
+            now = to
+        }
+    }
+    now
+}
+/// 64 x 64 points of red, green and blue behind a short head: PPM.
+fn read_cover(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    let v = try { std.sys.Fs.read(path)? } catch { _ => [] }
+    if v.len() < 12288 { return [] }
+    let from = v.len() - 12288
+    let p: Vec<u8> = []
+    for i in 0..4096u64 { p.push(v[from + i * 3]); p.push(v[from + i * 3 + 1]); p.push(v[from + i * 3 + 2]); p.push(255) }
+    soften(move p)
+}
+
+fn Told.line(mut t: Told, line: str, mut m: Music) needs { std.sys.Fs } {
+    let w = line.split(" ")
+    let n = word(w, 1)
+    let k = w[0]
+    if k == "beat" && w.len() == 15 {
+        let v: [f32; 13] = [0.0; 13]
+        for i in 0..13u64 { v[i] = (word(w, i + 2) / 100.0).to_f32() }
+        m.hear(Beat { at: n, v })
+    }
+    else if k == "clock" { t.ahead = n }
+    else if k == "song" { t.song.to = n.to_f32() }
+    else if k == "open" { t.open.to = n.to_f32() }
+    else if k == "alarm" { t.alarm.to = n.to_f32() }
+    else if k == "rate" { t.rate = std.f64.clamp(n, 5.0, 120.0) }
+    else if k == "head" { t.head = n; t.per = word(w, 2); t.since = word(w, 3) }
+    else if k == "lit" { t.tint.to = if t.next.len() > 0 { n.to_f32() } else { 0.0 } }
+    else if k == "cover" {
+        if w.len() < 3 { return }
+        let next = read_cover(w[2])
+        if next.len() == 0 { return }
+        t.next = next
+        t.before = t.cover.clone()
+        t.turn = n
+        t.turning = true
+    }
+}
+fn word(w: Vec<str>, i: u64) -> f64 { if i < w.len() { try { std.num.parse_f64(w[i])? } catch { _ => 0.0 } } else { 0.0 } }
+
+fn clock(which: i32) -> f64 needs { G } {
+    let t = Time {}
+    let _ = G.clock(which, mut t)
+    t.s.to_f64() * 1000.0 + t.ns.to_f64() / 1000000.0
+}
+
+/// paint wall MONITOR tall|DROP: over the whole monitor, until the input ends.
+fn wall(args: Vec<str>) -> u8 needs { G, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let tall = args[2] == "tall"
+    let screen = if tall { TALL } else { side(number(args, 2).to_f32()) }
+    let some = new_desk()
+    let desk = match some { .Some(d) => d, .None => { std.sys.Stdio.eprintln("no desktop"); return 1 } }
+    if !desk.cover(args[1]) { std.sys.Stdio.eprintln("no place on ${args[1]} ${desk.why}"); return 1 }
+    let (w, h) = desk.size
+
+    let node: Vec<u8> = []
+    put_word(mut node, if args.len() > 3 { args[3] } else { "/dev/dri/renderD128" })
+    let chip = G.open(node, 0x80002)
+    let maker = G.gbm(chip)
+    let d = G.display(0x31D7, maker, 0)
+    let a = Int {}
+    let b = Int {}
+    if G.init(d, mut a, mut b) == 0 { std.sys.Stdio.eprintln("no graphics here"); return 1 }
+    let _ = G.api(0x30A0)
+    // Eight bits to a color and none for see-through, as the monitor takes it
+    let kinds: Vec<u64> = std.Vec.filled(64, 0)
+    let n = Int {}
+    let _ = G.configs(d, [0x3033, 4, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038], mut kinds, 64, mut n)
+    let kind: u64 = 0
+    for k in kinds[0..n.v.to_u64()] { let v = Int {}; let _ = G.config_is(d, k, 0x302E, mut v); if kind == 0 && v.v == 0x34325258 { kind = k } }
+    let pool = G.gbm_surface(maker, w.to_u32(), h.to_u32(), 0x34325258, 5)
+    let c = G.context(d, kind, 0, [0x3098, 3, 0x3038])
+    let glass = G.window(d, kind, pool, 0)
+    if G.current(d, glass, glass, c) == 0 { std.sys.Stdio.eprintln("no drawing here ${G.egl_error()}"); return 1 }
+
+    let drawing = new_drawing()
+    let silk = new_silk()
+    let music = new_music()
+    let t = Told { cover: std.Vec.filled(16384, 0), before: std.Vec.filled(16384, 0), next: [] }
+    // The part of the picture that ever moves
+    let unit = w.to_f32() / screen.w
+    let bx = if tall { (420.0 * unit).to_i32() } else { 0 }
+    let bh = ((if tall { 1060.0f32 } else { 1130.0 - screen.y }) * unit).to_i32()
+
+    let on: [i32; 4] = [desk.fd, 1, 0, 1]
+    let aim = clock(1) + 20.0       // when the next picture is to come on
+    let drawn: f64 = 0.0
+    let free: i32 = 3                    // pictures since the ground last changed
+    let ground: f64 = 0.0
+    let up = false
+    G.viewport(0, 0, w, h)
+    while !desk.over {
+        let now = clock(1)
+        let beat = desk.beat.to_f64() / 1000000.0
+        let lead = beat + std.f64.min(5.0, beat * 0.6)
+        let left = aim - lead - now
+        let held = G.gbm_free(pool) == 0
+        let long = if held { 1000.0 } else { std.f64.max(0.0, left) }
+        on[1] = 1
+        on[3] = 1
+        let s = (long / 1000.0).to_i64()
+        let _ = G.wait(mut on, 2, Time { s, ns: ((long - s.to_f64() * 1000.0) * 1000000.0).to_i64() }, 0)
+        if on[1] >> 16 != 0 {
+            desk.listen()
+            while desk.freed.len() > 0 { let bo = desk.freed[0]; without(mut desk.freed, 0); G.gbm_release(pool, bo) }
+        }
+        if on[3] >> 16 != 0 {
+            let more: Vec<u8> = std.Vec.filled(8192, 0)
+            let k = G.take(0, mut more)
+            if k <= 0 { break }
+            t.rest = "${t.rest}${try { std.text.from_utf8_slice(more[0..k.to_u64()])? } catch { _ => "" }}"
+            let lines = t.rest.split("\n")
+            for i in 0..lines.len() - 1 { t.line(lines[i], mut music) }
+            t.rest = lines[lines.len() - 1].clone()
+        }
+        if clock(1) < aim - lead - 0.2 || G.gbm_free(pool) == 0 { continue }
+
+        // The moment it will be seen, on the clock both walls share
+        let seen = aim + clock(0) - clock(1) + t.ahead
+        let dt = std.f64.clamp(aim - drawn, 1.0, 100.0).to_f32()
+        drawn = aim
+        t.song.step(dt, 380.0)
+        t.open.step(dt, 500.0)
+        t.alarm.step(dt, 900.0)
+        t.tint.step(dt, 420.0)
+        music.song = t.song.at
+        music.open = t.open.at
+        free += 1
+        if t.turning && seen >= t.turn {
+            let part = std.f64.min(1.0, (seen - t.turn) / 500.0)
+            let f = if t.tint.at < 0.05 { 256 } else { ((1.0 - (1.0 - part) * (1.0 - part)) * 256.0).to_u32() }
+            t.tint.to = 1.0
+            for i in 0..16384u64 { t.cover[i] = ((t.before[i].to_u32() * (256 - f) + t.next[i].to_u32() * f) >> 8).to_u8() }
+            G.unit(0x84C1)
+            G.bind_texture(0x0DE1, drawing.cover)
+            G.put_picture(0x0DE1, 0, 0, 0, 64, 64, 0x1908, 0x1401, t.cover)
+            free = 0
+            if part >= 1.0 || f == 256 { t.turning = false }
+        }
+        if t.tint.at != t.tint.to { free = 0 }
+        if t.tint.at > 0.0 && seen - ground > 500.0 { free = 0 }
+        if free == 0 { ground = seen }
+
+        silk.follow(seen, mut music)
+        drawing.lay(silk)
+        // What lies outside the ribbons' reach stays as it was, if this picture still has it
+        let age = Int {}
+        let _ = G.ask(d, glass, 0x313D, mut age)
+        let whole = age.v == 0 || age.v > free
+        if whole { G.disable(0x0C11) } else { G.enable(0x0C11); G.only(bx, h - bh, w - bx, bh) }
+        drawing.draw(screen, seen, music, Mood { head: (t.head + t.per * (seen - t.since)).to_f32(), tint: t.tint.at, fade: t.tint.at, alarm: t.alarm.at, ground })
+        let _ = G.swap(d, glass)
+        desk.show(G.gbm_front(pool), if whole { (0, 0, w, h) } else { (bx, 0, w - bx, bh) })
+        if !up { up = true; let _ = G.put_out(1, [117, 112, 10]) }
+
+        // The next one a whole number of the monitor's pictures later, counted from one that was really shown
+        let step = std.f64.max(1.0, std.f64.round(1000.0 / t.rate / beat)) * beat
+        aim += step
+        let last = desk.shown.to_f64() / 1000000.0
+        if last > 0.0 { aim = last + std.f64.round((aim - last) / beat) * beat }
+        let soon = clock(1) + lead
+        if aim < soon { aim = if last > 0.0 { last + std.f64.ceil((soon - last) / beat) * beat } else { soon } }
+    }
+    if desk.why != "" { std.sys.Stdio.eprintln("the desktop says: ${desk.why}") }
+    0
+}

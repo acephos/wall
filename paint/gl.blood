@@ -13,6 +13,11 @@ shareable extern service G {
     fn api(a: u32) -> u32 = "eglBindAPI"
     fn context(d: u64, config: u64, share: u64, @ptr attrs: [i32]) -> u64 = "eglCreateContext"
     fn current(d: u64, draw: u64, read: u64, c: u64) -> u32 = "eglMakeCurrent"
+    fn configs(d: u64, @ptr attrs: [i32], @ptr mut out: [u64], room: i32, mut n: Int) -> u32 = "eglChooseConfig"
+    fn config_is(d: u64, c: u64, what: i32, mut out: Int) -> u32 = "eglGetConfigAttrib"
+    fn window(d: u64, c: u64, native: u64, attrs: u64) -> u64 = "eglCreatePlatformWindowSurface"
+    fn swap(d: u64, s: u64) -> u32 = "eglSwapBuffers"
+    fn ask(d: u64, s: u64, what: i32, mut out: Int) -> u32 = "eglQuerySurface"
     fn egl_error() -> i32 = "eglGetError"
 
     fn error() -> u32 = "glGetError"
@@ -58,4 +63,25 @@ shareable extern service G {
     fn put_out(fd: i32, data: [u8]) -> i64 = "write"
     fn clock(id: i32, mut out: Time) -> i32 = "clock_gettime"
     fn sleep(id: i32, flags: i32, to: Time, rest: u64) -> i32 = "clock_nanosleep"
+
+    // Memory both we and the screen's owner can use: gbm
+    fn gbm(fd: i32) -> u64 = "gbm_create_device"
+    fn gbm_surface(d: u64, w: u32, h: u32, format: u32, use_: u32) -> u64 = "gbm_surface_create"
+    fn gbm_free(s: u64) -> i32 = "gbm_surface_has_free_buffers"
+    fn gbm_front(s: u64) -> u64 = "gbm_surface_lock_front_buffer"
+    fn gbm_release(s: u64, b: u64) = "gbm_surface_release_buffer"
+    fn gbm_fd(b: u64) -> i32 = "gbm_bo_get_fd"
+    fn gbm_stride(b: u64) -> u32 = "gbm_bo_get_stride"
+    fn gbm_modifier(b: u64) -> u64 = "gbm_bo_get_modifier"
+
+    // The system
+    fn open(@ptr path: [u8], flags: i32) -> i32 = "open"
+    fn close(fd: i32) -> i32 = "close"
+    fn socket(kind: i32, how: i32, what: i32) -> i32 = "socket"
+    fn connect(fd: i32, @ptr to: [u8], n: u32) -> i32 = "connect"
+    fn room(n: u64, size: u64) -> u64 = "calloc"
+    fn copy(to: u64, from: [u8]) -> u64 = "memcpy"
+    fn send(fd: i32, message: u64, flags: i32) -> i64 = "sendmsg"
+    fn take(fd: i32, mut into: [u8]) -> i64 = "read"
+    fn wait(@ptr mut on: [i32], n: u64, longest: Time, mask: u64) -> i32 = "ppoll"
 }

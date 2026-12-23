@@ -3,7 +3,7 @@
 // lamp up to the left. While a song plays, its cover, far out of focus.
 precision highp float;
 uniform sampler2D cover;
-uniform float t, fade, warm;
+uniform float t, fade, warm; // warm: how hard the ribbons shine on it now, at the corner
 in vec2 place;
 out vec4 color;
 void main() {
@@ -17,8 +17,14 @@ void main() {
         float l = dot(b, vec3(0.3, 0.59, 0.11));
         b = max(vec3(0.0), l + (b - l) * 1.35);
         // However bright the cover is, its light stays low; darker toward the text below
-        float most = (0.105 + 0.03 * warm) * mix(1.0, 0.55, smoothstep(700.0, 1250.0, place.y));
+        float most = 0.105 * mix(1.0, 0.55, smoothstep(700.0, 1250.0, place.y));
         c = mix(c, b * most / (0.22 + l) * smoothstep(0.0, 0.25, l + 0.08) + 0.016, fade);
+    }
+    // The light the corner throws on the wall behind it with every drum
+    float d = length((place - vec2(880.0, 540.0)) / vec2(460.0, 470.0));
+    if (warm > 0.0 && d < 1.0) {
+        d = 1.0 - d * d;
+        c += warm * d * d * mix(vec3(0.20, 0.10, 0.06), textureLod(cover, vec2(0.5, 0.45), 0.0).rgb * 0.22 + 0.03, fade);
     }
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     color = vec4(c + grain / 255.0, 1.0);
