@@ -299,8 +299,8 @@ fn Machine.heard_card(mut m: Machine) needs { C } {
     if m.card.hear() is .Some(s) { let w = s.replace(",", " "); let at: u64 = 0; let busy = whole(w, mut at) ?? -1; m.said = [busy, whole(w, mut at) ?? -1] }
 }
 
-/// Load in percent and degrees of the NVIDIA card, measured by duo-power.service of duo.
-const CARD: str = "/run/duo-power/card"
+/// Load in percent and degrees of the NVIDIA card, told by duo-card.service of duo.
+const CARD: str = "/run/duo-card/now"
 
 fn uptime(up: i64) -> str {
     let min = up / 60000
