@@ -269,7 +269,7 @@ Item {
   // Several chats, or a note, leave one line of detail for each chat.
   readonly property bool compact: solo || feed.agents.active.length > (note ? 0 : 2)
   readonly property bool tight: compact || (staged && chats.length > 1) // or the readings below slide off the screen
-  readonly property var chats: feed.agents.active.slice(0, note ? 1 : solo ? 2 : (feed.agents.total > 4 ? 3 : 4) - (staged || (tallLayout && musicActive) ? 1 : 0))
+  readonly property var chats: feed.agents.active.slice(0, note ? 1 : solo ? 2 : staged || (tallLayout && musicActive) ? (feed.agents.total > 2 ? 2 : 3) : feed.agents.total > 4 ? 3 : 4) // or the disks slide off the screen
   // Rows for a ScriptModel, which makes again only those that differ: most
   // news changes one reading, not every text on the wall.
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
