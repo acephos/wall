@@ -1,6 +1,7 @@
 #!/bin/bash
 # Leave a note on the wall display, clear it, or pick the look of both monitors.
 #   wall say TEXT   wall clear   wall look ribbons|eyes|calm|clockwork|prism|mercury|tectonic|synapse   wall sync MS
+#   wall game arcade   the look for while the owner plays on the other computer
 set -euo pipefail
 note=$HOME/.local/state/omace/wall-note
 case ${1:-} in
@@ -11,10 +12,15 @@ case ${1:-} in
     conf=$HOME/.config/omarchy/wall.json
     new=$(jq -c --arg look "$2" '.look = $look' "$conf")
     printf '%s\n' "$new" >"$conf" ;;
+  game)
+    [[ ${2:-} == @(arcade) ]] || { echo "wall game arcade" >&2; exit 1; }
+    conf=$HOME/.config/omarchy/wall.json
+    new=$(jq -c --arg look "$2" '.game = $look' "$conf")
+    printf '%s\n' "$new" >"$conf" ;;
   sync) # how many ms later than now effects and lyrics should come, below 0 for earlier
     [[ ${2:-} =~ ^-?[0-9]{1,4}$ ]] || { echo "wall sync MS" >&2; exit 1; }
     conf=$HOME/.config/omarchy/wall.json
     new=$(jq -c --argjson sync "$2" '.sync = $sync' "$conf")
     printf '%s\n' "$new" >"$conf" ;;
-  *) sed -n '2,3s/^# \?//p' "$0" ;;
+  *) sed -n '2,4s/^# \?//p' "$0" ;;
 esac

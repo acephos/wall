@@ -11,7 +11,7 @@ import json, socket, sys, threading, time
 
 EVERY, SILENT, RETRY, LIMIT = 2, 8, 3, 400_000
 CTRL_PORT = 7669
-VALID_LOOKS = {"calm", "eyes", "ribbons", "clockwork", "prism", "mercury", "tectonic", "synapse"}
+VALID_LOOKS = {"calm", "eyes", "ribbons", "clockwork", "prism", "mercury", "tectonic", "synapse", "arcade"}
 mine, peer, pings = {}, {}, []
 words = None   # our song's words, sent once for each song and again to a new connection
 clocks = []    # (how long the answer took, how far their clock is ahead), in ms

@@ -32,6 +32,19 @@ screen arrives on the other.
 | <img src="docs/prism.webp" alt="Prism"><br>**prism** · white light in, a spectrum out | <img src="docs/tectonic.webp" alt="Tectonic"><br>**tectonic** · a fault line and its tremors |
 | <img src="docs/synapse.webp" alt="Synapse"><br>**synapse** · one nerve, firing across the gap | <img src="docs/calm.webp" alt="Calm"><br>**calm** · Michelangelo, with the spark drawn in |
 
+## While you play
+
+The other computer has gone into Windows for a game? Then this wall is on its own, and turns into one. The edge towards the other
+screen tears open into a portal, the old wall falls apart into pixels, and a tiny hero jumps out to keep it safe: he fights the
+bugs that leak through, rests by a fire on top of the clock, and gains a level every ten minutes you play. The time, your agents, the
+readings, your notes and the words of a song are all still there. When you are back he goes home, and the picture sharpens again.
+
+<p align="center"><img src="docs/arcade.webp" alt="Arcade" width="420"></p>
+
+**arcade** is the first of the gaming looks, which are made for one tall monitor; `wall game arcade` picks one. The wall reads
+`{"state": "home|waiting|leaving|gaming|coming", "since": 0, "began": 0, "pc": "on|off"}` from `gameFile`
+(`~/.local/state/duo/game.json`), so any script that knows when you play can switch it.
+
 ## Install
 
 You need Omarchy with its Quickshell-based shell. One monitor is enough; two make the picture whole.
@@ -69,6 +82,7 @@ The link is not encrypted by itself and accepts only the address in `peer`. Keep
 | `sync` | moves effects and lyrics later (ms), or earlier below 0, if your speaker is late |
 | `fps`, `fast` | how often effects move at rest, and while something crosses the screens |
 | `picture` | an image of your own for the side wall in `calm`, when the other wall is away |
+| `game`, `gameFile` | the look while you play, and where the wall reads whether you do |
 | `probe` | `true` logs what each wall showed and when, to check that they agree |
 
 `bin/wall` is a small helper: `wall look ribbons`, `wall sync 40`, `wall say "Back at six"`, `wall clear`.

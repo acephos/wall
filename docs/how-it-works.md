@@ -168,3 +168,11 @@ Time goes into a sine as `spin(k)`, `t * k` kept under one turn: Intel's chip lo
 a large angle, and on omace the song's line came out in steps.
 
 In QML a property bound to an id of its own name binds to itself and stays empty.
+
+## The gaming look
+
+`Arcade.qml` is a little world of 180 x 320 points. `shaders/arcade.frag` draws all of it into a texture of that size, sprites from
+`scene/arcade.png` (made by `art/arcade.py`) included, so its cost hardly depends on what happens in it: about a fifth of the
+graphics work of the lake. `arcade_out.frag` puts it on the screen, six pixels to a point, with the glow taken from the texture's
+own mipmaps. `arcade_turn.frag` is the same with the old wall as a second picture, for the seconds in which one becomes the other.
+The hero and the bugs are a few lines of script, moved with the wall's own clock. Text is Jersey 10 at whole multiples of its dots.

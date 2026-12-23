@@ -14,6 +14,7 @@ const NOBODY: str = "\"shown\":false,\"busy\":0,\"waiting\":0,\"look\":\"\",\"re
 
 fn is_look(s: str) -> bool {
     s == "calm" || s == "eyes" || s == "ribbons" || s == "clockwork" || s == "prism" || s == "mercury" || s == "tectonic" || s == "synapse"
+        || s == "arcade" // the main wall alone, while its owner plays
 }
 
 // What may cross: only the fields the wall draws, in the shapes it expects

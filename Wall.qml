@@ -63,7 +63,7 @@ Item {
   // monitor: {"role": "main"|"side", "name", "peerName", "listen", "peer",
   // "port", "drop"} and more, see README.md. Without it, this is a main wall on its own.
   property var conf: {
-    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm", sync: 0, monitor: "", picture: "" }
+    var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm", sync: 0, monitor: "", picture: "", game: "arcade", gameFile: "" }
     try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
   }
   FileView { id: confFile; path: Quickshell.env("WALL_CONF") || Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
@@ -99,12 +99,30 @@ Item {
     }
     onTriggered: { root.probe("turn " + next); if (root.side) root.told = next; else root.shownLook = next }
   }
+  // While the owner plays on the other computer, this wall has looks of its own, made for one tall
+  // monitor alone. ~/Projects/game says when; the look for the rest of the time is kept underneath.
+  readonly property var gameLooks: ["arcade"]
+  readonly property string gameLook: gameLooks.indexOf(conf.game) < 0 ? gameLooks[0] : conf.game
+  property var game: ({ state: "home" })
+  property bool gameShown: false // it is on the screen, also on its way in and out
+  property bool gameFull: false  // and covers everything
+  FileView {
+    id: gameState
+    path: root.side ? "" : root.conf.gameFile || Quickshell.env("HOME") + "/.local/state/duo/game.json"
+    blockLoading: true; printErrors: false; watchChanges: true
+    onFileChanged: reload()
+    onTextChanged: { try { root.game = JSON.parse(text()) } catch (error) { root.game = { state: "home" } } }
+  }
+  function pickLook(name) { // from apportd: a gaming look is kept as such, any other is for the rest of the time
+    if (gameLooks.indexOf(name) < 0) { overrideLook = name; return }
+    if (name !== gameLook) Quickshell.execDetached([Quickshell.env("HOME") + "/.local/bin/wall", "game", name])
+  }
   readonly property bool strange: look === "eyes"
   readonly property bool pour: look === "ribbons" // made for a tall monitor beside a wide one
   readonly property bool staged: look === "clockwork" || look === "prism" || look === "mercury" || look === "tectonic" || look === "synapse"
   readonly property bool tallLayout: pour || staged
   readonly property bool calm: !strange && !tallLayout
-  readonly property bool lively: strange || tallLayout // these move with every beat
+  readonly property bool lively: strange || tallLayout || gameShown // these move with every beat
   // Together with the other machine. Wi-Fi may stumble for a moment; only when
   // it stays silent does this wall go back to standing on its own.
   property bool bonded: false
@@ -145,7 +163,7 @@ Item {
     return t(["building", "testing", "rendering"].indexOf(job.kind) < 0 ? "running" : job.kind).arg(job.name)
   }
   // With a song on and no side wall there is no line for it, so it stands where a note would
-  readonly property string note: feed.note || (musicActive && !bonded && job && rank(job) < 9 ? said(job) : "")
+  readonly property string note: feed.note || (game.state === "waiting" ? t("gameWaiting").arg(conf.peerName || "?") : "") || (musicActive && !bonded && job && rank(job) < 9 ? said(job) : "")
   readonly property string failedHere: feed.work && feed.work.ended && !feed.work.ended.ok ? feed.work.ended.name : ""
   readonly property string failed: failedHere || (link.linked && link.failed ? link.failed : "")
   // The words go on their own, once for each song: the state above changes with every pause and
@@ -182,7 +200,7 @@ Item {
         try {
           var message = JSON.parse(line)
           if (message.set_look) {
-            if (!root.side) root.overrideLook = message.set_look // from apportd: the main wall names the moment
+            if (!root.side) root.pickLook(message.set_look) // from apportd: the main wall names the moment
             else if (message.at) { root.probe("lookmsg " + message.set_look + " " + Math.round(message.at - root.now())); lookTurn.take(message.set_look, message.at) }
             else root.told = message.set_look
             return
@@ -906,6 +924,10 @@ Item {
         }
       }
 
+      Item { // the wall as it always is; a gaming look covers it
+      id: usual
+      anchors.fill: parent
+      visible: !root.gameFull
       // The painting, its paint still running
       Image {
         id: painting
@@ -1642,6 +1664,15 @@ Item {
           }
           DiskRow { Layout.fillWidth: true; Layout.topMargin: 28; wall: root; disks: root.feed.machine.disks || [] }
         }
+      }
+      } // the wall as it always is
+
+      Loader {
+        id: gaming
+        active: !root.side && (root.game.state !== "home" || root.gameShown)
+        width: 1080; height: 1920
+        scale: panel.unit; transformOrigin: Item.TopLeft
+        sourceComponent: Arcade { wall: root; game: root.game; now: clock.date; plain: usual; cover: air.source; tint: air.fade }
       }
     }
   }

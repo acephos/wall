@@ -47,5 +47,21 @@
   "rendering": "Rendering %1",
   "running": "Running %1",
   "failed": "%1 failed",
-  "ofAbout": "%1 of about %2"
+  "ofAbout": "%1 of about %2",
+  "gameWaiting": "%1 goes into Windows for a game as soon as its work is done",
+  "playerOne": "PLAYER ONE",
+  "welcomeBack": "WELCOME BACK",
+  "levelUp": "LEVEL UP",
+  "level": "LV %1",
+  "gaming": "gaming %1",
+  "gameOff": "%1 is off",
+  "questsNone": "No quests open",
+  "gpu": "GPU",
+  "mem": "Mem",
+  "hddShort": "HDD",
+  "usbShort": "USB",
+  "heat": "Heat",
+  "speaker": "Speaker",
+  "gameOn": "game on",
+  "hours": "%1 h %2 min"
 }
