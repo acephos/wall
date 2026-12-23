@@ -40,28 +40,28 @@ bug flies for every chat at work, a chat that waits turns every eye red and at
 you, and with each minute one great eye opens across both monitors. `Eerie.qml` is its clock, in Instrument Serif
 (SIL Open Font License, `fonts/OFL.txt`; cut down to the digits).
 
-The music is heard by `ear.c` on the main machine (built by `shaders/build.sh`,
-run by `ear.sh`): every 20 ms the loudness of eight bands, and the moments a
+Everything the pictures can't do themselves is one program, `bin/wall`, written in Blood without any unsafe code
+(`blood/`, built by `blood/build.sh`). It speaks to the sound server, PipeWire, the message bus and T3's database
+directly, by their own protocols and file format, so it needs no library but libc and starts in about 2 ms.
+
+The music is heard by `wall ear` on the main machine: every 20 ms the loudness of eight bands, and the moments a
 drum, a note or a sharp sound begins, each stamped with when it sounded. The
 speaker is later than that by `delay`, which PipeWire knows; both walls show a
-sound at that moment by one clock, the main machine's, which `link.py` finds to a
-few ms. `ear.c` also finds where the song is: players tell it about once a
+sound at that moment by one clock, the main machine's, which the link finds to a
+few ms. `wall ear` also finds where the song is: players tell it about once a
 second, so what counts is the moment it changes. If a speaker is later than it
 says, `wall sync MS` in `wall.json` moves effects and lyrics together.
 
-What the wall knows of the computer comes from one small program, `feed/`, written in Blood: a JSON line whenever
+What the wall knows of the computer comes from `wall watch`: a JSON line whenever
 something changes. It sleeps until the kernel tells it that T3's database, the job file, the note or the wallpaper
-changed, so those show within milliseconds; only the sensors are asked, every 8 s. It reads the database through the
-system's SQLite, read-only. `feed/build.sh` tests and builds it, `feed/try.py` tries it on a pretend home folder.
-The same program keeps the two walls in touch (`feed listen`, `feed call`): one loop without threads that spends about
-5 µs on a message. `feed/try_link.py` tries it in every pairing with `link.py`, its twin in Python.
+changed, so those show within milliseconds; only the sensors are asked, every 8 s. It reads the pages of the
+database itself (`blood/db.blood`), never writing. `blood/try.py` tries it on a pretend home folder.
+`wall listen` and `wall call` keep the two walls in touch: one loop without threads that walks once over each
+message and passes on only what a wall may say. `blood/try_link.py` tries them, also with rubbish and a frozen partner.
 
 What is left of the AI plans is read from where T3 Code's server keeps it, `~/.t3/caches/<tool>.json`, refreshed there about once a
 minute; nothing is asked of any service. All tools look the same in it, so none is named in the code but for the order
-(`feed/plans.blood`). A plan shows its session and its week, and does so for each kind of models that has its own allowance. Signed-out tools and free plans are left out, and one not refreshed for half an hour fades.
-`feed.py` does not read them; the row is then left out.
-
-Without `feed`, or after three failures in a row, the wall runs `feed.py` and `link.py`, which say the same, slower.
+(`blood/plans.blood`). A plan shows its session and its week, and does so for each kind of models that has its own allowance. Signed-out tools and free plans are left out, and one not refreshed for half an hour fades.
 
 Builds, tests and renders fill the line across both screens (`JobLine.qml`, words in
 `JobText.qml`). Whatever runs them writes `$XDG_RUNTIME_DIR/duo/now.json`, times in ms:
@@ -80,7 +80,7 @@ Three more kinds come first, before any build, so the owner is never left wonder
 `by`, the chat that runs the test, `playing`, a chat that makes sound, and `unknown`, in the alert colour,
 for sound from a program nobody listed. With a song on and no side wall they stand where a note would.
 
-Both walls change together. `link.py` sends the main wall's state the moment it
+Both walls change together. The link sends the main wall's state the moment it
 changes (a pause reaches the other wall in about 15 ms), and the words of a song
 go on their own, once for each song, ahead of the state that says they are there.
 A switch of look is not shown at once: the main wall names a moment 200 ms ahead
@@ -95,7 +95,7 @@ not stop to load it. `"probe": true` in `wall.json` logs when each wall did and
 showed what, by the main clock (`wallprobe` in the journal).
 
 The eyes move by `kick`, `snap`, `loud` and `voice`; their lyrics are sung word
-by word in the great mouth. `lyrics/` (in Blood, one program that starts in 2 ms) takes the times from BetterLyrics,
+by word in the great mouth. `wall lyrics` takes the times from BetterLyrics,
 lrc.red, YouTube Music (the very recording that plays) or LRCLIB.
 
 `ribbons` is made for the two monitors as they stand, one tall and one wide:

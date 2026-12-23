@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tries the link with every pairing of feed (Blood) and link.py: each must tell its wall the same.  Needs port 7669 free, so run it where no main wall runs."""
+"""Tries the link between two walls, and with an older helper if one is given: every pairing must tell the walls the same.  try_link.py [OLDER].  Needs port 7669 free, so run it where no main wall runs."""
 import json, os, queue, random, socket, subprocess, sys, threading, time
 here = os.path.dirname(os.path.abspath(__file__))
-NEW, OLD, PORT = [here + "/feed"], ["python3", "-I", here + "/../link.py"], 17667
+NEW, OLD, PORT = [here + "/../bin/wall"], sys.argv[1:] or [here + "/../bin/wall"], 17667
 
 
 class Wall:

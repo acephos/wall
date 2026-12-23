@@ -1,0 +1,157 @@
+/// How long the sound takes from this computer to the ear of a speaker, as PipeWire knows it, told again whenever that changes.
+/// (PipeWire's own protocol: docs.pipewire.org/page_native_protocol.html)
+namespace wall
+
+/// `node`: the number of the speaker asked for, -1 before it was found. `ours`: the name we gave it. `quiet`: it has not said its delay yet.
+struct Wire { fd: i32 = -1, seq: u32 = 0, speaker: str = "", node: i64 = -1, ours: u32 = 2, ms: i64 = -1, quiet: bool = false, nodes: Vec<(i64, str)> = [] }
+
+// What travels are pods: their length, what they are, and what is in them, filled up to eights
+
+fn pod(mut b: std.bytes.Bytes, kind: u32, n: u32) { b.push_u32_le(4); b.push_u32_le(kind); b.push_u32_le(n); b.push_u32_le(0) }
+fn pod_int(mut b: std.bytes.Bytes, n: u32) { pod(mut b, 4, n) }
+fn pod_text(mut b: std.bytes.Bytes, s: str) {
+    b.push_u32_le((s.len() + 1).to_u32())
+    b.push_u32_le(8)
+    b.push_str(s)
+    b.push_byte(0)
+    while b.len() % 8 != 0 { b.push_byte(0) }
+}
+
+/// Tells one of the things at the other end (0: the core, 1: ourselves, 2: the list of all things) something.
+fn Wire.tell(mut w: Wire, to: u32, what: u32, body: std.bytes.Bytes) -> bool needs { C } {
+    let b = std.bytes.Bytes.with_capacity(body.len() + 24)
+    b.push_u32_le(to)
+    b.push_u32_le((what << 24) | (body.len() + 8).to_u32())
+    b.push_u32_le(w.seq)
+    b.push_u32_le(0)
+    b.push_u32_le(body.len().to_u32())
+    b.push_u32_le(14)
+    b.push_bytes(body)
+    w.seq += 1
+    sent(w.fd, b)
+}
+
+fn wire_to(run: str) -> Wire needs { C } {
+    let w = Wire { fd: dial("$run/pipewire-0", 3) }
+    if w.fd < 0 { return w }
+    let hello = std.bytes.Bytes.new()
+    pod_int(mut hello, 4)
+    w.tell(0, 1, hello)
+    let me = std.bytes.Bytes.new() // a list in a list: how many words, then their names and what they say
+    me.push_u32_le(56)
+    me.push_u32_le(14)
+    pod_int(mut me, 1)
+    pod_text(mut me, "application.name")
+    pod_text(mut me, "The wall")
+    me.put_u32_le(0, (me.len() - 8).to_u32())
+    w.tell(1, 2, me)
+    let all = std.bytes.Bytes.new()
+    pod_int(mut all, 3)
+    pod_int(mut all, 2)
+    w.tell(0, 5, all)
+    w
+}
+
+/// From now on this speaker counts.
+fn Wire.follow(mut w: Wire, speaker: str) needs { C } {
+    if w.speaker != speaker { w.speaker = speaker.clone(); w.node = -1 }
+    if w.fd < 0 || w.node >= 0 { return }
+    for n in w.nodes {
+        if n.1 != speaker { continue }
+        w.node = n.0
+        w.ours += 1
+        let b = std.bytes.Bytes.new()
+        pod_int(mut b, n.0.to_u32())
+        pod_text(mut b, "PipeWire:Interface:Node")
+        pod_int(mut b, 3)
+        pod_int(mut b, w.ours)
+        w.tell(2, 1, b)
+        let ask = std.bytes.Bytes.new() // a row of one: its delay
+        ask.push_u32_le(12)
+        ask.push_u32_le(13)
+        ask.push_u32_le(4)
+        ask.push_u32_le(3)
+        ask.push_u32_le(15)
+        ask.push_u32_le(0)
+        w.tell(w.ours, 1, ask)
+        let end = std.bytes.Bytes.new() // and a word once that is answered
+        pod_int(mut end, 0)
+        pod_int(mut end, w.ours)
+        w.tell(0, 2, end)
+        w.quiet = true
+        return
+    }
+}
+
+/// Reads pods one after the other.
+struct Pods { b: [u8], at: u64 = 0 }
+
+fn Pods.next(mut p: Pods) -> (u32, [u8]) from { p } {
+    if p.at + 8 > p.b.len() { p.at = p.b.len(); return (0, p.b[0..0]) }
+    let long = u32_at(p.b, p.at).to_u64()
+    let kind = u32_at(p.b, p.at + 4)
+    let from = p.at + 8
+    let end = std.num.min(from + long, p.b.len())
+    p.at = std.num.min((end + 7) / 8 * 8, p.b.len())
+    (kind, p.b[from..end])
+}
+fn Pods.int(mut p: Pods) -> i64 { let (_, v) = p.next(); if v.len() >= 4 { u32_at(v, 0).to_i64() } else { -1 } }
+fn Pods.text(mut p: Pods) -> str { let (_, v) = p.next(); if v.len() > 1 { std.text.from_utf8_lossy(v[0..v.len() - 1]) } else { "" } }
+
+/// Takes what PipeWire says next. False when it is gone.
+fn Wire.next(mut w: Wire) -> bool needs { C } {
+    let head: [u8; 16] = [0; 16]
+    if !filled(w.fd, mut head) { return false }
+    let who = u32_at(head, 0)
+    let word = u32_at(head, 4)
+    let long = (word & 0xFFFFFF).to_u64()
+    let what = word >> 24
+    let all = std.Vec.filled<u8>(long, 0)
+    if !filled(w.fd, mut all) { return false }
+    let whole_ = Pods { b: all }
+    let p = Pods { b: whole_.next().1 }
+    if who == 0 && what == 2 { // are we still here?
+        let b = std.bytes.Bytes.new()
+        pod_int(mut b, p.int().to_u32())
+        pod_int(mut b, p.int().to_u32())
+        return w.tell(0, 3, b)
+    }
+    if who == 0 && what == 1 && w.quiet { w.quiet = false; w.ms = 0 } // a speaker that knows of no delay
+    if who == 2 && what == 0 { // there is something
+        let id = p.int()
+        p.int()
+        if p.text() != "PipeWire:Interface:Node" { return true }
+        p.int()
+        let words = Pods { b: p.next().1 }
+        let left = words.int()
+        while left > 0 {
+            left -= 1
+            let name = words.text()
+            let is = words.text()
+            if name == "node.name" { w.nodes.push((id, is)) }
+        }
+        let speaker = w.speaker.clone()
+        w.follow(speaker)
+    }
+    if who == 2 && what == 1 { // and now it is gone
+        let id = p.int()
+        w.nodes.retain { n => n.0 != id }
+        if id == w.node { w.node = -1 }
+    }
+    if who == w.ours && w.node >= 0 && what == 1 { // a delay: which way it counts, and in it, among others, how many ns
+        for _ in 0..4u64 { p.next(); () }
+        let (kind, v) = p.next()
+        if kind != 15 { return true }
+        let at: u64 = 8
+        let toward = false
+        while at + 16 <= v.len() {
+            let name = u32_at(v, at)
+            let one = Pods { b: v, at: at + 8 }
+            let is = one.next().1
+            if name == 1 { toward = is.len() >= 4 && u32_at(is, 0) == 0 }
+            if name == 6 && toward && is.len() >= 8 { w.ms = near(u64_at(is, 0).to_i64(), 1000000); w.quiet = false }
+            at = one.at
+        }
+    }
+    true
+}

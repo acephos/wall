@@ -1,0 +1,316 @@
+/// Reads rows of T3's SQLite database where it lies, without SQLite, without a lock, and without T3 noticing.
+///
+/// T3 writes changed pages to a second file (-wal) and copies them back now and then; a third (-shm) says which page is
+/// where. We take that list first and look at it again afterwards. If T3 has begun the second file anew meanwhile, or has
+/// copied back something newer than our list, what we read may be mixed: then it counts as nothing, and we ask again later.
+/// (sqlite.org/fileformat.html, sqlite.org/walformat.html)
+namespace wall
+
+/// `places`: which page each frame of the second file holds, as far as we have read that list. `ino`: which second file that was.
+struct Base {
+    main: i32 = -1, wal: i32 = -1, shm: i32 = -1, page: u64 = 0, frames: u64 = 0, salt: u64 = 0, places: Vec<u32> = [], ino: i64 = -1
+    schema: u32 = 0, things: Vec<Thing> = []
+}
+/// A table or an index: where it begins, and the words that made it.
+struct Thing { name: str, top: u64, sql: str }
+
+fn Base.shut(mut b: Base) needs { C } {
+    for fd in [b.main, b.wal, b.shm] { if fd >= 0 { C.close(fd); () } }
+    b.main = -1; b.wal = -1; b.shm = -1; b.ino = -1; b.salt = 0; b.schema = 0
+}
+
+fn number_of(path: str) -> i64 needs { C } { let s = Stat { w: [0; 18] }; if C.stat(z(path), mut s) == 0 { s.w[1] } else { 0 } }
+
+/// Opens it, or looks at what is new in it. False if it can't be read now.
+fn Base.begin(mut b: Base, path: str) -> bool needs { C } {
+    let ino = number_of("$path-wal")
+    if b.main < 0 || ino != b.ino {
+        b.shut()
+        b.main = C.open(z(path), READ, 0)
+        b.wal = C.open(z("$path-wal"), READ, 0)
+        b.shm = C.open(z("$path-shm"), READ, 0)
+        b.ino = ino
+    }
+    if b.main < 0 || !b.list() { return false }
+    let first = std.Vec.filled<u8>(b.page, 0)
+    if !b.load(1, mut first) { return false }
+    let schema = u32_at(first, 40)
+    if schema != b.schema || b.things.is_empty() {
+        let all: Vec<Vec<str>> = []
+        if !b.rows(1, [1, 3, 4], mut all) || !b.held() { return false }
+        b.things.clear()
+        for r in all { b.things.push(Thing { name: r[0].clone(), top: whole_of(r[1]).to_u64(), sql: r[2].clone() }) }
+        b.schema = schema
+    }
+    true
+}
+
+/// The list of what is in the second file: which page each frame holds. What we know of it stays true until that file is begun anew.
+fn Base.list(mut b: Base) -> bool needs { C } {
+    if b.wal < 0 || b.shm < 0 { // T3 is not running
+        let h: [u8; 20] = [0; 20]
+        if !get(b.main, mut h, 0) { return false }
+        b.page = big(h, 16, 2)
+        if b.page == 1 { b.page = 65536 }
+        return b.page >= 512
+    }
+    let h: [u8; 136] = [0; 136]
+    if !get(b.shm, mut h, 0) || h[0..48] != h[48..96] || u32_at(h, 0) != 3007000 || h[12] != 1 { return false } // being written, or unknown
+    let frames = u32_at(h, 16).to_u64()
+    let salt = u64_at(h, 32)
+    let size = h[14].to_u64() | (h[15].to_u64() << 8)
+    b.page = if size == 1 { 65536 } else { size }
+    if b.page < 512 || frames > 4000000 { return false }
+    if salt != b.salt || frames < b.places.len() { b.places.clear() }
+    b.frames = frames
+    b.salt = salt
+    let buf: [u8; 16384] = [0; 16384]
+    while b.places.len() < frames { // blocks of 32 KB, each with up to 4096 page numbers; the first gives some room to the head
+        let done_ = b.places.len()
+        let (block, from): (u64, u64) = if done_ < 4062 { (0u64, 136 + done_ * 4) } else { ((done_ - 4062) / 4096 + 1, (done_ - 4062) % 4096 * 4) }
+        let here = std.num.min(frames - done_, (16384 - from) / 4)
+        if !get(b.shm, mut buf[0..here * 4], block * 32768 + from) { b.places.clear(); return false }
+        for i in 0..here { b.places.push(u32_at(buf, i * 4)) }
+    }
+    true
+}
+
+/// Whether what we have read still held when we were done.
+fn Base.held(b: Base) -> bool needs { C } {
+    if b.wal < 0 || b.shm < 0 { return true }
+    let h: [u8; 136] = [0; 136]
+    get(b.shm, mut h, 0) && u64_at(h, 32) == b.salt && u32_at(h, 16).to_u64() >= b.frames && u32_at(h, 96).to_u64() <= b.frames
+}
+
+fn Base.load(b: Base, page: u64, mut buf: [u8]) -> bool needs { C } {
+    if page == 0 { return false }
+    let i = b.places.len()
+    let want = page.to_u32()
+    while i > 0 {
+        i -= 1
+        if b.places[i] == want { return get(b.wal, mut buf, 32 + i * (b.page + 24) + 24) }
+    }
+    get(b.main, mut buf, (page - 1) * b.page)
+}
+
+/// SQLite's number of one to nine bytes.
+fn varint(b: [u8], mut at: u64) -> u64 {
+    let v: u64 = 0
+    for k in 0..9u64 {
+        if at >= b.len() { return 0 }
+        let c = b[at].to_u64()
+        at += 1
+        if k == 8 { return (v << 8) | c }
+        v = (v << 7) | (c & 127)
+        if c < 128 { return v }
+    }
+    v
+}
+
+/// The wanted columns of one row, as text. A row too long for its page is read as far as it lies there.
+fn row(b: [u8], want: [u64]) -> Vec<str> {
+    let out: Vec<str> = []
+    for _ in want { out.push("") }
+    let at: u64 = 0
+    let head = varint(b, mut at)
+    let body = head
+    let n: u64 = 0
+    while at < head && at < b.len() {
+        let kind = varint(b, mut at)
+        let len = size_of(kind)
+        for k in 0..want.len() {
+            if want[k] != n || body + len > b.len() { continue }
+            if kind >= 13 && kind % 2 == 1 { out[k] = std.text.from_utf8_slice(b[body..body + len]) ?? "" }
+            else if kind >= 1 && kind <= 6 { out[k] = "${big(b, body, len)}" }
+        }
+        body += len
+        n += 1
+    }
+    out
+}
+
+/// Every row of the table whose first page is `top`.
+fn Base.rows(b: Base, top: u64, want: [u64], mut out: Vec<Vec<str>>) -> bool needs { C } {
+    let todo: Vec<u64> = [top]
+    let buf = std.Vec.filled<u8>(b.page, 0)
+    let read: u64 = 0
+    while !todo.is_empty() {
+        let page = todo.pop() ?? 0
+        read += 1
+        if read > 20000 || !b.load(page, mut buf) { return false }
+        let head: u64 = if page == 1 { 100 } else { 0 }
+        let kind = buf[head]
+        let cells = big(buf, head + 3, 2)
+        if kind != 13 && kind != 5 { return false }
+        let list = head + (if kind == 5 { 12 } else { 8 })
+        if list + cells * 2 > b.page { return false }
+        if kind == 5 { todo.push(big(buf, head + 8, 4)) }
+        for i in 0..cells {
+            let at = big(buf, list + i * 2, 2)
+            if at + 4 > b.page { return false }
+            if kind == 5 { todo.push(big(buf, at, 4)); continue }
+            let len = varint(buf, mut at)
+            varint(buf, mut at)
+            let here = b.here(len)
+            if at + here > b.page { return false }
+            out.push(row(buf[at..at + here], want))
+        }
+    }
+    true
+}
+
+/// Which place a column has, from the words that made the table.
+fn column_of(sql: str, name: str) -> Option<u64> {
+    let b: [u8] = sql
+    let n: u64 = 0
+    let deep: u64 = 0
+    let fresh = false // at the start of a column
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '(' { deep += 1; if deep == 1 { fresh = true }; i += 1; continue }
+        if c == ')' { if deep > 0 { deep -= 1 }; i += 1; continue }
+        if c == ',' && deep == 1 { n += 1; fresh = true; i += 1; continue }
+        if fresh && c > 32 {
+            fresh = false
+            let from = i
+            while i < b.len() && b[i] > 32 && b[i] != ',' && b[i] != '(' && b[i] != ')' { i += 1 }
+            if sql[from..i] == name { return .Some(n) }
+            continue
+        }
+        i += 1
+    }
+    .None
+}
+
+fn Base.thing(b: Base, name: str) -> Option<u64> { for i in 0..b.things.len() { if b.things[i].name == name { return .Some(i) } }; .None }
+
+/// Which places these columns have in this table; nothing if one is missing.
+fn Base.columns(b: Base, table: str, names: [str]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let .Some(i) = b.thing(table) else { return out }
+    for n in names { let .Some(k) = column_of(b.things[i].sql, n) else { return [] }; out.push(k) }
+    out
+}
+
+/// These columns of every row of a table.
+fn Base.table(b: Base, name: str, columns: [str], mut out: Vec<Vec<str>>) -> bool needs { C } {
+    let want = b.columns(name, columns)
+    let .Some(i) = b.thing(name) else { return false }
+    want.len() > 0 && b.rows(b.things[i].top, want, mut out)
+}
+
+/// The numbers of the last `most` rows, latest first, that an index has under this word.
+fn Base.last(b: Base, page: u64, word: str, most: u64, deep: u64, mut out: Vec<u64>) -> bool needs { C } {
+    let buf = std.Vec.filled<u8>(b.page, 0)
+    if deep > 20 || !b.load(page, mut buf) { return false }
+    let inner = buf[0] == 2
+    if !inner && buf[0] != 10 { return false }
+    let list: u64 = if inner { 12 } else { 8 }
+    let i = big(buf, 3, 2)
+    if list + i * 2 > b.page { return false }
+    if inner && i == 0 { return false }
+    let right = if inner { big(buf, 8, 4) } else { 0 }
+    while true { // from the end to the front: what lies behind one, then the one itself
+        let order: i64 = -1
+        let at: u64 = 0
+        if i > 0 {
+            at = big(buf, list + (i - 1) * 2, 2) + (if inner { 4 } else { 0 })
+            let len = varint(buf, mut at)
+            if at + len > b.page { return false } // the words of our indexes are short
+            order = compare(head_word(buf[at..at + len]), word)
+        }
+        if inner && order <= 0 { if !b.last(right, word, most, deep + 1, mut out) { return false } }
+        if out.len() >= most || i == 0 || order < 0 { return true }
+        if order == 0 {
+            // The number of the row is the last thing in it
+            let start = at
+            let head = varint(buf, mut at)
+            let body = start + head
+            let last: u64 = 0
+            let size: u64 = 0
+            while at < start + head { let kind = varint(buf, mut at); last = kind; size = size_of(kind); body += size }
+            out.push(if last == 9 { 1 } else if last == 8 { 0 } else { big(buf, body - size, size) })
+            if out.len() >= most { return true }
+        }
+        i -= 1
+        if inner { right = big(buf, big(buf, list + i * 2, 2), 4) }
+    }
+    true
+}
+
+/// How many bytes a value of this kind takes.
+fn size_of(kind: u64) -> u64 { if kind >= 12 { (kind - 12) / 2 } else if kind <= 4 { kind } else if kind == 5 { 6 } else if kind == 6 || kind == 7 { 8 } else { 0 } }
+
+fn head_word(row: [u8]) -> [u8] from { row } {
+    let at: u64 = 0
+    let head = varint(row, mut at)
+    let kind = varint(row, mut at)
+    let len = if kind >= 13 { (kind - 13) / 2 } else { 0 }
+    if head + len > row.len() { row[0..0] } else { row[head..head + len] }
+}
+
+/// Below 0 if `a` comes before `b`, above 0 if behind.
+fn compare(a: [u8], b: [u8]) -> i64 {
+    for i in 0..std.num.min(a.len(), b.len()) { if a[i] != b[i] { return if a[i] < b[i] { -1 } else { 1 } } }
+    if a.len() == b.len() { 0 } else if a.len() < b.len() { -1 } else { 1 }
+}
+
+/// All of the row with this number, also what lies on other pages; nothing if there is none, or if it still has this `mark`.
+fn Base.row_of(b: Base, top: u64, number: u64, mut mark: u64) -> Vec<u8> needs { C } {
+    let page = top
+    let buf = std.Vec.filled<u8>(b.page, 0)
+    for _ in 0..20u64 {
+        if !b.load(page, mut buf) { return [] }
+        let inner = buf[0] == 5
+        if !inner && buf[0] != 13 { return [] }
+        let list: u64 = if inner { 12 } else { 8 }
+        let (low, high) = (0u64, big(buf, 3, 2))
+        if list + high * 2 > b.page { return [] }
+        let all = high
+        while low < high { // the first whose number is not smaller
+            let mid = (low + high) / 2
+            let at = big(buf, list + mid * 2, 2) + (if inner { 4 } else { 0 })
+            if !inner { varint(buf, mut at); () }
+            if varint(buf, mut at) < number { low = mid + 1 } else { high = mid }
+        }
+        if inner { page = if low == all { big(buf, 8, 4) } else { big(buf, big(buf, list + low * 2, 2), 4) }; continue }
+        if low == all { return [] }
+        let at = big(buf, list + low * 2, 2)
+        let len = varint(buf, mut at)
+        if varint(buf, mut at) != number || len > 4000000 { return [] }
+        let here = b.here(len)
+        if at + here > b.page { return [] }
+        let new = mark_of(buf[at..std.num.min(b.page, at + here + 4)], len)
+        if new == mark { return [] }
+        mark = new
+        let out = std.bytes.Bytes.with_capacity(len)
+        out.push_bytes(buf[at..at + here])
+        let next = if here < len { big(buf, at + here, 4) } else { 0 }
+        while out.len() < len {
+            if next == 0 || !b.load(next, mut buf) { return [] }
+            next = big(buf, 0, 4)
+            out.push_bytes(buf[4..4 + std.num.min(b.page - 4, len - out.len())])
+        }
+        return out.view_of().to_vec()
+    }
+    []
+}
+
+/// A number that is another one when a row has changed (FNV-1a over eight bytes at a time).
+@overflow(wrap) fn mark_of(b: [u8], len: u64) -> u64 {
+    let h: u64 = 0xcbf29ce484222325 ^ len
+    let i: u64 = 0
+    while i + 8 <= b.len() { h = (h ^ u64_at(b, i)) * 0x100000001b3; h = h ^ (h >> 29); i += 8 }
+    while i < b.len() { h = (h ^ b[i].to_u64()) * 0x100000001b3; i += 1 }
+    h | 1
+}
+
+/// How much of a row of `len` bytes lies in its page. The rest goes to others.
+fn Base.here(b: Base, len: u64) -> u64 {
+    let most = b.page - 35
+    let least = (b.page - 12) * 32 / 255 - 23
+    if len <= most { return len }
+    let k = least + (len - least) % (b.page - 4)
+    if k <= most { k } else { least }
+}

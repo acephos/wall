@@ -1,6 +1,6 @@
 /// How much is left of each plan the owner pays for, from what T3 Code asks every tool it knows and keeps in ~/.t3/caches:
 /// one file for each tool, all in one shape, so a new one shows up here by itself. No question is asked for the wall.
-namespace feed
+namespace wall
 
 const MOST: u64 = 6 // plans the wall has room for
 const OLD: i64 = 1800000 // ms; T3 Code asks about every minute
@@ -8,16 +8,16 @@ const OLD: i64 = 1800000 // ms; T3 Code asks about every minute
 struct Part { kind: str, name: str, left: i64, until: str }
 
 /// `s` with its Latin letters small.
-fn small(s: str) -> str {
+fn lower(s: str) -> str {
     let o = std.bytes.Bytes.with_capacity(s.len())
     for i in 0..s.len() { let c = s.byte(i); o.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
-    o.to_str() ?? ""
+    done(o)
 }
 
 /// The allowance a window belongs to: "Claude and GPT" of "Claude and GPT weekly", "Gemini" of the id "gemini-5h",
 /// nothing for a plain "Weekly".
 fn pool(id: str, label: str) -> str {
-    let low = small(label)
+    let low = lower(label)
     for w in ["session", "weekly", "monthly"] {
         if !low.ends_with(w) { continue }
         let rest = label[0..label.len() - w.len()].trim()
@@ -74,50 +74,45 @@ fn chosen(all: Vec<Part>) -> Vec<Pool> {
 
 /// One tool's plan as JSON (`old`: nobody has asked for a while), or nothing: it is off, signed out, free, or paid by use, which has no limit to show.
 fn plan(told: str, old: bool) -> Option<str> {
-    try {
-        let c = std.json.Cursor.new(told)
-        if !yes(c, "enabled")? { return .None }
-        let .Some(who) = thing(c, "auth")? else { return .None }
-        if words(who, "status", 20)? != "authenticated" { return .None }
-        if small("${words(who, "type", 60)?} ${words(who, "label", 60)?}").contains("free") { return .None }
-        let .Some(limits) = thing(c, "usageLimits")? else { return .None }
-        let .Some(windows) = list(limits, "windows")? else { return .None }
-        let all: Vec<Part> = []
-        while windows.next_elem()? is .Some(w) {
-            if all.len() >= 24 { break }
-            let used = w.f64_or("usedPercent", 0.0)?
-            all.push(Part {
-                kind: words(w, "kind", 9)?
-                name: pool(words(w, "id", 60)?, words(w, "label", 60)?)
-                left: std.num.clamp(near(((100.0 - used) * 1000.0).to_i64(), 1000), 0, 100)
-                until: words(w, "resetsAt", 32)?
-            })
-        }
-        if all.is_empty() { return .None }
-        let o = std.bytes.Bytes.with_capacity(320)
+    let c = json(told)
+    if !c.yes("enabled") { return .None }
+    let .Some(who) = thing(c, "auth") else { return .None }
+    if who.word("status") != "authenticated" || lower("${who.word("type")} ${who.word("label")}").contains("free") { return .None }
+    let .Some(limits) = thing(c, "usageLimits") else { return .None }
+    let all: Vec<Part> = []
+    for w in limits.items("windows") {
+        if all.len() >= 24 { break }
+        all.push(Part {
+            kind: words(w, "kind", 9)
+            name: pool(words(w, "id", 60), words(w, "label", 60))
+            left: std.num.clamp(near(100000 - w.milli("usedPercent", 0), 1000), 0, 100)
+            until: words(w, "resetsAt", 32)
+        })
+    }
+    if all.is_empty() { return .None }
+    let o = std.bytes.Bytes.with_capacity(320)
+    o.push_byte('{')
+    text(mut o, "id", words(c, "driver", 24))
+    text(mut o, "name", clean(c.word("displayName"), 18))
+    flag(mut o, "old", old)
+    key(mut o, "pools")
+    o.push_byte('[')
+    for p in chosen(all) {
+        next(mut o)
         o.push_byte('{')
-        text(mut o, "id", words(c, "driver", 24)?)
-        text(mut o, "name", clean(words(c, "displayName", 60)?, 18))
-        flag(mut o, "old", old)
-        key(mut o, "pools")
-        let pools = chosen(all)
-        for i in 0..pools.len() {
-            o.push_str(if i == 0 { "[{" } else { ",{" })
-            text(mut o, "name", clean(pools[i].name, 18))
-            put_parts(mut o, pools[i].parts)
-            o.push_byte('}')
-        }
-        o.push_byte(']')
+        text(mut o, "name", clean(p.name, 18))
+        put_parts(mut o, p.parts)
         o.push_byte('}')
-        return .Some(o.to_str() ?? "{}")
-    } catch { _ => .None }
+    }
+    o.push_str("]}")
+    .Some(done(o))
 }
 
 fn put_parts(mut o: std.bytes.Bytes, parts: Vec<Part>) {
     key(mut o, "parts")
     o.push_byte('[')
     for i in 0..parts.len() {
-        if i > 0 { o.push_byte(',') }
+        next(mut o)
         o.push_byte('{')
         text(mut o, "kind", parts[i].kind)
         text(mut o, "name", clean(parts[i].name, 18))
@@ -128,11 +123,9 @@ fn put_parts(mut o: std.bytes.Bytes, parts: Vec<Part>) {
     o.push_byte(']')
 }
 
-fn read_plans(dir: str, now: i64) -> str needs { C, std.sys.Fs } {
+fn read_plans(dir: str, now: i64) -> str needs { C } {
     let all: Vec<str> = ["claudeAgent.json", "antigravity.json", "codex.json"] // these first, then the rest by name
-    let rest = names(dir)
-    rest.sort()
-    for f in rest { if f.ends_with(".json") && !all.contains(f) { all.push(f.clone()) } }
+    for f in names(dir) { if f.ends_with(".json") && !all.contains(f) { all.push(f.clone()) } }
     let out = "["
     let n: u64 = 0
     for f in all {

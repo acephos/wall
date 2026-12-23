@@ -1,0 +1,67 @@
+/// `wall ear PLAYER [SPEAKER]`: what the music on this computer does, for the wall. One JSON line every 20 ms:
+///   {"at": when, "beat": [eight bands from 0 to 100, bass first, kick, note, snap, pitch, clap]}
+/// `at` is when that moment passed, in ms since 1970, not when it was worked out. And, when it changes:
+///   {"began": when}   when the song would have begun, from the place that the player (its name on the bus) tells
+///   {"delay": ms}     how long the sound takes from there to the speaker: Bluetooth takes its time
+namespace wall
+
+/// Milliseconds since 1970, with what lies behind the point.
+fn exact() -> f64 needs { C } { let t = Time {}; C.clock(0, mut t); t.s.to_f64() * 1000.0 + t.ns.to_f64() / 1000000.0 }
+
+fn tell(name: str, n: i64) needs { C } { say("{\"$name\": $n}") }
+
+fn percent(v: f32) -> i64 { (v * 100.0 + 0.5).to_i64() }
+
+fn ear(run: str, player: str, speaker: str) -> i32 needs { C } {
+    let .Some(s) = sound_of(run, speaker) else { warn("wall: the sound server does not answer"); return 1 }
+    let e = new_ear()
+    let heard: Vec<u8> = []
+    let have: u64 = 0 // samples of the next 20 ms that are here already
+    let to = e.room()
+    let clock: f64 = 0.0
+    let prior: [f32; 8] = [0.0; 8]
+    let line = std.bytes.Bytes.with_capacity(256)
+    let on = Fds { at: [Fd {}; 12] }
+    on.at[0].fd = s.fd
+    let wire = wire_to(run)
+    let told: i64 = -1
+    let place = place_of(run, player)
+    while true {
+        let wait = place.when()
+        on.at[1].fd = wire.fd
+        on.at[2].fd = place.bus.fd
+        C.poll(mut on, 3, wait.to_i32())
+        if on.at[2].got != 0 && place.hear() { tell("began", (place.told + 0.5).to_i64()) }
+        if on.at[1].got != 0 && !wire.next() { C.close(wire.fd); wire.fd = -1 }
+        if wire.ms != told { told = wire.ms; tell("delay", told) }
+        if on.at[0].got == 0 { continue }
+        if !s.next(mut heard) { return 1 }
+        if s.speaker != wire.speaker { let name = s.speaker.clone(); wire.follow(name) }
+        let n = heard.len() / 4
+        for i in 0..n {
+            e.x[to + have] = std.f32.from_bits(u32_at(heard, i * 4))
+            have += 1
+            if have < HOP { continue }
+            have = 0
+            // Sound arrives in lumps. It cannot be early, so the steadiest clock is the earliest one seen, let go of slowly
+            let t = exact()
+            clock = if (t - clock - 20.0).abs() > 250.0 { t } else { std.num.min(clock + 20.02, t) }
+            let h = e.hear(clock - 23.2199546485) // the middle of the 1024 samples
+            to = e.room()
+            line.clear()
+            line.push_str("{\"at\": ")
+            line.push_i64((h.at - 20.0).to_i64())
+            line.push_str(", \"beat\": [")
+            for b in 0..8u64 { line.push_i64(percent(prior[b])); line.push_byte(',') }
+            prior = h.bands
+            line.push_i64(percent(h.kick)); line.push_byte(',')
+            line.push_i64(percent(h.note)); line.push_byte(',')
+            line.push_i64(percent(h.snap)); line.push_byte(',')
+            line.push_i64(percent(h.pitch)); line.push_byte(',')
+            line.push_i64(percent(h.clap))
+            line.push_str("]}\n")
+            put(1, line)
+        }
+    }
+    0
+}

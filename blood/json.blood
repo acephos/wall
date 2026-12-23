@@ -1,91 +1,49 @@
-/// JSON, words and numbers, the same as in duo.
-namespace lyrics
+/// Things others tell us, as a tree: JSON, and what comes over D-Bus.
+namespace wall
 
-fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
-/// The next whole number in `b` from `at` on; `at` moves behind it.
-fn whole(b: [u8], mut at: u64) -> Option<i64> {
-    let i = at
-    while i < b.len() && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t') { i += 1 }
-    let from = i
-    let n: i64 = 0
-    while i < b.len() && is_digit(b[i]) && i - from < 18 { n = n * 10 + (b[i] - '0').to_i64(); i += 1 }
-    if i == from { return .None }
-    at = i
-    .Some(n)
-}
-fn whole_of(s: str) -> i64 { let at: u64 = 0; signed(s, mut at) ?? 0 }
-fn signed(b: [u8], mut at: u64) -> Option<i64> {
-    let i = at
-    while i < b.len() && (b[i] == ' ' || b[i] == '\n' || b[i] == '\t') { i += 1 }
-    let minus = i < b.len() && b[i] == '-'
-    if minus { i += 1 }
-    let .Some(n) = whole(b, mut i) else { return .None }
-    at = i
-    .Some(if minus { -n } else { n })
-}
-/// A number with a point in thousandths: "0.35" is 350.
-fn milli(b: [u8]) -> i64 {
-    let at: u64 = 0
-    let minus = b.len() > 0 && b[0] == '-'
-    if minus { at = 1 }
-    let n = std.num.min(whole(b, mut at) ?? 0, 9000000000000000) * 1000
-    if at < b.len() && b[at] == '.' {
-        let step: i64 = 100
-        at += 1
-        while at < b.len() && is_digit(b[at]) && step > 0 { n += (b[at] - '0').to_i64() * step; step /= 10; at += 1 }
-    }
-    if minus { -n } else { n }
-}
-fn begun(s: str, n: u64) -> str { if s.len() <= n { s.clone() } else { s[0..s.floor_char_boundary(n)].clone() } }
-/// `s` as JSON.
-fn quote(mut out: std.bytes.Bytes, s: str) {
-    let b: [u8] = s
-    out.push_byte('"')
-    let from: u64 = 0
-    for i in 0..b.len() {
-        let c = b[i]
-        if c != '"' && c != '\\' && c >= 32 { continue }
-        out.push_bytes(b[from..i])
-        from = i + 1
-        if c == '"' || c == '\\' { out.push_byte('\\'); out.push_byte(c) }
-        else if c == '\n' { out.push_str("\\n") }
-        else if c == '\t' { out.push_str("\\t") }
-        else {
-            out.push_str("\\u00")
-            out.push_byte('0' + c / 16)
-            let low = c % 16
-            out.push_byte(if low < 10 { '0' + low } else { 'a' + (low - 10) })
-        }
-    }
-    out.push_bytes(b[from..b.len()])
-    out.push_byte('"')
-}
-fn key(mut out: std.bytes.Bytes, name: str) { next(mut out); quote(mut out, name); out.push_byte(':') }
-/// A comma where one belongs.
-fn next(mut out: std.bytes.Bytes) {
-    if out.len() == 0 { return }
-    let last = out.view_of()[out.len() - 1]
-    if last != '{' && last != '[' && last != ':' && last != '\n' { out.push_byte(',') }
-}
-fn num(mut out: std.bytes.Bytes, name: str, n: i64) { key(mut out, name); out.push_i64(n) }
-fn text(mut out: std.bytes.Bytes, name: str, s: str) { key(mut out, name); quote(mut out, s) }
-fn done(b: std.bytes.Bytes) -> str { b.to_str() ?? "" }
 /// One thing of it: 's' text, 'n' a number, 'l' a list, 'm' named things.
 /// In JSON every number is kept in thousandths, true is 1000 and false 0, and a field that is null is left out.
 struct Val { kind: u8, name: str = "", s: str = "", n: i64 = 0, all: Vec<Val> = [] }
+
 fn text_val(move s: str) -> Val { Val { kind: 's', s } }
 fn num_val(n: i64) -> Val { Val { kind: 'n', n } }
+
 fn Val.get(v: Val, name: str) -> Option<view Val> from { v } { for i in 0..v.all.len() { if v.all[i].name == name { return .Some(v.all[i]) } }; .None }
 fn Val.word(v: Val, name: str) -> str { if v.get(name) is .Some(x) { x.s.clone() } else { "" } }
+fn Val.count(v: Val, name: str) -> i64 { if v.get(name) is .Some(x) { x.n } else { 0 } }
+/// The text of the part at this place, nothing if there is none.
+fn Val.part(v: Val, i: u64) -> str { if i < v.all.len() { v.all[i].s.clone() } else { "" } }
+
+/// A number of JSON in thousandths, and as a whole one; `other` if it isn't there.
+fn Val.milli(v: Val, name: str, other: i64) -> i64 { if v.get(name) is .Some(x) { if x.kind == 'n' { return x.n } }; other }
+fn Val.whole(v: Val, name: str, other: i64) -> i64 { if v.get(name) is .Some(x) { if x.kind == 'n' { return x.n / 1000 } }; other }
+fn words(v: Val, name: str, limit: u64) -> str { cut_to(v.word(name), limit, false) }
+/// The field if it holds named things.
+fn thing(v: Val, name: str) -> Option<view Val> from { v } { let .Some(x) = v.get(name) else { return .None }; if x.kind == 'm' { .Some(x) } else { .None } }
+fn Val.yes(v: Val, name: str) -> bool { v.count(name) != 0 }
 /// What is in the thing of this name, nothing if there is none.
 fn Val.items(v: Val, name: str) -> [Val] from { v } { for i in 0..v.all.len() { if v.all[i].name == name { return v.all[i].all } }; v.all[0..0] }
-struct Eyes { b: [u8], at: u64 = 0, bad: bool = false }
+/// The words of a list of words, or of the things in it that come first in theirs.
+fn Val.words(v: Val, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in v.items(name) { out.push(if x.kind == 'l' { x.part(0) } else { x.s.clone() }) }
+    out
+}
+fn Val.pairs(v: Val, name: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for x in v.items(name) { out.push((x.name.clone(), x.s.clone())) }
+    out
+}
+
+struct Eyes { b: [u8], at: u64 = 0, bad: bool = false, from: u64 = 0, to: u64 = 0 }
+
 /// Reads JSON. Something broken gives an empty thing.
 fn json(words: str) -> Val {
     let e = Eyes { b: words }
     let v = e.value(0)
     if e.bad { Val { kind: 'l' } } else { v }
 }
+
 /// The next byte that is no space; 0 at the end.
 fn Eyes.next(mut e: Eyes) -> u8 {
     while e.at < e.b.len() && e.b[e.at] <= ' ' { e.at += 1 }
@@ -93,6 +51,7 @@ fn Eyes.next(mut e: Eyes) -> u8 {
 }
 /// Steps over this byte if it comes next.
 fn Eyes.took(mut e: Eyes, c: u8) -> bool { if e.next() == c { e.at += 1; true } else { false } }
+
 fn Eyes.value(mut e: Eyes, deep: u64) -> Val {
     let c = e.next()
     if c == '"' { return text_val(e.text()) }
@@ -126,6 +85,7 @@ fn Eyes.value(mut e: Eyes, deep: u64) -> Val {
 }
 /// Steps over true, false or null.
 fn Eyes.word(mut e: Eyes) { while e.at < e.b.len() && e.b[e.at] >= 'a' && e.b[e.at] <= 'z' { e.at += 1 } }
+
 fn Eyes.number(mut e: Eyes) -> i64 {
     let n = milli(e.b[e.at..e.b.len()])
     while e.at < e.b.len() && (is_digit(e.b[e.at]) || e.b[e.at] == '-' || e.b[e.at] == '.') { e.at += 1 }
@@ -137,6 +97,7 @@ fn Eyes.number(mut e: Eyes) -> i64 {
     }
     n
 }
+
 fn Eyes.text(mut e: Eyes) -> str {
     let out = std.bytes.Bytes.new()
     e.at += 1
@@ -179,12 +140,83 @@ fn push_letter(mut out: std.bytes.Bytes, n: u32) {
     out.push_byte((0x80 | (n & 63)).to_u8())
 }
 
-
-fn above(path: str) -> str {
-    let b: [u8] = path
-    let i = b.len()
-    while i > 1 && b[i - 1] != '/' { i -= 1 }
-    if i <= 1 { "/" } else { path[0..i - 1].clone() }
+/// The same as JSON again.
+fn Val.write(v: Val, mut o: std.bytes.Bytes) {
+    if v.kind == 's' { quote(mut o, v.s); return }
+    if v.kind == 'n' { o.push_str(point(v.n, 1000)); return }
+    o.push_byte(if v.kind == 'l' { '[' } else { '{' })
+    for x in v.all { if v.kind == 'l' { next(mut o) } else { key(mut o, x.name) }; x.write(mut o) }
+    o.push_byte(if v.kind == 'l' { ']' } else { '}' })
 }
 
-fn Val.count(v: Val, name: str) -> i64 { if v.get(name) is .Some(x) { x.n } else { 0 } }
+// Walking over JSON without keeping it: `open`, then `field` or `item` until they say no, taking or stepping over what is there
+
+/// Goes on behind the value that comes next.
+fn Eyes.step_over(mut e: Eyes) {
+    let deep: u64 = 0
+    while e.at < e.b.len() {
+        let c = e.b[e.at]
+        if c == '"' {
+            e.over_text()
+        } else if c == '{' || c == '[' { deep += 1 } else if c == '}' || c == ']' { if deep == 0 { return }; deep -= 1 } else if c == ',' && deep == 0 { return }
+        e.at += 1
+    }
+}
+/// Steps into a list or named things if that is what comes, else over it.
+fn Eyes.open(mut e: Eyes, c: u8) -> bool { if e.took(c) { true } else { e.step_over(); false } }
+/// Goes to what the next name stands for. False at the end of the things, behind it.
+fn Eyes.field(mut e: Eyes) -> bool {
+    e.took(',')
+    if e.took('}') { return false }
+    if e.next() != '"' { e.bad = true; return false }
+    e.from = e.at + 1
+    e.over_text()
+    e.to = e.at
+    e.at += 1
+    if !e.took(':') { e.bad = true; return false }
+    e.next()
+    true
+}
+/// Is this the name `field` has found?
+fn Eyes.is(e: Eyes, name: str) -> bool { let w: [u8] = name; e.b[e.from..e.to] == w }
+/// Goes to the next one of a list. False at its end, behind it.
+fn Eyes.item(mut e: Eyes) -> bool {
+    e.took(',')
+    if e.took(']') { return false }
+    if e.next() == 0 || e.b[e.at] == '}' { e.bad = true; return false }
+    true
+}
+/// From a quote to the one that ends its text.
+fn Eyes.over_text(mut e: Eyes) {
+    e.at += 1
+    while e.at < e.b.len() && e.b[e.at] != '"' { e.at += if e.b[e.at] == '\\' { 2 } else { 1 } }
+    if e.at >= e.b.len() { e.at = e.b.len(); e.bad = true }
+}
+/// A whole number from 0 to `most`; 0 for anything else.
+fn Eyes.sum(mut e: Eyes, most: i64) -> i64 {
+    let c = e.next()
+    if !(c == '-' || is_digit(c)) { e.step_over(); return 0 }
+    std.num.clamp(e.number() / 1000, 0, most)
+}
+fn Eyes.yes(mut e: Eyes) -> bool { let c = e.next(); e.step_over(); c == 't' }
+/// A text on one line, no longer than `limit` characters; nothing for anything else.
+fn Eyes.words(mut e: Eyes, limit: u64) -> str { if e.next() != '"' { e.step_over(); "" } else { cut_to(e.text(), limit, false) } }
+/// The same with its quotes, in the place of what is in `o`.
+fn Eyes.put_words(mut e: Eyes, limit: u64, mut o: std.bytes.Bytes) {
+    o.clear()
+    if e.next() == '"' {
+        // Most text is plain and goes on as it is
+        let i = e.at + 1
+        let gap = true
+        let plain = true
+        while i < e.b.len() && e.b[i] != '"' {
+            let c = e.b[i]
+            if c < ' ' || c > '~' || c == '\\' || (c == ' ' && gap) { plain = false; break }
+            gap = c == ' '
+            i += 1
+        }
+        let long = i - e.at - 1
+        if plain && i < e.b.len() && long <= limit && (!gap || long == 0) { o.push_bytes(e.b[e.at..i + 1]); e.at = i + 1; return }
+    }
+    quote(mut o, e.words(limit))
+}

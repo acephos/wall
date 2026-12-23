@@ -1,5 +1,5 @@
 /// Lyrics as the sources write them (TTML, LRC, plain) and as the wall reads them.
-namespace lyrics
+namespace wall
 
 const MAX_LINES: u64 = 500
 const MAX_LETTERS: u64 = 240

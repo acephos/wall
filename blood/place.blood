@@ -1,0 +1,96 @@
+/// Where the song is. Players tell their place over D-Bus, but most of them move it on only about once a second. So the moment it
+/// moves is what counts. It is met by asking often when a move is due, and hardly at all in between or once we are sure.
+namespace wall
+
+const DUE: i64 = 40 // ms before and after a move is due that we look closely
+const OFTEN: i64 = 10
+
+struct Place {
+    bus: Bus = Bus { fd: -1 }
+    player: str = ""
+    asked: i64 = 0 // when, 0 if nothing is open
+    next: i64 = 0 // when to ask again
+    shown: i64 = -1 // the place last told, in µs
+    looked: i64 = 0 // when that was
+    moved: i64 = 0 // the last move we saw happen
+    step: i64 = 0 // how far apart they are, 0 if unknown
+    began: [f64; 5] = [0.0; 5] // when the song would have begun, by the last moves we saw
+    n: u64 = 0
+    told: f64 = 0.0
+    news: i64 = -1 // when the player last said that something about the song has changed
+}
+
+const MPRIS: str = "org.mpris.MediaPlayer2"
+
+fn place_of(run: str, player: str) -> Place needs { C } {
+    let p = Place { player: player.clone() }
+    if !player.is_empty() { p.bus = bus_at(run) ?? Bus { fd: -1 } }
+    if p.bus.fd < 0 { return p }
+    let rule = std.bytes.Bytes.new()
+    put_text(mut rule, "type='signal',sender='$player',path='/org/mpris/MediaPlayer2'")
+    p.bus.tell("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", rule)
+    p
+}
+
+/// Asks if it is time to. Gives how long nothing needs to be done.
+fn Place.when(mut p: Place) -> i64 needs { C } {
+    if p.bus.fd < 0 { return 1000 }
+    let now = ms()
+    if p.asked > 0 && now - p.asked < 3000 { return 1000 } // still thinking
+    if now >= p.next {
+        p.asked = now
+        p.next = now + OFTEN
+        let body = std.bytes.Bytes.new()
+        put_text(mut body, "$MPRIS.Player")
+        put_text(mut body, "Position")
+        p.bus.tell(p.player, "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get", "ss", body)
+        return OFTEN
+    }
+    p.next - now
+}
+
+fn Place.lost(mut p: Place) -> bool needs { C } { C.close(p.bus.fd); p.bus.fd = -1; false }
+
+/// Takes the next message from the bus. True if the song is now known to have begun at another time.
+fn Place.hear(mut p: Place) -> bool needs { C } {
+    let head: [u8; 16] = [0; 16]
+    if !filled(p.bus.fd, mut head) || head[0] != 'l' { return p.lost() }
+    let start = (u32_at(head, 12).to_u64() + 7) / 8 * 8
+    let long = u32_at(head, 4).to_u64()
+    if start + long > 1000000 { return p.lost() }
+    let all = std.Vec.filled<u8>(start + long, 0)
+    if !filled(p.bus.fd, mut all) { return p.lost() }
+    if head[1] == 4 { p.news = ms(); p.next = 0; return false } // paused, moved, another song
+    if head[1] != 2 || p.asked == 0 || long != 16 || all[start + 1] != 'x' { if head[1] == 3 { p.asked = 0; p.next = ms() + 1000 }; return false }
+    p.asked = 0
+    p.move_to(u64_at(all, start + 8).to_i64(), ms(), exact())
+}
+
+/// The player says it is at `at` µs. `t` and `now` are the same moment on two clocks.
+fn Place.move_to(mut p: Place, at: i64, t: i64, now: f64) -> bool {
+    let b = now - at.to_f64() / 1000.0
+    let elsewhere = p.n > 0 && (b < p.told - 350.0 || b > p.told + (if p.step > 0 { p.step } else { 2500 }).to_f64() + 350.0)
+    // It moved just now if it had not a moment ago, or if the player called us because of it
+    let seen = p.shown >= 0 && at != p.shown && (t - p.looked <= OFTEN * 4 || (elsewhere && p.news >= 0 && t - p.news < OFTEN * 4))
+    p.shown = at
+    p.looked = t
+    let new = false
+    if elsewhere { p.n = 0 }
+    if seen {
+        if t - p.moved > 150 && t - p.moved < 3000 { p.step = t - p.moved }
+        p.moved = t
+        let best = b
+        for i in 0..std.num.min(p.n, 5) { best = std.num.min(best, p.began[i]) }
+        p.began[p.n % 5] = b
+        p.n = if p.n >= 9 { 5 } else { p.n + 1 }
+        new = (best - p.told).abs() > 4.0
+        if new { p.told = best }
+    }
+    let sure = p.n >= 5 && (p.news < 0 || t - p.news > 3000)
+    let since = t - p.moved
+    if p.step > 0 && !sure && since > p.step * 4 { p.step = 0 } // it no longer moves in steps
+    let part = if p.step > 0 { since % p.step } else { 0 }
+    let wait = if p.step == 0 || (part < DUE && since > DUE * 2) { OFTEN } else { p.step - part - DUE }
+    p.next = t + (if sure && since < 10000 { 1000 } else { std.num.max(wait, OFTEN) })
+    new
+}

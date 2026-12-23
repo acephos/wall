@@ -1,33 +1,36 @@
 /// Prints one JSON line for the wall whenever what it shows changes, and sleeps in between: the kernel wakes it when
 /// T3, the job queue, a note or the wallpaper changes, and a timer for the sensors, which cannot call.
-namespace feed
+namespace wall
 
 const LOOK: i64 = 8000 // ms between looks at the sensors
 const REST: i64 = 500 // ms between two reads of T3's database while a chat streams
 const SETTLE: i64 = 4 // ms for T3 to finish what it is writing
 const WEATHER: i64 = 900000
 
-/// A command whose answer comes in while everything else goes on.
-struct Asked { file: u64 = 0, said: std.bytes.Bytes }
+/// A program whose answer comes in while everything else goes on.
+struct Asked { fd: i32 = -1, pid: i32 = -1, said: std.bytes.Bytes = std.bytes.Bytes.new() }
 
-fn Asked.start(mut a: Asked, command: str) needs { C } {
-    if a.file != 0 { return }
+fn Asked.start(mut a: Asked, words: [str]) needs { C } {
+    let p = Pair {}
+    if a.fd >= 0 || C.pipe(mut p, 0x80000) != 0 { return }
     a.said.clear()
-    a.file = C.popen(z(command), z("re"))
+    a.pid = begin(Start { words: words.to_vec(), to: p.b })
+    C.close(p.b)
+    a.fd = p.a
 }
-fn Asked.fd(a: Asked) -> i32 needs { C } { if a.file == 0 { -1 } else { C.fileno(a.file) } }
 
-/// The whole answer, once the command is done.
+/// The whole answer, once the program is done.
 fn Asked.hear(mut a: Asked) -> Option<str> needs { C } {
     let buf: [u8; 4096] = [0; 4096]
-    let n = C.read(a.fd(), mut buf)
+    let n = C.read(a.fd, mut buf)
     if n > 0 {
         if a.said.len() < 262144 { a.said.push_bytes(buf[0..n.to_u64()]) }
         return .None
     }
-    C.pclose(a.file)
-    a.file = 0
-    .Some(a.said.to_str() ?? "")
+    C.close(a.fd)
+    a.fd = -1
+    if a.pid > 0 { ended(a.pid); () }
+    .Some(std.text.from_utf8_lossy(a.said))
 }
 
 fn weather(said: str) -> str {
@@ -45,70 +48,68 @@ fn weather(said: str) -> str {
         text(mut o, "temp", temp)
         text(mut o, "place", clean(parts[0], 40))
         o.push_byte('}')
-        return o.to_str() ?? "{}"
+        return done(o)
     }
     "{}"
 }
 
-/// The battery of a speaker or headset, from what `upower -d` says.
-fn speaker(said: str) -> str {
-    for block in said.split("\n\n") {
-        let name = ""
-        let pct: i64 = -1
-        let sound = false
-        for l in block.lines() {
-            let s = l.trim()
-            if s.contains("headset") || s.contains("audio") || s.contains("Headset") || s.contains("Audio") { sound = true }
-            if s.starts_with("model:") { name = clean(s[6..s.len()], 16) }
-            if s.starts_with("percentage:") {
-                let at: u64 = 11
-                pct = whole(s, mut at) ?? -1
+/// The battery of the speaker or headset in use, as UPower knows it.
+fn speaker() -> str needs { C } {
+    let .Some(b) = bus_at("") else { return "null" }
+    let out = "null"
+    let from = "org.freedesktop.UPower"
+    if b.ask(from, "/org/freedesktop/UPower", from, "EnumerateDevices", "", std.bytes.Bytes.new()) is .Some(all) {
+        for d in all.all {
+            if b.property(from, d.s, "org.freedesktop.UPower.Device", "") is .Some(p) {
+                let kind = p.count("Type")
+                if !(kind == 17 || kind == 18 || kind == 19 || kind == 21) { continue } // headset, speakers, headphones, other sound
+                let name = clean(p.word("Model"), 16)
+                let o = std.bytes.Bytes.with_capacity(48)
+                o.push_byte('{')
+                text(mut o, "name", if name.is_empty() { "Speaker" } else { name })
+                num(mut o, "pct", p.count("Percentage") / 1000)
+                o.push_byte('}')
+                out = done(o)
+                break
             }
         }
-        if sound && pct >= 0 {
-            let o = std.bytes.Bytes.with_capacity(48)
-            o.push_byte('{')
-            text(mut o, "name", if name.is_empty() { "Speaker" } else { name })
-            num(mut o, "pct", pct)
-            o.push_byte('}')
-            return o.to_str() ?? "null"
-        }
     }
-    "null"
+    C.close(b.fd)
+    out
 }
 
 /// The folders and the file the kernel watches for us; -1 is not watched yet.
-struct Eyes { fd: i32, wal: i32 = -1, jobs: i32 = -1, note: i32 = -1, paper: i32 = -1, plans: i32 = -1 }
+struct Watch { fd: i32, wal: i32 = -1, jobs: i32 = -1, note: i32 = -1, paper: i32 = -1, plans: i32 = -1 }
 
 struct Paths { wal: str, base: str, jobs: str, state: str, note: str, current: str, plans: str }
 
 const MOVED: u32 = 0x80 // IN_MOVED_TO
 const GONE: u32 = 0x8000 // IN_IGNORED
 
-fn Eyes.open(mut e: Eyes, p: Paths) needs { C } {
-    if e.jobs < 0 { e.jobs = C.inotify_add(e.fd, z(p.jobs), 0x1000080) } // moved to; only a folder
-    if e.note < 0 { e.note = C.inotify_add(e.fd, z(p.state), 0x1000288) } // written, moved to, deleted
-    if e.paper < 0 { e.paper = C.inotify_add(e.fd, z(p.current), 0x1000180) } // made, moved to
-    if e.plans < 0 { e.plans = C.inotify_add(e.fd, z(p.plans), 0x1000288) } // written, moved to, deleted
+fn Watch.open(mut e: Watch, p: Paths) needs { C } {
+    if e.jobs < 0 { e.jobs = C.listen_at(e.fd, z(p.jobs), 0x1000080) } // moved to; only a folder
+    if e.note < 0 { e.note = C.listen_at(e.fd, z(p.state), 0x1000288) } // written, moved to, deleted
+    if e.paper < 0 { e.paper = C.listen_at(e.fd, z(p.current), 0x1000180) } // made, moved to
+    if e.plans < 0 { e.plans = C.listen_at(e.fd, z(p.plans), 0x1000288) } // written, moved to, deleted
 }
 
 struct Seen { chats: bool = false, jobs: bool = false, note: bool = false, paper: bool = false, plans: bool = false }
 
-fn Eyes.look(mut e: Eyes) -> Seen needs { C } {
+fn Watch.look(mut e: Watch) -> Seen needs { C } {
     let s = Seen {}
     let buf: [u8; 4096] = [0; 4096]
     let n = C.read(e.fd, mut buf)
     let i: u64 = 0
     while n > 0 && i + 16 <= n.to_u64() {
-        let wd = (buf[i].to_u32() | (buf[i + 1].to_u32() << 8) | (buf[i + 2].to_u32() << 16) | (buf[i + 3].to_u32() << 24)).to_i32()
-        let mask = buf[i + 4].to_u32() | (buf[i + 5].to_u32() << 8) | (buf[i + 6].to_u32() << 16) | (buf[i + 7].to_u32() << 24)
-        let len = buf[i + 12].to_u64() | (buf[i + 13].to_u64() << 8)
+        let wd = u32_at(buf, i).to_i32()
+        let mask = u32_at(buf, i + 4)
+        let len = u32_at(buf, i + 12).to_u64()
         let name = buf[i + 16..i + 16 + len]
         if (mask & 0x4000) != 0 { s = Seen { chats: true, jobs: true, note: true, paper: true, plans: true } } // some were lost
         if wd == e.wal { s.chats = true; e.wal = -1 }
-        if wd == e.jobs && named(name, "now.json") { s.jobs = true }
-        if wd == e.note && named(name, "wall-note") { s.note = true }
-        if wd == e.paper && named(name, "background") { s.paper = true }
+        if wd == e.jobs && is_name(name, "now.json") { s.jobs = true }
+        if wd == e.note && is_name(name, "wall-note") { s.note = true }
+        if wd == e.paper && is_name(name, "background") { s.paper = true }
         if wd == e.plans { s.plans = true }
         if (mask & GONE) != 0 {
             if wd == e.jobs { e.jobs = -1; s.jobs = true }
@@ -121,13 +122,13 @@ fn Eyes.look(mut e: Eyes) -> Seen needs { C } {
     s
 }
 
-fn named(b: [u8], want: str) -> bool {
+fn is_name(b: [u8], want: str) -> bool {
     let w: [u8] = want
     b.len() > w.len() && b[0..w.len()] == w && b[w.len()] == 0
 }
 
-fn note(path: str) -> str needs { std.sys.Fs } {
-    let all = std.sys.Fs.read_text(path) ?? ""
+fn note(path: str) -> str needs { C } {
+    let all = slurp(path) ?? ""
     let n: u64 = 0
     for i in 0..all.len() {
         if (all.byte(i) & 0xC0) != 0x80 { n += 1 }
@@ -136,27 +137,23 @@ fn note(path: str) -> str needs { std.sys.Fs } {
     all.trim().clone()
 }
 
-fn linked() -> bool needs { std.sys.Fs } {
-    for n in names("/sys/class/bluetooth") { if n.contains(":") { return true } }
+fn linked() -> bool needs { C } {
+    for n in unsorted("/sys/class/bluetooth") { if n.contains(":") { return true } }
     false
 }
 
-fn quoted(s: str) -> str {
-    let o = std.bytes.Bytes.with_capacity(s.len() + 8)
-    quote(mut o, s)
-    o.to_str() ?? "\"\""
-}
+fn quoted(s: str) -> str { let o = std.bytes.Bytes.with_capacity(s.len() + 8); quote(mut o, s); done(o) }
 
-fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
+/// Watches for the wall until the wall is gone.
+fn watch(home: str, run: str) needs { C } {
     let p = Paths {
         base: "$home/.t3/userdata/statev2.sqlite", wal: "$home/.t3/userdata/statev2.sqlite-wal", jobs: "$run/duo"
         state: "$home/.local/state/omace", note: "$home/.local/state/omace/wall-note", current: "$home/.local/state/omarchy/current", plans: "$home/.t3/caches"
     }
-    let eyes = Eyes { fd: C.inotify_init(0x80800) }
+    let eyes = Watch { fd: C.ear(0x80800) }
     let chats = Chats { path: p.base.clone() }
     let machine = Machine.new(home)
-    let sky = Asked { said: std.bytes.Bytes.new() }
-    let sound = Asked { said: std.bytes.Bytes.new() }
+    let sky = Asked {}
 
     let said_chats = "{\"active\":[],\"total\":0,\"last\":\"\",\"today\":0}"
     let said_weather = "{}"
@@ -178,35 +175,34 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
     let ends: Vec<i32> = []
 
     loop {
-        let now = ms(1)
-        let clock = ms(0)
-        if now >= look {
+        let at = ms()
+        let clock = now()
+        if at >= look {
             eyes.open(p)
-            if now >= around {
-                around = now + 60000
+            if at >= around {
+                around = at + 60000
                 new.plans = true // what nobody asks for any more grows old
                 machine.look_around(clock)
-                if linked() { sound.start("timeout 10 upower -d 2>/dev/null") } else { machine.speaker = "null" }
+                machine.speaker = if linked() { speaker() } else { "null" }
             }
-            if now >= ask_sky {
-                ask_sky = now + 60000 // sooner again if there is no answer
-                sky.start("omarchy-weather-status 2>/dev/null; printf '\\036'; omarchy-weather-icon 2>/dev/null")
+            if at >= ask_sky {
+                ask_sky = at + 60000 // sooner again if there is no answer
+                sky.start(["sh", "-c", "omarchy-weather-status; printf '\\036'; omarchy-weather-icon"])
             }
             let m = machine.read(clock)
             if m != said_machine { said_machine = m; changed = true }
             if !new.chats && written(p.wal) != stamp { new.chats = true } // T3 has begun a new file
             new.jobs = true // whoever runs a job may have been killed
-            look = now + LOOK
+            look = at + LOOK
         }
-        if new.chats && now >= rested {
+        if new.chats && at >= rested {
             new.chats = false
-            rested = now + REST
+            rested = at + REST
             // Watched again before the read, so nothing written meanwhile is missed. One call per read: it falls silent after it
-            if eyes.wal < 0 { eyes.wal = C.inotify_add(eyes.fd, z(p.wal), 0x80000C06) }
+            if eyes.wal < 0 { eyes.wal = C.listen_at(eyes.fd, z(p.wal), 0x80000C06) }
             stamp = written(p.wal)
             if chats.read(clock) is .Some(c) { if c != said_chats { said_chats = c; changed = true } }
         }
-        if chats.db != 0 && clock - chats.used > 30000 { chats.shut() }
         if new.jobs || (jobs_at > 0 && clock >= jobs_at) {
             new.jobs = false
             let w = read_work(file("${p.jobs}/now.json"), clock, mut jobs_at, mut pids)
@@ -236,24 +232,24 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
         if changed {
             changed = false
             let line = "{\"agents\":$said_chats,\"weather\":$said_weather,\"machine\":$said_machine,\"note\":$said_note,\"work\":$said_work,\"wallpaper\":$said_paper,\"plans\":$said_plans}\n"
-            if !say(line) { return }
+            if !told(line) { return }
         }
 
         let until = look
         if new.chats { until = std.num.min(until, rested) }
-        if jobs_at > 0 { until = std.num.min(until, now + (jobs_at - clock)) }
-        let wait = std.num.clamp(until - ms(1), 0, LOOK)
+        if jobs_at > 0 { until = std.num.min(until, at + (jobs_at - clock)) }
+        let wait = std.num.clamp(until - ms(), 0, LOOK)
         let on = Fds { at: [Fd {}; 12] }
         on.at[0].fd = eyes.fd
         on.at[1] = Fd { fd: machine.mounts, events: 2 }
-        on.at[2].fd = sky.fd()
-        on.at[3].fd = sound.fd()
+        on.at[2].fd = sky.fd
+        on.at[3].fd = machine.card.fd
         for i in 0..ends.len() { on.at[4 + i].fd = ends[i] }
         if C.poll(mut on, 8, wait.to_i32()) <= 0 { continue }
         for i in 4..8u64 { if on.at[i].got != 0 { new.jobs = true } }
         if on.at[0].got != 0 {
             let s = eyes.look()
-            if s.chats { new.chats = true; rested = std.num.max(rested, ms(1) + SETTLE) }
+            if s.chats { new.chats = true; rested = std.num.max(rested, ms() + SETTLE) }
             if s.jobs { new.jobs = true }
             if s.note { new.note = true }
             if s.paper { new.paper = true }
@@ -264,18 +260,18 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
             if sky.hear() is .Some(told) {
                 let w = weather(told)
                 if w != "{}" {
-                    ask_sky = ms(1) + WEATHER
+                    ask_sky = ms() + WEATHER
                     if w != said_weather { said_weather = w; changed = true }
                 }
             }
         }
         if on.at[3].got != 0 {
-            if sound.hear() is .Some(told) { machine.speaker = speaker(told) }
+            machine.heard_card()
         }
     }
 }
 
-fn say(line: str) -> bool needs { C } {
+fn told(line: str) -> bool needs { C } {
     let b: [u8] = line
     let at: u64 = 0
     while at < b.len() {
@@ -284,14 +280,4 @@ fn say(line: str) -> bool needs { C } {
         at += n.to_u64()
     }
     true
-}
-
-pub fn main() {
-    provide { std.sys.Host } {
-        let home = std.sys.Env.var("HOME") ?? ""
-        let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/run/user/1000"
-        let a = std.os.args()
-        if !a.is_empty() { provide { C, Net } { begin(a) }; return }
-        provide { std.Unsafe } { provide { C, Loaded } { go(home, run) } }
-    }
 }

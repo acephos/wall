@@ -1,7 +1,7 @@
 /// The words of the song that plays, with their times: `lyrics TITLE ARTIST ALBUM SECONDS VIDEO` prints one line of JSON.
 /// Asks BetterLyrics, lrc.red, LRCLIB and YouTube Music at the same time, over fixed addresses and within strict limits, and keeps what it
 /// found, so a song that comes again shows its words at once. When a better answer comes after the first, a second line replaces it.
-namespace lyrics
+namespace wall
 
 const KEPT: u64 = 150 // songs
 const DAY: i64 = 86400000
@@ -165,7 +165,7 @@ fn find(w: Wish) -> Option<Song> needs { C } {
     let best: Option<Song> = .None
     let shown = false
     while true {
-        let on = Fds { at: [Fd {}; 8] }
+        let on = Fds { at: [Fd {}; 12] }
         let open = false
         for i in 0..all.len() { on.at[i].fd = all[i].fd; if all[i].fd >= 0 { open = true } }
         let left = end - ms()
@@ -216,16 +216,11 @@ fn Song.borrow_latin(mut s: Song, all: Vec<Hunt>) {
     }
 }
 
-pub fn main() needs { std.sys.Host } {
-    let all = std.os.args()
-    provide { C } { play(all, std.sys.Env.var("HOME") ?? "/tmp") }
-}
-
-fn play(all: Vec<str>, home: str) needs { C } {
-    let part: Vec<str> = all.clone()
+fn lyrics(all: [str], home: str) -> i32 needs { C } {
+    let part: Vec<str> = all.to_vec()
     while part.len() < 5 { part.push("") }
     let w = Wish { title: part[0].clone(), artist: part[1].clone(), album: part[2].clone(), long: milli(part[3]), video: part[4].clone() }
-    if w.title.trim().is_empty() { say("{\"status\":\"none\",\"source\":\"\",\"lines\":[]}"); return }
+    if w.title.trim().is_empty() { say("{\"status\":\"none\",\"source\":\"\",\"lines\":[]}"); return 0 }
     let dir = "$home/.cache/acephos-wall-lyrics"
     let place = w.place()
     if slurp("$dir/$place.json") is .Some(old) {
@@ -233,9 +228,10 @@ fn play(all: Vec<str>, home: str) needs { C } {
         let line = old[cut..old.len()].trim()
         let age = now() - written("$dir/$place.json")
         // Words without times, found for another video, are looked up again
-        if line.ends_with("}") && (line.starts_with("{\"status\":\"synced\"") || old[0..cut] == w.video) && age < (if line.starts_with("{\"status\":\"none\"") { 3600000 } else { 30 * DAY }) { say(line); return }
+        if line.ends_with("}") && (line.starts_with("{\"status\":\"synced\"") || old[0..cut] == w.video) && age < (if line.starts_with("{\"status\":\"none\"") { 3600000 } else { 30 * DAY }) { say(line); return 0 }
     }
     let line = if find(w) is .Some(s) { s.write() } else { "{\"status\":\"none\",\"source\":\"\",\"lines\":[]}" }
     say(line)
     keep(dir, place, w.video, line)
+    0
 }

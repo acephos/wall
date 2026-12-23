@@ -1,0 +1,304 @@
+/// The calls into the system. Every buffer carries its size: nothing here takes an address but to start a program.
+namespace wall
+
+@repr(C) @derive(Copy) struct Int { v: i32 = 0 }
+@repr(C) @derive(Copy) struct Word { v: u64 = 0 }
+@repr(C) @derive(Copy) struct Time { s: i64 = 0, ns: i64 = 0 }
+@repr(C) @derive(Copy) struct Pair { a: i32 = -1, b: i32 = -1 }
+@repr(C) @derive(Copy) struct Fd { fd: i32 = -1, events: i16 = 1, got: i16 = 0 }
+@repr(C) @derive(Copy) struct Fds { at: [Fd; 12] }
+@repr(C) @derive(Copy) struct Stat { w: [i64; 18] }
+@repr(C) @derive(Copy) struct Space { w: [u64; 16] }
+@repr(C) @derive(Copy) struct Signals { w: [u64; 16] }
+@repr(C) @derive(Copy) struct Actions { w: [u64; 12] }
+@repr(C) @derive(Copy) struct Attributes { w: [u64; 44] }
+@repr(C) @derive(Copy) struct Clock { w: [i64; 32] }
+@repr(C) @derive(Copy) struct Day {
+    sec: i32 = 0, min: i32 = 0, hour: i32 = 0, day: i32 = 0, month: i32 = 0, year: i32 = 0
+    weekday: i32 = 0, yearday: i32 = 0, summer: i32 = -1, pad: i32 = 0, offset: i64 = 0, zone: u64 = 0
+}
+@repr(C) @derive(Copy) struct Address { family: u16 = 2, port: u16 = 0, ip: u32 = 0, rest: u64 = 0 }
+
+shareable extern service C {
+    fn open(@ptr path: [u8], flags: i32, mode: u32) -> i32 = "open"
+    fn close(fd: i32) -> i32 = "close"
+    fn read(fd: i32, mut buf: [u8]) -> i64 = "read"
+    fn pread(fd: i32, mut buf: [u8], at: i64) -> i64 = "pread"
+    fn write(fd: i32, buf: [u8]) -> i64 = "write"
+    fn fsync(fd: i32) -> i32 = "fsync"
+    fn sync() = "sync"
+    fn poll(mut fds: Fds, n: u64, ms: i32) -> i32 = "poll"
+    fn stat(@ptr path: [u8], mut out: Stat) -> i32 = "stat"
+    fn statvfs(@ptr path: [u8], mut out: Space) -> i32 = "statvfs"
+    fn rename(@ptr from: [u8], @ptr to: [u8]) -> i32 = "rename"
+    fn unlink(@ptr path: [u8]) -> i32 = "unlink"
+    fn mkdir(@ptr path: [u8], mode: u32) -> i32 = "mkdir"
+    fn rmdir(@ptr path: [u8]) -> i32 = "rmdir"
+    fn readlink(@ptr path: [u8], mut out: [u8]) -> i64 = "readlink"
+    fn realpath(@ptr path: [u8], @ptr mut out: [u8]) -> u64 = "realpath"
+    fn access(@ptr path: [u8], how: i32) -> i32 = "access"
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 = "chmod"
+    fn mkfifo(@ptr path: [u8], mode: u32) -> i32 = "mkfifo"
+    fn flock(fd: i32, how: i32) -> i32 = "flock"
+    fn list(fd: i32, mut buf: [u8]) -> i64 = "getdents64"
+    fn clock(id: i32, mut out: Time) -> i32 = "clock_gettime"
+    fn local(at: Word, mut out: Day) -> u64 = "localtime_r"
+    fn utc(at: Word, mut out: Day) -> u64 = "gmtime_r"
+    fn unlocal(mut day: Day) -> i64 = "mktime"
+    fn adjust(mut c: Clock) -> i32 = "adjtimex"
+    fn sysconf(name: i32) -> i64 = "sysconf"
+    fn exit(code: i32) = "_exit"
+    fn uid() -> u32 = "getuid"
+    fn pid() -> i32 = "getpid"
+    fn random(mut buf: [u8], flags: u32) -> i64 = "getrandom"
+    fn columns(fd: i32, what: u64, mut out: Word) -> i32 = "ioctl"
+
+    fn ear(flags: i32) -> i32 = "inotify_init1"
+    fn listen_at(ear: i32, @ptr path: [u8], what: u32) -> i32 = "inotify_add_watch"
+    fn pidfd(pid: i32, flags: u32) -> i32 = "pidfd_open"
+    fn waitpid(pid: i32, mut status: Int, options: i32) -> i32 = "waitpid"
+    fn kill(pid: i32, signal: i32) -> i32 = "kill"
+    fn hold_signals(how: i32, set: Signals, old: u64) -> i32 = "sigprocmask"
+    fn ignore(signal: i32, how: u64) -> u64 = "signal"
+    fn signals(fd: i32, set: Signals, flags: i32) -> i32 = "signalfd"
+    fn pipe(mut ends: Pair, flags: i32) -> i32 = "pipe2"
+
+    fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"
+    fn connect(fd: i32, to: [u8]) -> i32 = "connect"
+    fn bind(fd: i32, at: [u8]) -> i32 = "bind"
+    fn listen(fd: i32, most: i32) -> i32 = "listen"
+    fn accept(fd: i32, mut from: Address, mut len: Int, flags: i32) -> i32 = "accept4"
+    fn send(fd: i32, buf: [u8], flags: i32) -> i64 = "send"
+    fn recv(fd: i32, mut buf: [u8], flags: i32) -> i64 = "recv"
+    fn send_to(fd: i32, buf: [u8], flags: i32, to: Address, len: u32) -> i64 = "sendto"
+    fn recv_from(fd: i32, mut buf: [u8], flags: i32, mut from: Address, mut len: Int) -> i64 = "recvfrom"
+    fn set(fd: i32, level: i32, name: i32, value: Time, len: u32) -> i32 = "setsockopt"
+
+    fn actions(mut a: Actions) -> i32 = "posix_spawn_file_actions_init"
+    fn action_dup(mut a: Actions, from: i32, to: i32) -> i32 = "posix_spawn_file_actions_adddup2"
+    fn action_open(mut a: Actions, fd: i32, @ptr path: [u8], flags: i32, mode: u32) -> i32 = "posix_spawn_file_actions_addopen"
+    fn action_dir(mut a: Actions, @ptr path: [u8]) -> i32 = "posix_spawn_file_actions_addchdir_np"
+    fn actions_end(mut a: Actions) -> i32 = "posix_spawn_file_actions_destroy"
+    fn attributes(mut a: Attributes) -> i32 = "posix_spawnattr_init"
+    fn attribute_flags(mut a: Attributes, flags: i16) -> i32 = "posix_spawnattr_setflags"
+    fn attribute_mask(mut a: Attributes, set: Signals) -> i32 = "posix_spawnattr_setsigmask"
+    fn attribute_default(mut a: Attributes, set: Signals) -> i32 = "posix_spawnattr_setsigdefault"
+    fn spawn(mut pid: Int, @ptr path: [u8], a: Actions, b: Attributes, @ptr argv: [u64], @ptr envp: [u64]) -> i32 = "posix_spawnp"
+    fn become(@ptr path: [u8], @ptr argv: [u64]) -> i32 = "execvp"
+}
+
+const READ: i32 = 0x80000 // O_RDONLY | O_CLOEXEC
+const FRESH: i32 = 0x80241 // O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC
+const APPEND: i32 = 0x80441
+const HUP: i32 = 1
+const INT: i32 = 2
+const KILL: i32 = 9
+const TERM: i32 = 15
+
+/// `s` the way C wants its text: closed by a zero.
+fn z(s: str) -> str { "$s\0" }
+
+/// Milliseconds since 1970.
+fn now() -> i64 needs { C } { let t = Time {}; C.clock(0, mut t); t.s * 1000 + t.ns / 1000000 }
+/// Milliseconds on the clock that only moves forward.
+fn ms() -> i64 needs { C } { let t = Time {}; C.clock(1, mut t); t.s * 1000 + t.ns / 1000000 }
+
+fn rest(long: i64) needs { C } { let none = Fds { at: [Fd {}; 12] }; C.poll(mut none, 0, long.to_i32()); () }
+
+fn say(line: str) needs { C } { put(1, "$line\n") }
+fn warn(line: str) needs { C } { put(2, "$line\n") }
+
+/// Writes all of it, however slowly the other side takes it.
+fn put(fd: i32, b: [u8]) needs { C } {
+    let at: u64 = 0
+    while at < b.len() {
+        let n = C.write(fd, b[at..b.len()])
+        if n <= 0 { return }
+        at += n.to_u64()
+    }
+}
+
+// ---------------------------------------------------------------- files
+
+/// Everything in a small file, None if it can't be read.
+fn slurp(path: str) -> Option<str> needs { C } {
+    let fd = C.open(z(path), READ, 0)
+    if fd < 0 { return .None }
+    let all = std.bytes.Bytes.new()
+    let buf: [u8; 16384] = [0; 16384]
+    let n = C.read(fd, mut buf)
+    while n > 0 && all.len() < 32000000 {
+        all.push_bytes(buf[0..n.to_u64()])
+        n = C.read(fd, mut buf)
+    }
+    C.close(fd)
+    if n < 0 { return .None }
+    .Some(all.to_str() ?? std.text.from_utf8_lossy(all))
+}
+
+/// The same without the spaces around it, "" if there is none.
+fn file(path: str) -> str needs { C } {
+    let .Some(s) = slurp(path) else { return "" }
+    s.trim()
+}
+
+fn count_in(path: str) -> Option<i64> needs { C } {
+    let fd = C.open(z(path), READ, 0)
+    if fd < 0 { return .None }
+    let buf: [u8; 64] = [0; 64]
+    let n = C.read(fd, mut buf)
+    C.close(fd)
+    if n <= 0 { return .None }
+    let at: u64 = 0
+    signed(buf[0..n.to_u64()], mut at)
+}
+
+fn write_file(path: str, words: str, flags: i32) -> bool needs { C } {
+    let fd = C.open(z(path), flags, 0x1A4)
+    if fd < 0 { return false }
+    let good = C.write(fd, words) == words.len().to_i64()
+    C.close(fd)
+    good
+}
+
+/// Puts a new file in the place of the one at `path`, whole or not at all.
+fn replace(path: str, words: str) -> bool needs { C } {
+    let beside = "$path.${C.pid()}"
+    write_file(beside, words, FRESH) && C.rename(z(beside), z(path)) == 0
+}
+
+fn is_there(path: str) -> bool needs { C } { C.access(z(path), 0) == 0 }
+fn is_dir(path: str) -> bool needs { C } { let s = Stat { w: [0; 18] }; C.stat(z(path), mut s) == 0 && (s.w[3] & 0xF000) == 0x4000 }
+/// When it was last written, in ms; 0 if there is no such file.
+fn written(path: str) -> i64 needs { C } { let s = Stat { w: [0; 18] }; if C.stat(z(path), mut s) == 0 { s.w[11] * 1000 + s.w[12] / 1000000 } else { 0 } }
+fn removed(path: str) -> bool needs { C } { C.unlink(z(path)) == 0 }
+
+fn make_dirs(path: str) needs { C } {
+    if C.mkdir(z(path), 0x1FF) == 0 || is_there(path) { return }
+    let up = above(path)
+    if up != path { make_dirs(up) }
+    C.mkdir(z(path), 0x1FF)
+    ()
+}
+
+/// Where the links at `path` lead in the end; `path` itself when nothing is there.
+fn real(path: str) -> str needs { C } {
+    let buf: [u8; 4096] = [0; 4096]
+    if C.realpath(z(path), mut buf) == 0 { return path.clone() }
+    let n: u64 = 0
+    while n < 4096 && buf[n] != 0 { n += 1 }
+    std.text.from_utf8_slice(buf[0..n]) ?? path.clone()
+}
+
+fn link_at(path: str) -> str needs { C } {
+    let buf: [u8; 4096] = [0; 4096]
+    let n = C.readlink(z(path), mut buf)
+    if n <= 0 { "" } else { std.text.from_utf8_slice(buf[0..n.to_u64()]) ?? "" }
+}
+
+/// What lies in a folder, in order of name.
+fn names(dir: str) -> Vec<str> needs { C } {
+    let out = unsorted(dir)
+    out.sort()
+    out
+}
+
+fn unsorted(dir: str) -> Vec<str> needs { C } {
+    let out: Vec<str> = []
+    let fd = C.open(z(dir), READ | 0x10000, 0)
+    if fd < 0 { return out }
+    let buf: [u8; 32768] = [0; 32768]
+    loop {
+        let n = C.list(fd, mut buf)
+        if n <= 0 { break }
+        let i: u64 = 0
+        while i + 19 < n.to_u64() {
+            let long = buf[i + 16].to_u64() | (buf[i + 17].to_u64() << 8)
+            let end = std.bytes.find_byte(buf, i + 19, i + long, 0)
+            let name = buf[i + 19..end]
+            if !(name.len() == 1 && name[0] == '.') && !(name.len() == 2 && name[0] == '.' && name[1] == '.') { out.push(std.text.from_utf8_slice(name) ?? "?") }
+            i += long
+        }
+    }
+    C.close(fd)
+    out
+}
+
+/// Paths `dir/NAME/tail` for every NAME that begins so.
+fn paths(dir: str, begins: str, tail: str) -> Vec<str> needs { C } {
+    let out: Vec<str> = []
+    for n in names(dir) { if n.starts_with(begins) { let p = "$dir/$n$tail"; if tail.is_empty() || is_there(p) { out.push(p) } } }
+    out
+}
+
+/// Waits its turn for `path`, and holds it until `C.close`.
+fn hold(path: str) -> i32 needs { C } {
+    let fd = C.open(z(path), 0x80042, 0x1A4)
+    if fd >= 0 { C.flock(fd, 2); () }
+    fd
+}
+
+// ---------------------------------------------------------------- sockets
+
+/// A connection to a program on this computer.
+fn dial(path: str, seconds: i64) -> i32 needs { C } {
+    let fd = C.socket(1, 0x80001, 0)
+    if fd < 0 { return -1 }
+    let to = std.bytes.Bytes.with_capacity(112)
+    to.push_u16_le(1)
+    to.push_str(path)
+    to.push_byte(0)
+    if C.connect(fd, to) != 0 { C.close(fd); return -1 }
+    let long = Time { s: seconds }
+    C.set(fd, 1, 20, long, 16) // SO_RCVTIMEO, SO_SNDTIMEO: nobody keeps us waiting for ever
+    C.set(fd, 1, 21, long, 16)
+    fd
+}
+
+fn sent(fd: i32, b: [u8]) -> bool needs { C } {
+    let at: u64 = 0
+    while at < b.len() {
+        let n = C.send(fd, b[at..b.len()], 0x4000)
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
+}
+
+/// Reads `buf` full; false when the other side is silent or gone.
+fn filled(fd: i32, mut buf: [u8]) -> bool needs { C } {
+    let at: u64 = 0
+    while at < buf.len() {
+        let end = buf.len()
+        let n = C.recv(fd, mut buf[at..end], 0)
+        if n <= 0 { return false }
+        at += n.to_u64()
+    }
+    true
+}
+
+/// Asks once and takes everything said until the other side hangs up.
+fn asked(path: str, words: str) -> Option<str> needs { C } {
+    let fd = dial(path, 3)
+    if fd < 0 { return .None }
+    let all = std.bytes.Bytes.new()
+    if sent(fd, words) {
+        let buf: [u8; 16384] = [0; 16384]
+        loop {
+            let n = C.recv(fd, mut buf, 0)
+            if n <= 0 { break }
+            all.push_bytes(buf[0..n.to_u64()])
+        }
+    }
+    C.close(fd)
+    if all.is_empty() { .None } else { .Some(all.to_str() ?? "") }
+}
+
+// ---------------------------------------------------------------- bytes
+
+fn u32_at(b: [u8], i: u64) -> u32 { b[i].to_u32() | (b[i + 1].to_u32() << 8) | (b[i + 2].to_u32() << 16) | (b[i + 3].to_u32() << 24) }
+fn u64_at(b: [u8], i: u64) -> u64 { u32_at(b, i).to_u64() | (u32_at(b, i + 4).to_u64() << 32) }
+/// Reads `buf` full from `at` in a file; false if it is shorter.
+fn get(fd: i32, mut buf: [u8], at: u64) -> bool needs { C } { C.pread(fd, mut buf, at.to_i64()) == buf.len().to_i64() }
+/// The number in `n` bytes, the greatest first.
+fn big(b: [u8], at: u64, n: u64) -> u64 { let v: u64 = 0; for i in at..at + n { v = (v << 8) | b[i].to_u64() }; v }

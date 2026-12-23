@@ -196,7 +196,7 @@ Item {
     stdinEnabled: true
     property int failures: 0
     property real began: 0
-    command: root.helper("link.py", failures).concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
+    command: [root.helper].concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
     // Which computer to talk to can change while it runs: then it ends, and starts anew with the new one
     property string runs: ""
     property bool turned: false
@@ -244,7 +244,7 @@ Item {
 
   function send(message) { if (linkProcess.running) linkProcess.write(JSON.stringify(message) + "\n") }
   readonly property alias world: world
-  // One clock for both walls: the main machine's. link.py finds how far off ours is.
+  // One clock for both walls: the main machine's. `wall listen` and `wall call` find how far off ours is.
   property real skew: 0
   function now() { return side ? Date.now() + skew : Date.now() }
   // Timing probes ("probe": true in wall.json): when each wall did what, by the main wall's clock,
@@ -395,7 +395,7 @@ Item {
   readonly property int trackLengthMs: musicPlayer && musicPlayer.length > 0 ? Math.round(musicPlayer.length * 1000) : 0
   readonly property string trackKey: musicActive ? (trackTitle + "\u001f" + trackArtist + "\u001f" + Math.round(trackLengthMs / 5000)) : ""
 
-  // Lyrics state fetched once per track by lyrics/lyrics
+  // Lyrics state fetched once per track by `wall lyrics`
   property string lyricsTrackKey: ""
   property string lyricsStatus: "none"   // "loading" | "synced" | "plain" | "none"
   property var lyricsLines: []
@@ -457,7 +457,7 @@ Item {
   property int livePosMs: 0
   readonly property int songSecond: Math.floor(livePosMs / 1000) // the texts change only with this
 
-  // When the song would have begun, by the main machine's clock. ear.c finds it
+  // When the song would have begun, by the main machine's clock. `wall ear` finds it
   // to some ms; what the player itself says can be a second old.
   property double began: 0
   property double beganAt: 0 // when that was last heard
@@ -518,7 +518,7 @@ Item {
       lyricsCover = ""
       lyricsProcess.running = false
       lyricsProcess.command = [
-        decodeURIComponent(String(Qt.resolvedUrl("lyrics/lyrics")).replace("file://", "")),
+        root.helper, "lyrics",
         trackTitle,
         trackArtist,
         trackAlbum,
@@ -622,12 +622,8 @@ Item {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   SystemClock { id: clock; precision: SystemClock.Minutes }
 
-  // The program in feed/, or its Python twin where that is not built or has given up three times
-  readonly property string folder: decodeURIComponent(String(Qt.resolvedUrl(".")).replace("file://", "")).replace(/\/$/, "")
-  function helper(twin, failures) {
-    return ["sh", "-c", 'n=$1; twin=$2; shift 2; [ "$n" -lt 3 ] && [ -x "$0/feed/feed" ] && exec "$0/feed/feed" "$@"; exec python3 -I "$0/$twin" "$@"',
-      folder, String(failures), twin]
-  }
+  // One program for all that these pictures can't do themselves: blood/, built into bin/wall
+  readonly property string helper: decodeURIComponent(String(Qt.resolvedUrl("bin/wall")).replace("file://", ""))
   // Failures in a row; one after ten good minutes is the first of a new row
   function tally(failures, began, name, code) {
     var now = failures < 3 && Date.now() - began > 600000 ? 1 : failures + 1
@@ -639,7 +635,7 @@ Item {
     property int failures: 0
     property real began: 0
     running: root.shown
-    command: root.helper("feed.py", failures)
+    command: [root.helper, "watch"]
     stdout: SplitParser {
       onRead: function(line) {
         try { root.feed = JSON.parse(line) } catch (error) { console.warn("wall: bad feed line") }

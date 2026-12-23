@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tries the reader on a pretend home: how fast it reacts, and what it makes of rough handling.  try.py [READER...]"""
 import json, os, select, shutil, sqlite3, subprocess, sys, tempfile, time
-cmd = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), "feed")]
+cmd = sys.argv[1:] or [os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bin/wall"), "watch"]
 top = tempfile.mkdtemp(prefix="feed-")
 home, run = top + "/home", top + "/run"
 data, state, current = home + "/.t3/userdata", home + "/.local/state/omace", home + "/.local/state/omarchy/current"
@@ -16,7 +16,8 @@ def fresh():
     create table {T}runs(run_id text primary key, thread_id text, status text, requested_at text, completed_at text);
     create table {T}threads(thread_id text primary key, title text, deleted_at text);
     create table {T}runtime_requests(id integer primary key, thread_id text, status text, resolved_at text);
-    create table {T}turn_items(id integer primary key, run_id text, ordinal int, type text, payload_json text);""")
+    create table {T}turn_items(id integer primary key, run_id text, ordinal int, type text, payload_json text);
+    create index {T}turn_items_run_ordinal_idx on {T}turn_items(run_id, ordinal);""")
     db.execute(f"insert into {T}threads values('t', 'A *chat* with a very long title that must be cut', null)")
     db.execute(f"insert into {T}runs values('r', 't', 'running', ?, null)", (time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),))
     return db

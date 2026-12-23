@@ -1,0 +1,192 @@
+/// D-Bus, the way it travels: asking the system's services without starting a program for each question.
+/// (dbus.freedesktop.org/doc/dbus-specification.html)
+namespace wall
+
+struct Bus { fd: i32, serial: u32 = 0 }
+
+fn align(mut b: std.bytes.Bytes, to: u64) { while b.len() % to != 0 { b.push_byte(0) } }
+fn put_u32(mut b: std.bytes.Bytes, n: u32) { align(mut b, 4); b.push_u32_le(n) }
+fn put_u64(mut b: std.bytes.Bytes, n: u64) { align(mut b, 8); b.push_u64_le(n) }
+fn put_text(mut b: std.bytes.Bytes, s: str) { put_u32(mut b, s.len().to_u32()); b.push_str(s); b.push_byte(0) }
+fn put_kind(mut b: std.bytes.Bytes, s: str) { b.push_byte(s.len().to_u8()); b.push_str(s); b.push_byte(0) }
+
+/// A list whose length is only known when it is done: `mark_list` before it, `end_list` after.
+fn mark_list(mut b: std.bytes.Bytes, to: u64) -> (u64, u64) { put_u32(mut b, 0); let at = b.len() - 4; align(mut b, to); (at, b.len()) }
+fn end_list(mut b: std.bytes.Bytes, mark: (u64, u64)) { b.put_u32_le(mark.0, (b.len() - mark.1).to_u32()) }
+
+/// `run`: where the bus of this session is; "" for the one of the system.
+fn bus_at(run: str) -> Option<Bus> needs { C } {
+    let fd = dial(if run.is_empty() { "/run/dbus/system_bus_socket" } else { "$run/bus" }, 5)
+    if fd < 0 { return .None }
+    let id = "${C.uid()}"
+    let hex = ""
+    let digits: [u8] = id
+    for i in 0..digits.len() { hex.push("3${digits[i] - '0'}") }
+    let b = Bus { fd }
+    if sent(fd, "\0AUTH EXTERNAL $hex\r\nBEGIN\r\n") {
+        let line: [u8; 1] = [0]
+        let good = false
+        for i in 0..200u64 { // "OK ...\r\n"
+            if !filled(fd, mut line) { break }
+            if i == 0 && line[0] != 'O' { break }
+            if line[0] == '\n' { good = true; break }
+        }
+        if good { if b.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", "", std.bytes.Bytes.new()) is .Some(_) { return .Some(b) } }
+    }
+    C.close(fd)
+    .None
+}
+
+fn put_field(mut m: std.bytes.Bytes, code: u8, sort: str, s: str) { align(mut m, 8); m.push_byte(code); put_kind(mut m, sort); put_text(mut m, s) }
+
+/// Asks without waiting for the answer.
+fn Bus.tell(mut b: Bus, to: str, path: str, face: str, what: str, kind: str, body: std.bytes.Bytes) -> bool needs { C } {
+    b.serial += 1
+    let m = std.bytes.Bytes.with_capacity(256 + body.len())
+    m.push_byte('l')
+    m.push_byte(1)
+    m.push_byte(0)
+    m.push_byte(1)
+    m.push_u32_le(body.len().to_u32())
+    m.push_u32_le(b.serial)
+    let mark = mark_list(mut m, 8)
+    put_field(mut m, 1, "o", path)
+    put_field(mut m, 2, "s", face)
+    put_field(mut m, 3, "s", what)
+    put_field(mut m, 6, "s", to)
+    if !kind.is_empty() { align(mut m, 8); m.push_byte(8); put_kind(mut m, "g"); put_kind(mut m, kind) }
+    end_list(mut m, mark)
+    align(mut m, 8)
+    m.push_bytes(body)
+    sent(b.fd, m)
+}
+
+/// Asks, and gives everything in the answer; None if it says no or nothing.
+fn Bus.call(mut b: Bus, to: str, path: str, face: str, what: str, kind: str, body: std.bytes.Bytes) -> Option<Val> needs { C } {
+    if !b.tell(to, path, face, what, kind, body) { return .None }
+    for _ in 0..1000u64 {
+        let head: [u8; 16] = [0; 16]
+        if !filled(b.fd, mut head) || head[0] != 'l' { return .None }
+        let long = u32_at(head, 4).to_u64()
+        let fields = u32_at(head, 12).to_u64()
+        let start = (fields + 7) / 8 * 8
+        if long + start > 64000000 { return .None }
+        let all = std.Vec.filled<u8>(start + long, 0)
+        if !filled(b.fd, mut all) { return .None }
+        let sort = ""
+        let answers: u32 = 0
+        let r = Reader { b: all, at: 0 }
+        while r.at < fields && !r.bad {
+            r.skip_to(8)
+            let code = r.byte()
+            let one = r.kind()
+            if code == 5 { answers = r.u32() } else if code == 8 { sort = r.kind() } else { r.value(one, 0); () }
+        }
+        if answers != b.serial || (head[1] != 2 && head[1] != 3) { continue }
+        if head[1] == 3 { return .None }
+        let rest_of = Reader { b: all[start..start + long], at: 0 }
+        let out: Vec<Val> = []
+        let s: [u8] = sort
+        let i: u64 = 0
+        while i < s.len() {
+            let end = one_kind(s, i)
+            out.push(rest_of.value(std.text.from_utf8_slice(s[i..end]) ?? "", 0))
+            i = end
+        }
+        return if rest_of.bad { .None } else { .Some(Val { kind: 'l', all: out }) }
+    }
+    .None
+}
+
+/// The first thing in the answer.
+fn Bus.ask(mut b: Bus, to: str, path: str, face: str, what: str, kind: str, body: std.bytes.Bytes) -> Option<Val> needs { C } {
+    let .Some(v) = b.call(to, path, face, what, kind, body) else { return .None }
+    .Some(if v.all.is_empty() { v } else { v.all.remove(0) ?? num_val(0) })
+}
+
+/// One property of a thing, or all of them if `name` is empty.
+fn Bus.property(mut b: Bus, to: str, path: str, face: str, name: str) -> Option<Val> needs { C } {
+    let body = std.bytes.Bytes.new()
+    put_text(mut body, face)
+    if name.is_empty() { return b.ask(to, path, "org.freedesktop.DBus.Properties", "GetAll", "s", body) }
+    put_text(mut body, name)
+    b.ask(to, path, "org.freedesktop.DBus.Properties", "Get", "ss", body)
+}
+
+/// Where the kind that starts at `i` ends: "a{sv}u" gives 5.
+fn one_kind(s: [u8], i: u64) -> u64 {
+    if i >= s.len() { return s.len() }
+    let c = s[i]
+    if c == 'a' { return one_kind(s, i + 1) }
+    if c != '(' && c != '{' { return i + 1 }
+    let deep: u64 = 0
+    let k = i
+    while k < s.len() {
+        if s[k] == '(' || s[k] == '{' { deep += 1 }
+        if s[k] == ')' || s[k] == '}' { deep -= 1; if deep == 0 { return k + 1 } }
+        k += 1
+    }
+    s.len()
+}
+
+struct Reader { b: [u8], at: u64, bad: bool = false }
+
+fn Reader.has(mut r: Reader, n: u64) -> bool { if r.at + n <= r.b.len() { true } else { r.bad = true; false } }
+fn Reader.skip_to(mut r: Reader, to: u64) { r.at = (r.at + to - 1) / to * to }
+fn Reader.byte(mut r: Reader) -> u8 { if !r.has(1) { return 0 }; r.at += 1; r.b[r.at - 1] }
+fn Reader.u32(mut r: Reader) -> u32 { r.skip_to(4); if !r.has(4) { return 0 }; r.at += 4; u32_at(r.b, r.at - 4) }
+fn Reader.u64(mut r: Reader) -> u64 { r.skip_to(8); if !r.has(8) { return 0 }; r.at += 8; u64_at(r.b, r.at - 8) }
+fn Reader.taken(mut r: Reader, n: u64) -> str { if !r.has(n + 1) { return "" }; r.at += n + 1; std.text.from_utf8_slice(r.b[r.at - n - 1..r.at - 1]) ?? "" }
+fn Reader.kind(mut r: Reader) -> str { let n = r.byte().to_u64(); r.taken(n) }
+
+@overflow(wrap) fn as_signed(n: u64) -> i64 { if n < 0x8000000000000000 { n.to_i64() } else { -((~n).to_i64()) - 1 } }
+
+fn Reader.value(mut r: Reader, kind: str, deep: u64) -> Val {
+    let s: [u8] = kind
+    if s.len() == 0 || deep > 20 || r.bad { r.bad = true; return num_val(0) }
+    let c = s[0]
+    if c == 's' || c == 'o' { let n = r.u32().to_u64(); return text_val(r.taken(n)) }
+    if c == 'g' { return text_val(r.kind()) }
+    if c == 'v' { let inner = r.kind(); return r.value(inner, deep + 1) }
+    if c == 'y' { return num_val(r.byte().to_i64()) }
+    if c == 'n' || c == 'q' { r.skip_to(2); let low = r.byte().to_i64(); let high = r.byte().to_i64(); let n = low + high * 256; return num_val(if c == 'n' && n > 32767 { n - 65536 } else { n }) }
+    if c == 'b' || c == 'u' || c == 'h' { return num_val(r.u32().to_i64()) }
+    if c == 'i' { let n = r.u32().to_i64(); return num_val(if n > 2147483647 { n - 4294967296 } else { n }) }
+    if c == 'x' || c == 't' { return num_val(as_signed(r.u64())) }
+    if c == 'd' { return num_val((std.f64.from_bits(r.u64()) * 1000.0).to_i64()) } // thousandths
+    if c == '(' {
+        r.skip_to(8)
+        let out: Vec<Val> = []
+        let i: u64 = 1
+        while i < s.len() - 1 {
+            let end = one_kind(s, i)
+            out.push(r.value(std.text.from_utf8_slice(s[i..end]) ?? "", deep + 1))
+            i = end
+        }
+        return Val { kind: 'l', all: out }
+    }
+    if c != 'a' || s.len() < 2 { r.bad = true; return num_val(0) }
+    let long = r.u32().to_u64()
+    let of = s[1]
+    if of == '(' || of == '{' || of == 'x' || of == 't' || of == 'd' { r.skip_to(8) }
+    let end = r.at + long
+    if end > r.b.len() { r.bad = true; return num_val(0) }
+    if of == '{' {
+        let first = std.text.from_utf8_slice(s[2..3]) ?? ""
+        let second = std.text.from_utf8_slice(s[3..s.len() - 1]) ?? ""
+        let out: Vec<Val> = []
+        while r.at < end && !r.bad {
+            r.skip_to(8)
+            let name = r.value(first, deep + 1)
+            let v = r.value(second, deep + 1)
+            v.name = if name.kind == 's' { name.s } else { "${name.n}" }
+            out.push(v)
+        }
+        return Val { kind: 'm', all: out }
+    }
+    if of == 'y' { let t = std.text.from_utf8_lossy(r.b[r.at..end]); r.at = end; return text_val(t.replace("\0", "")) } // a path as bytes
+    let inner = std.text.from_utf8_slice(s[1..s.len()]) ?? ""
+    let out: Vec<Val> = []
+    while r.at < end && !r.bad { out.push(r.value(inner, deep + 1)) }
+    Val { kind: 'l', all: out }
+}

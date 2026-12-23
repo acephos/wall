@@ -1,0 +1,622 @@
+/// Keeps this wall in touch with the one on the other computer, and takes orders for a look from apportd (127.0.0.1:7669).
+///
+///   wall listen ADDRESS PORT PEER    wall call PEER PORT
+///
+/// Our state comes in as JSON lines; what we know of the other wall goes out as JSON lines. It ends with its input.
+/// One loop does it all: nothing waits for anything else.
+namespace wall
+
+const EVERY: i64 = 2000000 // µs between signs of life
+const SILENT: i64 = 8000000 // without one this long, the other wall is gone
+const RETRY: i64 = 3000000
+const LONGEST: u64 = 400000 // bytes in a message
+const EVER: i64 = 100000000000000 // ms: a time
+const NOBODY: str = "\"shown\":false,\"busy\":0,\"waiting\":0,\"look\":\"\",\"ready\":\"\",\"news\":null,\"music\":null,\"jobs\":[],\"failed\":\"\""
+
+fn is_look(s: str) -> bool {
+    s == "calm" || s == "eyes" || s == "ribbons" || s == "clockwork" || s == "prism" || s == "mercury" || s == "tectonic" || s == "synapse"
+        || s == "arcade" // the main wall alone, while its owner plays
+}
+
+// What may cross: only the fields the wall draws, in the shapes it expects
+
+fn web(s: str) -> view str from { s } { if s.starts_with("https://") { s } else { "" } }
+
+/// The lines of a song with the moment each is sung.
+fn put_lines(mut o: std.bytes.Bytes, mut e: Eyes) {
+    o.push_byte('[')
+    let (said, rom, times) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let n: u64 = 0
+    if e.open('[') {
+        while e.item() {
+            n += 1
+            if n > 400 { e.step_over(); continue }
+            let (at, end) = (0i64, 0i64)
+            said.clear()
+            rom.clear()
+            times.clear()
+            if e.open('{') {
+                while e.field() {
+                    if e.is("at") { at = e.sum(100000000) } else if e.is("end") { end = e.sum(100000000) }
+                    else if e.is("text") { e.put_words(300, mut said) } else if e.is("rom") { e.put_words(300, mut rom) }
+                    else if e.is("words") { put_times(mut times, mut e) } else { e.step_over() }
+                }
+            }
+            next(mut o)
+            o.push_byte('{')
+            num(mut o, "at", at)
+            key(mut o, "text")
+            if said.is_empty() { o.push_str("\"\"") } else { o.push_bytes(said.view_of()) }
+            key(mut o, "rom")
+            if rom.is_empty() { o.push_str("\"\"") } else { o.push_bytes(rom.view_of()) }
+            num(mut o, "end", end)
+            key(mut o, "words")
+            o.push_byte('[')
+            o.push_bytes(times.view_of())
+            o.push_str("]}")
+        }
+    }
+    o.push_byte(']')
+}
+/// When each word is sung: [ms, place in the line].
+fn put_times(mut o: std.bytes.Bytes, mut e: Eyes) {
+    if !e.open('[') { return }
+    let n: u64 = 0
+    while e.item() {
+        n += 1
+        if n > 60 { e.step_over(); continue }
+        let part: [i64; 2] = [0, 0]
+        let k: u64 = 0
+        if e.open('[') { while e.item() { if k < 2 { part[k] = e.sum(if k == 0 { 100000000 } else { 300 }) } else { e.step_over() }; k += 1 } }
+        if n > 1 { o.push_byte(',') }
+        o.push_byte('[')
+        o.push_i64(part[0])
+        o.push_byte(',')
+        o.push_i64(part[1])
+        o.push_byte(']')
+    }
+}
+
+/// The state of a wall, from its first field on, without the braces around it. Nothing if it is broken.
+fn checked(mut e: Eyes) -> str {
+    let (shown, busy, waiting) = (false, 0i64, 0i64)
+    let (look, ready, failed) = ("", "", "")
+    let (news, music, jobs) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    let going = true
+    while going {
+        if e.is("shown") { shown = e.yes() }
+        else if e.is("busy") { busy = e.sum(99) }
+        else if e.is("waiting") { waiting = e.sum(99) }
+        else if e.is("look") { look = e.words(16) }
+        else if e.is("ready") { ready = e.words(500) } // the cover the other wall has loaded
+        else if e.is("failed") { failed = e.words(28) }
+        else if e.is("news") { news.clear(); put_news(mut news, mut e) }
+        else if e.is("music") { music.clear(); put_music(mut music, mut e) }
+        else if e.is("jobs") { jobs.clear(); put_jobs(mut jobs, mut e) }
+        else { e.step_over() }
+        going = e.field()
+    }
+    if e.bad { return "" }
+    let o = std.bytes.Bytes.with_capacity(512 + music.len() + jobs.len())
+    flag(mut o, "shown", shown)
+    num(mut o, "busy", busy)
+    num(mut o, "waiting", waiting)
+    text(mut o, "look", look)
+    text(mut o, "ready", web(ready))
+    raw(mut o, "news", if news.is_empty() { "null" } else { done(news) })
+    raw(mut o, "music", if music.is_empty() { "null" } else { done(music) })
+    raw(mut o, "jobs", if jobs.is_empty() { "[]" } else { done(jobs) })
+    text(mut o, "failed", failed)
+    done(o)
+}
+
+fn put_news(mut o: std.bytes.Bytes, mut e: Eyes) {
+    if !e.open('{') { return }
+    let (at, kind, x) = (0i64, 0i64, 0i64)
+    while e.field() { if e.is("at") { at = e.sum(EVER) } else if e.is("kind") { kind = e.sum(2) } else if e.is("x") { x = e.sum(10000) } else { e.step_over() } }
+    o.push_byte('{')
+    num(mut o, "at", at)
+    num(mut o, "kind", kind)
+    num(mut o, "x", x)
+    o.push_byte('}')
+}
+
+fn put_music(mut o: std.bytes.Bytes, mut e: Eyes) {
+    if !e.open('{') { return }
+    let (title, artist, art, lyrics) = ("", "", "", "")
+    let (art_at, length, began, at) = (0i64, 0i64, 0i64, 0i64)
+    let playing = false
+    let lines = std.bytes.Bytes.new()
+    while e.field() {
+        if e.is("title") { title = e.words(120) }
+        else if e.is("artist") { artist = e.words(120) }
+        else if e.is("art") { art = e.words(500) }
+        else if e.is("artAt") { art_at = e.sum(EVER) }
+        else if e.is("playing") { playing = e.yes() }
+        else if e.is("length") { length = e.sum(100000000) }
+        else if e.is("began") { began = e.sum(EVER) } // while playing: when the song began by the clock
+        else if e.is("at") { at = e.sum(100000000) } // paused: how far in it is
+        else if e.is("lyrics") { lyrics = e.words(8) }
+        else if e.is("lines") { lines.clear(); put_lines(mut lines, mut e) }
+        else { e.step_over() }
+    }
+    o.push_byte('{')
+    text(mut o, "title", title)
+    text(mut o, "artist", artist)
+    text(mut o, "art", web(art))
+    num(mut o, "artAt", art_at)
+    flag(mut o, "playing", playing)
+    num(mut o, "length", length)
+    num(mut o, "began", began)
+    num(mut o, "at", at)
+    text(mut o, "lyrics", lyrics)
+    key(mut o, "lines")
+    if lines.is_empty() { o.push_str("[]") } else { o.push_bytes(lines.view_of()) }
+    o.push_byte('}')
+}
+
+fn put_jobs(mut o: std.bytes.Bytes, mut e: Eyes) {
+    if !e.open('[') { return }
+    o.push_byte('[')
+    let n: u64 = 0
+    while e.item() {
+        n += 1
+        if n > 4 || !e.open('{') { if n > 4 { e.step_over() }; continue }
+        let (name, kind, by) = ("", "", "")
+        let (began, expect) = (0i64, 0i64)
+        while e.field() {
+            if e.is("name") { name = e.words(28) } else if e.is("kind") { kind = e.words(9) } else if e.is("by") { by = e.words(28) }
+            else if e.is("began") { began = e.sum(EVER) } else if e.is("expect") { expect = e.sum(1000000000) } else { e.step_over() }
+        }
+        next(mut o)
+        o.push_byte('{')
+        text(mut o, "name", name)
+        text(mut o, "kind", kind)
+        num(mut o, "began", began)
+        num(mut o, "expect", expect)
+        text(mut o, "by", by)
+        o.push_byte('}')
+    }
+    o.push_byte(']')
+}
+
+fn song_words(mut e: Eyes) -> str {
+    let (song, lines) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    if e.open('{') { while e.field() { if e.is("key") { e.put_words(300, mut song) } else if e.is("lines") { lines.clear(); put_lines(mut lines, mut e) } else { e.step_over() } } }
+    if e.bad { return "" }
+    let o = std.bytes.Bytes.with_capacity(lines.len() + song.len() + 48)
+    o.push_str("{\"lyrics\":{\"key\":")
+    if song.is_empty() { o.push_str("\"\"") } else { o.push_bytes(song.view_of()) }
+    o.push_str(",\"lines\":")
+    if lines.is_empty() { o.push_str("[]") } else { o.push_bytes(lines.view_of()) }
+    o.push_str("}}\n")
+    done(o)
+}
+
+/// Moments of the music, when its song began and how late the speaker is.
+fn beats(mut e: Eyes) -> str {
+    let o = std.bytes.Bytes.with_capacity(256)
+    let (began, delay, n) = (0i64, 0i64, 0u64)
+    o.push_str("{\"beats\":[")
+    if e.open('[') {
+        while e.item() {
+            n += 1
+            if n > 4 { e.step_over(); continue }
+            let at: i64 = 0
+            let levels: [i64; 13] = [0; 13]
+            let k: u64 = 0
+            if e.open('{') {
+                while e.field() {
+                    if e.is("at") { at = e.sum(EVER) }
+                    else if e.is("beat") { if e.open('[') { while e.item() { if k < 13 { levels[k] = e.sum(100); k += 1 } else { e.step_over() } } } }
+                    else { e.step_over() }
+                }
+            }
+            next(mut o)
+            o.push_byte('{')
+            num(mut o, "at", at)
+            key(mut o, "beat")
+            o.push_byte('[')
+            for i in 0..k { if i > 0 { o.push_byte(',') }; o.push_i64(levels[i]) }
+            o.push_str("]}")
+        }
+    }
+    o.push_byte(']')
+    while e.field() { if e.is("began") { began = e.sum(EVER) } else if e.is("delay") { delay = e.sum(2000) } else { e.step_over() } }
+    if e.bad { return "" }
+    num(mut o, "began", began)
+    num(mut o, "delay", delay)
+    o.push_str("}\n")
+    done(o)
+}
+
+/// An order for another look; nothing if there is no such look.
+fn new_look(mut e: Eyes) -> str {
+    let look = e.words(16)
+    let at: i64 = 0
+    while e.field() { if e.is("at") { at = e.sum(EVER) } else { e.step_over() } }
+    if e.bad || !is_look(look) { "" } else { order(look, at) }
+}
+
+/// The digits behind `mark`, as they were sent.
+fn digits_after(line: str, mark: str) -> str {
+    let s = between(line, mark, "")
+    let b: [u8] = s
+    let n: u64 = 0
+    while n < b.len() && n < 40 && (is_digit(b[n]) || b[n] == '.') { n += 1 }
+    s[0..n].clone()
+}
+/// "12.345678" in millionths.
+fn micros(s: str) -> i64 {
+    let at: u64 = 0
+    let b: [u8] = s
+    let n = std.num.min(whole(b, mut at) ?? 0, 9000000000000) * 1000000
+    let step: i64 = 100000
+    at += 1
+    while at < b.len() && step > 0 { n += (b[at] - '0').to_i64() * step; step /= 10; at += 1 }
+    n
+}
+
+fn order(look: str, at: i64) -> str { "{\"set_look\":\"$look\",\"at\":$at}\n" }
+
+// The connections
+
+@derive(Copy) struct Tick { took: i64, ahead: i64 }
+
+/// Makes room for one more in a list that keeps the newest `most`.
+fn drop_first<T>(mut v: Vec<T>, most: u64) { if v.len() >= most { try { v.remove(0)?; () } catch { _ => () } } }
+
+struct Guest { fd: i32, got: std.bytes.Bytes }
+
+struct Link {
+    calls: bool
+    there: [u8; 16] // whom we call, or where we listen
+    peer_ip: u32 = 0
+    door: i32 = -1 // where the other wall knocks
+    desk: i32 = -1 // where apportd does
+    door_at: i64 = 0
+    desk_at: i64 = 0
+    guests: Vec<Guest> = []
+    fd: i32 = -1 // the other wall
+    joining: bool = false
+    heard: i64 = 0
+    sent: i64 = 0
+    got: std.bytes.Bytes
+    out: std.bytes.Bytes
+    mine: str = "\"shown\":false" // our state, until the wall has told it
+    words: str = "" // our song's words: once for each song, and again to a new connection
+    peer: str = ""
+    pings: Vec<i64> = []
+    clocks: Vec<Tick> = []
+    shown: str = ""
+    linked: bool = false
+    ms: i64 = 0
+    skew: i64 = 0
+}
+
+fn us(clock: i32) -> i64 needs { C } {
+    let t = Time {}
+    C.clock(clock, mut t)
+    t.s * 1000000 + t.ns / 1000
+}
+
+/// An address the way the kernel takes it.
+fn address(ip: str, port: i64) -> [u8; 16] {
+    let to: [u8; 16] = [0; 16]
+    let at: u64 = 0
+    to[0] = 2
+    to[2] = ((port >> 8) & 255).to_u8()
+    to[3] = (port & 255).to_u8()
+    for i in 4..8u64 { to[i] = ((whole(ip, mut at) ?? 0) & 255).to_u8(); at += 1 }
+    to
+}
+
+fn open_door(at: [u8; 16]) -> i32 needs { C } {
+    let fd = C.socket(2, 0x80801, 0) // a stream, closed on exec, never waiting
+    if fd < 0 { return -1 }
+    C.set(fd, 1, 2, Time { s: 1 }, 4) // SO_REUSEADDR
+    if C.bind(fd, at) != 0 || C.listen(fd, 16) != 0 { C.close(fd); return -1 }
+    fd
+}
+
+fn Link.tell(mut l: Link, linked: bool) needs { C } {
+    let ms: i64 = 0
+    if !l.pings.is_empty() {
+        let s = l.pings.clone()
+        s.sort()
+        ms = s[s.len() / 2]
+    }
+    // Small changes in the delay are not worth a redraw
+    let off = if l.ms > ms { l.ms - ms } else { ms - l.ms }
+    if l.linked && linked && off * 5 <= std.num.max(15, l.ms * 2) { ms = l.ms }
+    let skew: i64 = 0
+    if !l.clocks.is_empty() {
+        let best = l.clocks[0]
+        for c in l.clocks { if c.took < best.took || (c.took == best.took && c.ahead < best.ahead) { best = c } }
+        skew = near(best.ahead, 1000)
+    }
+    let drift = if l.skew > skew { l.skew - skew } else { skew - l.skew }
+    if !l.shown.is_empty() && drift <= 4 { skew = l.skew }
+    if !linked { ms = 0 }
+    let line = "{\"linked\":$linked,\"ms\":$ms,\"skew\":$skew,${if linked { l.peer.clone() } else { NOBODY.clone() }}}\n"
+    l.linked = linked
+    l.ms = ms
+    l.skew = skew
+    if line != l.shown { put(1, line); l.shown = line }
+}
+
+/// Sends what the connection takes now and keeps the rest.
+fn Link.send(mut l: Link, line: str) needs { C } {
+    if l.fd < 0 || l.joining { return }
+    l.out.push_str(line)
+    l.flush()
+}
+
+fn Link.flush(mut l: Link) needs { C } {
+    if l.out.is_empty() { return }
+    let n = C.send(l.fd, l.out.view_of(), 0x4000) // MSG_NOSIGNAL: a broken line is no reason to die
+    let len = l.out.len()
+    if n >= len.to_i64() { l.out.clear() }
+    else if n > 0 {
+        let rest = std.bytes.Bytes.new()
+        rest.push_bytes(l.out.view_of()[n.to_u64()..len])
+        l.out = rest
+    }
+    if l.out.len() > 4000000 { l.part() }
+}
+
+fn Link.greet(mut l: Link, fd: i32, now: i64) needs { C } {
+    if l.fd >= 0 { C.close(l.fd); () }
+    C.set(fd, 6, 1, Time { s: 1 }, 4) // TCP_NODELAY
+    l.fd = fd
+    l.joining = false
+    l.heard = now
+    l.got = std.bytes.Bytes.new()
+    l.out = std.bytes.Bytes.new()
+    l.pings.clear()
+    l.clocks.clear()
+    l.peer = NOBODY.clone()
+    if !l.words.is_empty() {
+        let w = l.words.clone()
+        l.send(w)
+    }
+    l.report(true, now)
+}
+
+/// A sign of life, with our state when it is new to the other wall.
+fn Link.report(mut l: Link, all: bool, now: i64) needs { C } {
+    l.sent = now
+    let line = "{\"at\":${now / 1000000}."
+    let part = now % 1000000 + 1000000 // six digits
+    let digits = "$part"
+    line.push(digits[1..7])
+    if all {
+        line.push(",\"state\":{")
+        line.push(l.mine)
+        line.push("}")
+    }
+    line.push("}\n")
+    l.send(line)
+}
+
+/// The other wall is gone.
+fn Link.part(mut l: Link) needs { C } {
+    if l.fd < 0 { return }
+    C.close(l.fd)
+    l.fd = -1
+    l.joining = false
+    l.door_at = us(1) + RETRY
+    l.tell(false)
+}
+
+/// One message from the other wall. Its first field tells what it is about.
+fn Link.hear(mut l: Link, line: str, now: i64) needs { C } {
+    let e = Eyes { b: line }
+    if !e.took('{') || !e.field() { return }
+    if e.is("beats") { put(1, beats(mut e)); return }
+    if e.is("lyrics") { put(1, song_words(mut e)); return }
+    if e.is("set_look") { put(1, new_look(mut e)); return }
+    if e.is("back") {
+        let took = now - micros(digits_after(line, "\"back\":"))
+        let clock = micros(digits_after(line, "\"clock\":")) / 1000
+        drop_first(mut l.pings, 7)
+        l.pings.push(near(took, 1000))
+        // The quickest answers tell best what their clock said halfway
+        drop_first(mut l.clocks, 20)
+        l.clocks.push(Tick { took, ahead: clock - (us(0) - took / 2) })
+    } else if e.is("at") {
+        e.step_over()
+        while e.field() {
+            if !e.is("state") { e.step_over(); continue }
+            if e.open('{') && e.field() { let state = checked(mut e); if !state.is_empty() { l.peer = state } }
+        }
+        let clock = us(0)
+        let digits = "${clock % 1000 + 1000}"
+        l.send("{\"back\":${digits_after(line, "\"at\":")},\"clock\":${clock / 1000}.${digits[1..4]}}\n")
+    }
+    if !l.pings.is_empty() { l.tell(true) }
+}
+
+/// One line from our own wall.
+fn Link.pass(mut l: Link, line: str) needs { C } {
+    let e = Eyes { b: line }
+    if !e.took('{') || !e.field() { return } // not for us
+    if e.is("beats") { l.send(beats(mut e)); return }
+    if e.is("set_look") { l.send(new_look(mut e)); return }
+    if e.is("lyrics") {
+        let words = song_words(mut e)
+        if words.is_empty() { return }
+        l.send(words)
+        l.words = words
+        return
+    }
+    let mine = checked(mut e)
+    if mine.is_empty() { return }
+    l.mine = mine
+    if l.fd >= 0 && !l.joining { l.report(true, us(1)) }
+}
+
+/// `L ribbons`, `look ribbons`, `ribbons` or {"set_look": "ribbons"}, from apportd.
+fn wish(line: str) -> str {
+    let s = line.trim()
+    let look = s.clone()
+    if s.starts_with("{") {
+        let e = Eyes { b: s }
+        look = ""
+        if e.took('{') { while e.field() { if e.is("set_look") || (e.is("look") && look.is_empty()) { look = e.words(16) } else { e.step_over() } } }
+    } else if s.starts_with("L ") { look = s[2..s.len()].trim() } else if s.starts_with("look ") { look = s[5..s.len()].trim() }
+    if is_look(look) { look } else { "" }
+}
+
+/// Takes the next whole line out of `b`, from `at` on.
+fn next_line(b: [u8], mut at: u64) -> Option<str> {
+    let end = std.bytes.find_byte(b, at, b.len(), '\n')
+    if end >= b.len() { return .None }
+    let from = at
+    at = end + 1
+    .Some(std.text.from_utf8_slice(b[from..end]) ?? "")
+}
+
+/// Reads what has come and leaves the last, unfinished line in `rest`. False when the other side has closed.
+fn fill(fd: i32, mut into: std.bytes.Bytes) -> bool needs { C } {
+    let buf: [u8; 16384] = [0; 16384]
+    let n = C.read(fd, mut buf)
+    if n <= 0 { return false }
+    into.push_bytes(buf[0..n.to_u64()])
+    true
+}
+
+fn left(b: [u8], at: u64) -> std.bytes.Bytes {
+    let rest = std.bytes.Bytes.new()
+    if at < b.len() { rest.push_bytes(b[at..b.len()]) }
+    rest
+}
+
+fn Link.run(mut l: Link) needs { C } {
+    let typed = std.bytes.Bytes.new()
+    loop {
+        let now = us(1)
+        let until = now + 60000000
+        if l.calls {
+            if l.fd < 0 {
+                if now >= l.door_at {
+                    l.door_at = now + RETRY
+                    let fd = C.socket(2, 0x80801, 0)
+                    if fd >= 0 {
+                        C.connect(fd, l.there)
+                        l.fd = fd
+                        l.joining = true
+                        l.heard = now
+                    }
+                }
+                if l.fd < 0 { until = std.num.min(until, l.door_at) }
+            }
+        } else {
+            if l.door < 0 && now >= l.door_at { l.door = open_door(l.there); l.door_at = now + RETRY } // Tailscale may not be up yet
+            if l.door < 0 { until = std.num.min(until, l.door_at) }
+            if l.desk < 0 && now >= l.desk_at { l.desk = open_door(address("127.0.0.1", 7669)); l.desk_at = now + 1000000 }
+            if l.desk < 0 { until = std.num.min(until, l.desk_at) }
+        }
+        if l.fd >= 0 {
+            if now - l.heard >= SILENT { l.part(); continue }
+            until = std.num.min(until, l.heard + SILENT)
+            if !l.joining {
+                if now - l.sent >= EVERY { l.report(false, now) }
+                until = std.num.min(until, l.sent + EVERY)
+            }
+        }
+
+        let on = Fds { at: [Fd {}; 12] }
+        on.at[0].fd = 0
+        on.at[1].fd = l.fd
+        if l.joining { on.at[1].events = 4 } else if !l.out.is_empty() { on.at[1].events = 5 }
+        on.at[2].fd = l.door
+        on.at[3].fd = if l.guests.len() < 8 { l.desk } else { -1 }
+        for i in 0..l.guests.len() { on.at[4 + i].fd = l.guests[i].fd }
+        let wait = std.num.max(0, (until - us(1) + 999) / 1000)
+        if C.poll(mut on, 12, wait.to_i32()) <= 0 { continue }
+        now = us(1)
+
+        if on.at[0].got != 0 {
+            if !fill(0, mut typed) { return }
+            let all = std.mem.replace(mut typed, move std.bytes.Bytes.new())
+            let at: u64 = 0
+            while next_line(all.view_of(), mut at) is .Some(line) {
+                l.pass(line)
+            }
+            typed = left(all.view_of(), at)
+            if typed.len() > LONGEST * 5 { typed.clear() }
+        }
+        if on.at[1].got != 0 && l.fd == on.at[1].fd {
+            if l.joining {
+                if (on.at[1].got & 0x18) != 0 { l.part() } else {
+                    let fd = l.fd
+                    l.fd = -1
+                    l.greet(fd, now)
+                }
+            } else {
+                if (on.at[1].got & 4) != 0 { l.flush() }
+                if l.fd >= 0 && (on.at[1].got & 0x19) != 0 { l.listen_to(now) }
+            }
+        }
+        if on.at[2].got != 0 {
+            let who = Address {}
+            let len = Int { v: 16 }
+            let fd = C.accept(l.door, mut who, mut len, 0x80800)
+            if fd >= 0 { if who.ip == l.peer_ip { l.greet(fd, now) } else { C.close(fd); () } }
+        }
+        if on.at[3].got != 0 {
+            let who = Address {}
+            let len = Int { v: 16 }
+            let fd = C.accept(l.desk, mut who, mut len, 0x80800)
+            if fd >= 0 {
+                C.set(fd, 6, 1, Time { s: 1 }, 4)
+                l.guests.push(Guest { fd, got: std.bytes.Bytes.new() })
+            }
+        }
+        let i: u64 = 0
+        while i < 8 {
+            let k = 7 - i // from the back, as one may leave
+            i += 1
+            if on.at[4 + k].fd < 0 || on.at[4 + k].got == 0 { continue }
+            if !l.serve(k) { C.close(l.guests[k].fd); try { l.guests.remove(k)?; () } catch { _ => () } }
+        }
+    }
+}
+
+fn Link.listen_to(mut l: Link, now: i64) needs { C } {
+    if !fill(l.fd, mut l.got) { l.part(); return }
+    l.heard = now
+    let all = std.mem.replace(mut l.got, move std.bytes.Bytes.new())
+    let at: u64 = 0
+    while l.fd >= 0 {
+        let .Some(line) = next_line(all.view_of(), mut at) else { break }
+        l.hear(line, now)
+    }
+    if l.fd >= 0 { l.got = left(all.view_of(), at) }
+    if l.got.len() > LONGEST { l.part() }
+}
+
+/// What apportd wants. The main wall names a moment a little ahead and tells the other wall, so both change together.
+fn Link.serve(mut l: Link, k: u64) -> bool needs { C } {
+    let fd = l.guests[k].fd
+    let all = std.mem.replace(mut l.guests[k].got, move std.bytes.Bytes.new())
+    if !fill(fd, mut all) { return false }
+    let at: u64 = 0
+    while next_line(all.view_of(), mut at) is .Some(line) {
+        let look = wish(line)
+        if look.is_empty() { continue }
+        say("{\"set_look\":\"$look\"}")
+        let answer = "OK $look\n"
+        C.send(fd, answer, 0x4000)
+    }
+    l.guests[k].got = left(all.view_of(), at)
+    l.guests[k].got.len() < 4096
+}
+
+/// Keeps the two walls together until ours is gone.
+fn link(calls: bool, ip: str, port: str, peer: str) needs { C } {
+    let l = Link { calls, there: address(ip, whole_of(port)), peer: NOBODY.clone(), got: std.bytes.Bytes.new(), out: std.bytes.Bytes.new() }
+    if !calls { let from = address(peer, 0); l.peer_ip = u32_at(from, 4) }
+    l.run()
+}

@@ -1,0 +1,20 @@
+/// The wall's helper: one program for all that its pictures can't do themselves.
+namespace wall
+
+fn word(all: Vec<str>, i: u64) -> str { if i < all.len() { all[i].clone() } else { "" } }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let all = std.os.args()
+        let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/run/user/1000"
+        let home = std.sys.Env.var("HOME") ?? "/tmp"
+        provide { C } {
+            let what = if all.is_empty() { "" } else { all[0].clone() }
+            if what == "ear" { return ear(run, word(all, 1), word(all, 2)).to_u8() }
+            if what == "lyrics" { return lyrics(all[1..all.len()], home).to_u8() }
+            if what == "watch" { watch(home, run); return 0 }
+            if what == "listen" || what == "call" { link(what == "call", word(all, 1), word(all, 2), word(all, 3)); return 0 }
+            by_hand(home, all).to_u8()
+        }
+    }
+}

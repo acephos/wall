@@ -1,0 +1,156 @@
+/// Starting other programs, and listening to them.
+namespace wall
+
+const NONE: i32 = -1 // nothing: /dev/null
+const OURS: i32 = -2 // the same as ours
+
+/// A program to be started. `apart`: in a session of its own, so that all it starts can be ended together.
+struct Start { words: Vec<str>, env: Vec<str> = [], from: i32 = -1, to: i32 = -1, errors: i32 = -1, dir: str = "", apart: bool = false }
+
+/// Everything in our own environment, as NAME=VALUE.
+fn surroundings() -> Vec<str> needs { C } {
+    let out: Vec<str> = []
+    for w in (slurp("/proc/self/environ") ?? "").split("\0") { if !w.is_empty() { out.push(w.clone()) } }
+    out
+}
+
+/// Sets NAME in a list of NAME=VALUE.
+fn put_env(mut env: Vec<str>, name: str, value: str) {
+    drop_env(mut env, name)
+    env.push("$name=$value")
+}
+fn drop_env(mut env: Vec<str>, name: str) { let head = "$name="; env.retain { e => !e.starts_with(head) } }
+
+/// Starts it and gives its process id, -1 if that fails. Without `env` it gets ours.
+fn begin(s: Start) -> i32 needs { C } {
+    let a = Actions { w: [0; 12] }
+    C.actions(mut a)
+    for (fd, end) in [(s.from, 0i32), (s.to, 1i32), (s.errors, 2i32)] {
+        if fd >= 0 { C.action_dup(mut a, fd, end); () }
+        else if fd == NONE { C.action_open(mut a, end, "/dev/null\0", if end == 0 { 0 } else { 1 }, 0); () }
+    }
+    if !s.dir.is_empty() { C.action_dir(mut a, z(s.dir)); () }
+    let b = Attributes { w: [0; 44] }
+    C.attributes(mut b)
+    let none = Signals { w: [0; 16] }
+    let all = Signals { w: [0; 16] }
+    all.w[0] = 0x7FFFFFFF & ~(0x40100u64) // every plain signal does again what it does by itself; KILL and STOP can't be asked for
+    C.attribute_mask(mut b, none)
+    C.attribute_default(mut b, all)
+    C.attribute_flags(mut b, if s.apart { 0x8C } else { 0x0C })
+    let pid = Int { v: -1 }
+    let env = if s.env.is_empty() { surroundings() } else { s.env.clone() }
+    let good = provide { std.mem.Arena } {
+        try {
+            let argv: Vec<u64> = []
+            let envp: Vec<u64> = []
+            for w in s.words { argv.push(std.ffi.CStr.from_str(w)?.as_ptr()) }
+            for e in env { envp.push(std.ffi.CStr.from_str(e)?.as_ptr()) }
+            argv.push(0)
+            envp.push(0)
+            C.spawn(mut pid, z(s.words[0]), a, b, argv, envp) == 0
+        } catch { std.Malformed { .. } => false }
+    }
+    C.actions_end(mut a)
+    if good { pid.v } else { -1 }
+}
+
+/// Becomes another program. Comes back only if there is no such program.
+fn become(words: Vec<str>) needs { C } {
+    provide { std.mem.Arena } {
+        try {
+            let argv: Vec<u64> = []
+            for w in words { argv.push(std.ffi.CStr.from_str(w)?.as_ptr()) }
+            argv.push(0)
+            C.become(z(words[0]), argv)
+            ()
+        } catch { std.Malformed { .. } => () }
+    }
+}
+
+/// Waits for a program's end: its exit code, or 128 and the signal that ended it.
+fn ended(pid: i32) -> i32 needs { C } {
+    let s = Int {}
+    while C.waitpid(pid, mut s, 0) != pid { if C.kill(pid, 0) != 0 { return 127 } }
+    code_of(s.v)
+}
+fn code_of(status: i32) -> i32 { let by = status & 127; if by != 0 { 128 + by } else { (status >> 8) & 255 } }
+
+struct Said { code: i32 = 127, out: str = "", errors: str = "" }
+
+/// A program that was started, and what it says.
+struct Talk { pid: i32, out: i32, errors: i32 }
+
+fn talk(words: [str], say: str) -> Option<Talk> needs { C } {
+    let (out, err, feed) = (Pair {}, Pair {}, Pair {})
+    if C.pipe(mut out, 0x80000) != 0 || C.pipe(mut err, 0x80000) != 0 { return .None }
+    if !say.is_empty() { C.pipe(mut feed, 0x80000); () }
+    let pid = begin(Start { words: words.to_vec(), from: if say.is_empty() { NONE } else { feed.a }, to: out.b, errors: err.b })
+    C.close(out.b)
+    C.close(err.b)
+    if feed.a >= 0 {
+        C.close(feed.a)
+        if pid > 0 { put(feed.b, say) }
+        C.close(feed.b)
+        ()
+    }
+    if pid < 0 { C.close(out.a); C.close(err.a); return .None }
+    .Some(Talk { pid, out: out.a, errors: err.a })
+}
+
+/// Takes everything it says until it ends. After `limit` ms it is ended, with code 124.
+fn Talk.hear_out(t: Talk, limit: i64) -> Said needs { C } {
+    let end = ms() + limit
+    let got = [std.bytes.Bytes.new(), std.bytes.Bytes.new()]
+    let on = Fds { at: [Fd {}; 12] }
+    on.at[0].fd = t.out
+    on.at[1].fd = t.errors
+    let buf: [u8; 32768] = [0; 32768]
+    let late = false
+    while on.at[0].fd >= 0 || on.at[1].fd >= 0 {
+        let left = end - ms()
+        if left <= 0 { late = true; C.kill(t.pid, KILL); break }
+        C.poll(mut on, 2, left.to_i32())
+        for i in 0..2u64 {
+            if on.at[i].fd < 0 || on.at[i].got == 0 { continue }
+            let n = C.read(on.at[i].fd, mut buf)
+            if n <= 0 { on.at[i].fd = -1 } else { got[i].push_bytes(buf[0..n.to_u64()]) }
+        }
+    }
+    C.close(t.out)
+    C.close(t.errors)
+    let code = ended(t.pid)
+    Said { code: if late { 124 } else { code }, out: std.text.from_utf8_lossy(got[0]), errors: std.text.from_utf8_lossy(got[1]) }
+}
+
+/// Runs a program to its end, gives it `say`, and takes what it says.
+fn hear(words: [str], say: str, limit: i64) -> Said needs { C } {
+    let .Some(t) = talk(words, say) else { return Said { errors: "${words[0]} can't be started" } }
+    t.hear_out(limit)
+}
+
+/// What a program says, without the spaces around it.
+fn told_by(words: [str], limit: i64) -> str needs { C } { hear(words, "", limit).out.trim() }
+
+/// Runs it with our own input and output, and gives its exit code.
+fn plainly(words: [str]) -> i32 needs { C } {
+    let pid = begin(Start { words: words.to_vec(), from: OURS, to: OURS, errors: OURS })
+    if pid < 0 { warn("duo: ${words[0]} can't be started"); return 127 }
+    ended(pid)
+}
+
+/// Keeps these signals from ending us; they are read from the file this gives.
+fn catch_signals(all: [i32]) -> i32 needs { C } {
+    let set = Signals { w: [0; 16] }
+    for s in all { set.w[0] = set.w[0] | (1u64 << (s - 1).to_u64()) }
+    C.hold_signals(0, set, 0)
+    C.signals(-1, set, 0x80800)
+}
+
+/// When a process started, "" if there is none: so that a number given out again is not taken for it.
+fn born(pid: i64) -> str needs { C } {
+    if pid <= 0 { return "" }
+    let s = file("/proc/$pid/stat")
+    let w = words_of(s[(std.text.rfind(s, ")") ?? 0)..s.len()])
+    if w.len() < 21 { "" } else { w[20].clone() }
+}

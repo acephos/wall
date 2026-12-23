@@ -1,0 +1,136 @@
+/// What the chats are doing, from T3's own database, which this only ever reads.
+namespace wall
+
+const RUNS: str = "orchestration_v2_projection_runs"
+const THREADS: str = "orchestration_v2_projection_threads"
+const ASKS: str = "orchestration_v2_projection_runtime_requests"
+const STEPS: str = "orchestration_v2_projection_turn_items"
+const SHOWN: u64 = 4 // chats the wall has room for
+
+struct Chats {
+    base: Base = Base {}
+    path: str
+    runs: str = "" // the chats at work when the two below were counted
+    counted: i64 = 0
+    count: i64 = 0
+    done: str = ""
+    known: Vec<Step> = [] // steps already read, with the mark each row had
+}
+struct Step { row: u64, mark: u64 = 0, kind: str = "", told: str = "" }
+struct Run { id: str, since: str, title: str, waiting: bool }
+
+/// When this day began here, written the way T3 writes times.
+fn day_start(now: i64) -> str needs { C } {
+    let d = Day {}
+    C.local(Word { v: (now / 1000).to_u64() }, mut d)
+    d.sec = 0
+    d.min = 0
+    d.hour = 0
+    d.summer = -1
+    let at = C.unlocal(mut d)
+    let e = Day {}
+    C.utc(Word { v: at.to_u64() }, mut e)
+    "${e.year + 1900}-${two(e.month + 1)}-${two(e.day)}T${two(e.hour)}:${two(e.min)}:${two(e.sec)}"
+}
+fn two(n: i32) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The JSON for the wall, or nothing when the database cannot be read now.
+fn Chats.read(mut c: Chats, now: i64) -> Option<str> needs { C } {
+    if !c.base.begin(c.path) { return .None }
+    let (titles, asks, all): (Vec<Vec<str>>, Vec<Vec<str>>, Vec<Vec<str>>) = ([], [], [])
+    if !c.base.table(RUNS, ["run_id", "thread_id", "status", "requested_at", "completed_at"], mut all) { return .None }
+    if !c.base.table(THREADS, ["thread_id", "title", "deleted_at"], mut titles) || !c.base.table(ASKS, ["thread_id", "status", "resolved_at"], mut asks) { return .None }
+    let runs: Vec<Run> = []
+    let ids = ""
+    for r in all {
+        if !r[4].is_empty() || !(r[2] == "running" || r[2] == "starting" || r[2] == "waiting") { continue }
+        let title: Option<str> = .None
+        for t in titles { if t[0] == r[1] && t[2].is_empty() { title = .Some(clean(t[1], 34)) } }
+        let .Some(name) = title else { continue }
+        let waiting = false
+        for a in asks { if a[0] == r[1] && a[1] == "pending" && a[2].is_empty() { waiting = true } }
+        ids.push(r[0])
+        runs.push(Run { id: r[0].clone(), since: r[3].clone(), title: name, waiting })
+    }
+    runs.sort_by({ (a: Run, b: Run) -> Ordering => if a.waiting != b.waiting { b.waiting.cmp(a.waiting) } else { b.since.cmp(a.since) } })
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_str("{\"active\":[")
+    for i in 0..std.num.min(runs.len(), SHOWN) {
+        next(mut out)
+        out.push_byte('{')
+        text(mut out, "title", runs[i].title)
+        text(mut out, "started", runs[i].since)
+        flag(mut out, "waiting", runs[i].waiting)
+        key(mut out, "steps")
+        out.push_byte('[')
+        if !c.write_steps(mut out, runs[i].id) { return .None }
+        out.push_str("]}")
+    }
+    out.push_byte(']')
+    // These two change only when a chat starts or ends
+    if ids != c.runs || now - c.counted > 60000 || now < c.counted {
+        let today = day_start(now)
+        c.count = 0
+        let last = ""
+        c.done = ""
+        for r in all {
+            if r[3] >= today { c.count += 1 }
+            if r[4] <= last { continue }
+            for t in titles { if t[0] == r[1] && t[2].is_empty() { last = r[4].clone(); c.done = clean(t[1], 60) } }
+        }
+        c.runs = ids
+        c.counted = now
+    }
+    if !c.base.held() { c.counted = 0; return .None }
+    num(mut out, "total", runs.len().to_i64())
+    text(mut out, "last", c.done)
+    num(mut out, "today", c.count)
+    out.push_byte('}')
+    .Some(done(out))
+}
+
+/// A run's newest steps in plain words, never the raw command.
+fn Chats.write_steps(mut c: Chats, mut out: std.bytes.Bytes, run: str) -> bool needs { C } {
+    let .Some(index) = c.base.thing("${STEPS}_run_ordinal_idx") else { return false }
+    let .Some(table) = c.base.thing(STEPS) else { return false }
+    let want = c.base.columns(STEPS, ["type", "payload_json"])
+    let rows: Vec<u64> = []
+    if want.is_empty() || !c.base.last(c.base.things[index].top, run, 24, 0, mut rows) { return false }
+    let seen: Vec<str> = []
+    for r in rows {
+        if seen.len() == 5 { break }
+        let step = Step { row: r }
+        for k in c.known { if k.row == r { step = k.clone() } }
+        let old = step.mark
+        let all = c.base.row_of(c.base.things[table].top, r, mut step.mark)
+        if step.mark != old {
+            let cells = row(all, want)
+            step.kind = cells[0].clone()
+            step.told = clean(field_of(cells[1], "description"), 90)
+            c.known.retain { k => k.row != r }
+            if c.known.len() >= 100 { c.known = [] }
+            c.known.push(step.clone())
+        }
+        // "Thinking" only says something while it is the current step
+        if step.kind == "reasoning" && !seen.is_empty() { continue }
+        if step.told.is_empty() { step.told = if step.kind == "reasoning" { "Thinking" } else if step.kind == "web_search" { "Searching the web" } else if step.kind == "file_change" { "Editing files" } else { "" } }
+        if step.told.is_empty() || seen.contains(step.told) { continue }
+        next(mut out)
+        quote(mut out, step.told)
+        seen.push(step.told.clone())
+    }
+    true
+}
+
+/// The words of one field of a JSON object, without reading the rest of it into pieces. "" if there is none.
+fn field_of(all: str, name: str) -> str {
+    let e = Eyes { b: all }
+    if !e.took('{') { return "" }
+    while e.next() == '"' {
+        let is = e.text() == name
+        if !e.took(':') { return "" }
+        if e.next() == '"' { let s = e.text(); if is { return s } } else { e.step_over() }
+        if !e.took(',') { return "" }
+    }
+    ""
+}

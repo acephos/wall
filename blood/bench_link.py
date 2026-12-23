@@ -1,3 +1,4 @@
+"""Times the link: how long a beat and a song take from wall to wall, and what they cost.  bench_link.py PROGRAM..."""
 import subprocess,json,time,sys,socket,os
 def run(name,a,b,port):
     m=subprocess.Popen([*a,"listen","127.0.0.1",str(port),"127.0.0.1"],stdin=-1,stdout=-1); time.sleep(.3)
@@ -18,7 +19,5 @@ def run(name,a,b,port):
             time.sleep(.004); x=time.perf_counter(); tell(msg); until(key); t.append(time.perf_counter()-x)
         t.sort(); out.append(f"{what} {t[n//2]*1e6:.0f}/{t[n*95//100]*1e6:.0f} us, cpu per message {(tcpu(m)-c0[0])/n/1e3:.0f}+{(tcpu(s)-c0[1])/n/1e3:.0f} us")
     m.kill(); s.kill(); print(f"{name:8}", "; ".join(out),flush=True)
-O=["python3","-I","link.py"]
 for r in range(3):
-    run("python",O,O,17700+r*3)
-    for i,f in enumerate(sys.argv[1:]): run(f,["./"+f],["./"+f],17701+r*3+i)
+    for i,f in enumerate(sys.argv[1:]): run(f,[f],[f],17701+r*3+i)

@@ -1,4 +1,39 @@
-namespace feed
+/// What must stay true.
+namespace wall
+
+/// Listens to a player for `long` ms: it moves on every `step` ms, at `jump` the song goes on 30 s later. How often it was asked,
+/// how far off we were in the end, and when the jump was known.
+fn listen(step: i64, long: i64, jump: i64, tells: bool) -> (i64, f64, i64) {
+    let p = Place {}
+    let asks: i64 = 0
+    let known: i64 = -1
+    let t: i64 = 5000
+    let began: f64 = 100000.0 // on the other clock, which is 100000 ahead of `t`
+    while t < 5000 + long {
+        let gone = t - 5000
+        let plus: i64 = if jump > 0 && gone >= jump { 30000 } else { 0 }
+        let at = if step > 0 { if plus > 0 { jump + plus + (gone - jump) / step * step } else { gone / step * step } } else { gone + plus }
+        if tells && jump > 0 && gone == jump { p.news = t; p.next = 0 }
+        if t >= p.next {
+            asks += 1
+            if p.move_to(at * 1000, t, (t + 100000).to_f64()) && jump > 0 && known < 0 && gone >= jump { known = gone - jump }
+        }
+        t += 1
+    }
+    let right = began + 5000.0 - (if jump > 0 { 30000.0 } else { 0.0 })
+    (asks, (p.told - right).abs(), known)
+}
+
+test "the place in a song" {
+    for step in [1000i64, 250, 0, 950] {
+        let (asks, off, _) = listen(step, 60000, 0, false)
+        assert off <= 11.0 && asks < 900
+    }
+    let (asks, off, known) = listen(1000, 60000, 30300, false)
+    assert off <= 11.0 && known >= 0 && known <= 2100
+    let (more, still, at_once) = listen(1000, 60000, 30300, true)
+    assert still <= 11.0 && at_once <= 20
+}
 
 test "clean tidies like the Python reader" {
     assert clean("  Read **the**\n\tfile `x`  ", 90) == "Read the file x"
@@ -16,12 +51,8 @@ test "numbers" {
     let b: Vec<u8> = std.bytes.of_str("cpu  12 -7\n")
     let at: u64 = 3
     assert whole(b, mut at) == .Some(12)
-    assert whole(b, mut at) == .Some(-7)
+    assert signed(b, mut at) == .Some(-7)
     assert whole(b, mut at) == .None
-    let h: Vec<u8> = std.bytes.of_str("7f6e-1")
-    let i: u64 = 0
-    assert hex(h, mut i) == 0x7f6eu64
-    assert i == 4
     assert near(60500, 1000) == 60
     assert near(61500, 1000) == 62
     assert near(60501, 1000) == 61
@@ -36,11 +67,16 @@ test "JSON" {
     maybe(mut o, "c", .None)
     flag(mut o, "d", true)
     o.push_byte('}')
-    assert (o.to_str() ?? "") == "{\"a\":\"x\\\"\\\\\\u000a…\",\"b\":-3,\"c\":null,\"d\":true}"
+    assert done(o) == "{\"a\":\"x\\\"\\\\\\n…\",\"b\":-3,\"c\":null,\"d\":true}"
+    let conf = "{\"look\": \"calm\", \"listen\": true, \"x\": {\"look\": [1, \"]\"]}}"
+    assert (with_field(conf, "look", "\"eyes\"") ?? "") == "{\"look\": \"eyes\", \"listen\": true, \"x\": {\"look\": [1, \"]\"]}}"
+    assert (with_field(conf, "sync", "-3") ?? "") == "{\"look\": \"calm\", \"listen\": true, \"x\": {\"look\": [1, \"]\"]},\"sync\":-3}"
+    assert (with_field("{}", "sync", "0") ?? "") == "{\"sync\":0}"
+    assert with_field("{\"a\"", "b", "1") is .None
 }
 
 test "work" {
-    provide { std.sys.Host } {
+    provide { C } {
         let next: i64 = 0
         let pids: Vec<i64> = []
         let told = "{\"jobs\":[{\"name\":\"a\",\"kind\":\"running\",\"pid\":1,\"began\":1000,\"expect\":5000},{\"name\":\"b\",\"kind\":\"testing\",\"by\":\"x\",\"pid\":1,\"began\":99000,\"expect\":0},{\"name\":\"new\",\"kind\":\"running\",\"pid\":1,\"began\":99000,\"expect\":0},{\"name\":\"dead\",\"kind\":\"running\",\"pid\":99999999,\"began\":1,\"expect\":0}],\"ended\":{\"name\":\"e\",\"began\":1000,\"at\":50000,\"ok\":true}}"
@@ -53,11 +89,9 @@ test "work" {
     }
 }
 
-test "weather and speaker" {
+test "the weather" {
     assert weather("Hyderabad  ·  Temp 28°C  ·  Wind ←10km/h\u{1e}X\n") == "{\"icon\":\"X\",\"temp\":\"28°C\",\"place\":\"Hyderabad\"}"
     assert weather("nothing\u{1e}") == "{}"
-    assert speaker("Device: a\n  model: Mouse\n  percentage: 5%\n\nDevice: b\n  model:   MS B100\n  headset\n    percentage:          70%\n") == "{\"name\":\"MS B100\",\"pct\":70}"
-    assert speaker("") == "null"
 }
 
 test "time running" {
@@ -90,4 +124,18 @@ test "plans" {
     assert plan("{\"enabled\":false}", false) is .None
     let free = "{\"driver\":\"codex\",\"enabled\":true,\"auth\":{\"status\":\"authenticated\",\"label\":\"ChatGPT Free Subscription\"},\"usageLimits\":{\"windows\":[$a]}}"
     assert plan(free, false) is .None
+}
+
+fn told_state(s: str) -> str { let e = Eyes { b: s }; if e.took('{') && e.field() { checked(mut e) } else { "" } }
+fn told_beats(s: str) -> str { let e = Eyes { b: s }; if e.took('{') && e.field() { beats(mut e) } else { "" } }
+
+test "what the other wall says" {
+    let state = told_state("{\"shown\":true,\"busy\":2,\"look\":\"calm\",\"ready\":\"file:///x\",\"more\":1,\"news\":{\"at\":1766500000123.0,\"kind\":9,\"x\":-4},\"music\":{\"title\":\"A\\nb\",\"art\":\"https://a/b\",\"playing\":true,\"began\":1766500000000,\"lines\":[{\"at\":5,\"text\":\"la\",\"words\":[[5,0],[900,999]]}]},\"jobs\":[{\"name\":\"j\"}]}")
+    assert state == "\"shown\":true,\"busy\":2,\"waiting\":0,\"look\":\"calm\",\"ready\":\"\",\"news\":{\"at\":1766500000123,\"kind\":2,\"x\":0},\"music\":{\"title\":\"A b\",\"artist\":\"\",\"art\":\"https://a/b\",\"artAt\":0,\"playing\":true,\"length\":0,\"began\":1766500000000,\"at\":0,\"lyrics\":\"\",\"lines\":[{\"at\":5,\"text\":\"la\",\"rom\":\"\",\"end\":0,\"words\":[[5,0],[900,300]]}]},\"jobs\":[{\"name\":\"j\",\"kind\":\"\",\"began\":0,\"expect\":0,\"by\":\"\"}],\"failed\":\"\""
+    assert micros(digits_after("{\"back\":12.345678,\"clock\":1766500000123.456}", "\"back\":")) == 12345678
+    assert micros(digits_after("{\"back\":12.345678,\"clock\":1766500000123.456}", "\"clock\":")) == 1766500000123456000
+    assert wish("L ribbons") == "ribbons" && wish("look eyes") == "eyes" && wish("{\"set_look\": \"calm\"}") == "calm" && wish("nonsense") == ""
+    assert told_beats("{\"beats\":[{\"at\":7,\"beat\":[101,2.9,-1]}],\"began\":3,\"delay\":140}") == "{\"beats\":[{\"at\":7,\"beat\":[100,2,0]}],\"began\":3,\"delay\":140}\n"
+    for bad in ["{\"shown\":true", "{\"music\":[}", "{\"music\":{\"lines\":[{]}}", "{\"jobs\":[,,", "{\"a\" 1}", "{\"jobs\":[{\"name\":\"x\\"] { assert told_state(bad) == "" }
+    assert told_state("{\"jobs\":[1,{},[],{\"name\":3}],\"busy\":\"x\",\"shown\":1,\"look\":{\"a\":[\"]\"]}}") == "\"shown\":false,\"busy\":0,\"waiting\":0,\"look\":\"\",\"ready\":\"\",\"news\":null,\"music\":null,\"jobs\":[{\"name\":\"\",\"kind\":\"\",\"began\":0,\"expect\":0,\"by\":\"\"},{\"name\":\"\",\"kind\":\"\",\"began\":0,\"expect\":0,\"by\":\"\"}],\"failed\":\"\""
 }

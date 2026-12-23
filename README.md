@@ -91,8 +91,9 @@ The link is not encrypted by itself and accepts only the address in `peer`. Keep
 
 ## How it is made
 
-QML and GLSL on [Quickshell](https://quickshell.org), a little C to listen, and [Blood](https://github.com/anomalyco/blood) for the link and
-what the wall knows of the computer (`feed/`, with Python twins where that is not built) and for finding the lyrics (`lyrics/`). The lake was
+QML and GLSL on [Quickshell](https://quickshell.org), and one program in [Blood](https://github.com/anomalyco/blood) (`blood/`, about 600 KB,
+no libraries but libc, no unsafe code) that hears the music, finds the lyrics, reads the computer and keeps the two walls in touch.
+`blood/build.sh` tests it and builds `bin/wall`, `./install.sh` puts it all in place. The lake was
 modelled in Blender and is lit live by the shaders. [How it works](docs/how-it-works.md) goes through all of it.
 
 ## Credits

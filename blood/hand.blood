@@ -1,0 +1,53 @@
+/// What people and agents do by hand: a note on the wall, its look, and how the sound fits.
+namespace wall
+
+const USAGE: str = """
+Leave a note on the wall display, clear it, or pick the look of both monitors.
+  wall say TEXT   wall clear   wall look ribbons|eyes|calm|clockwork|prism|mercury|tectonic|synapse   wall sync MS
+  wall game arcade   the look for while the owner plays on the other computer
+"""
+
+/// JSON text `all` with this value for one of its fields, all else left as it was written.
+fn with_field(all: str, name: str, value: str) -> Option<str> {
+    let e = Eyes { b: all }
+    let any = false
+    if !e.took('{') { return .None }
+    while !e.bad && e.next() == '"' {
+        any = true
+        let field = e.text()
+        if !e.took(':') { return .None }
+        e.next()
+        let from = e.at
+        e.step_over()
+        if e.bad { return .None }
+        if field == name { return .Some("${all[0..from]}$value${all[e.at..all.len()]}") }
+        if !e.took(',') { break }
+    }
+    if e.bad || e.next() != '}' { return .None }
+    .Some("${all[0..e.at].trim()}${if any { "," } else { "" }}\"$name\":$value${all[e.at..all.len()]}")
+}
+
+fn change(home: str, name: str, value: str) -> i32 needs { C } {
+    let conf = "$home/.config/omarchy/wall.json"
+    let old = file(conf)
+    let .Some(new) = with_field(if old.is_empty() { "{}" } else { old }, name, value) else { warn("wall: $conf can't be read"); return 1 }
+    if replace(conf, "$new\n") { 0 } else { warn("wall: $conf can't be written"); 1 }
+}
+
+fn by_hand(home: str, all: Vec<str>) -> i32 needs { C } {
+    let (what, more) = (word(all, 0), word(all, 1))
+    let note = "$home/.local/state/omace/wall-note"
+    if what == "say" {
+        make_dirs(above(note))
+        return if replace(note, "${std.text.join(all[1..all.len()].to_vec(), " ")}\n") { 0 } else { warn("wall: the note can't be written"); 1 }
+    }
+    if what == "clear" { removed(note); return 0 }
+    if what == "look" && is_look(more) && more != "arcade" { return change(home, "look", "\"$more\"") }
+    if what == "game" && more == "arcade" { return change(home, "game", "\"$more\"") }
+    if what == "sync" { // ms later than now, below 0 for earlier
+        let at: u64 = 0
+        if signed(more, mut at) is .Some(n) && at == more.len() && n > -10000 && n < 10000 { return change(home, "sync", "$n") }
+    }
+    put(2, "$USAGE\n")
+    1
+}

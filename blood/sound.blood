@@ -1,0 +1,117 @@
+/// The sound this computer plays, straight from the sound server and in its own language.
+/// (PulseAudio's native protocol, which PipeWire answers too)
+namespace wall
+
+const LUMP: u64 = 480 // samples at a time, 22 ms: the sound server then works in steps of 1024 of its own
+
+/// `said` and `to`: the last thing the server said, and to which of our questions. 0 is a no.
+struct Sound { fd: i32, tag: u32 = 0, said: u64 = 1, to: u64 = 0, speaker: str = "" }
+
+
+fn tag_u32(mut b: std.bytes.Bytes, n: u32) { b.push_byte('L'); b.push_u32_be(n) }
+fn tag_text(mut b: std.bytes.Bytes, s: str) { b.push_byte('t'); b.push_str(s); b.push_byte(0) }
+/// Named words about us.
+fn tag_about(mut b: std.bytes.Bytes, all: [(str, str)]) {
+    b.push_byte('P')
+    for p in all {
+        tag_text(mut b, p.0)
+        tag_u32(mut b, (p.1.len() + 1).to_u32())
+        b.push_byte('x')
+        b.push_u32_be((p.1.len() + 1).to_u32())
+        b.push_str(p.1)
+        b.push_byte(0)
+    }
+    b.push_byte('N')
+}
+
+/// Asks for everything this speaker plays, or the one in use if it is "". None if there is no sound server.
+fn sound_of(run: str, speaker: str) -> Option<Sound> needs { C } {
+    let s = Sound { fd: dial("$run/pulse/native", 3) }
+    if s.fd < 0 { return .None }
+    let b = std.bytes.Bytes.new()
+    tag_u32(mut b, 35) // the version we speak; the 256 bytes are the key of the old days, which nobody checks here
+    b.push_byte('x')
+    b.push_u32_be(256)
+    b.resize(b.len() + 256, 0)
+    let me = std.bytes.Bytes.new()
+    tag_about(mut me, [("application.name", "The wall")])
+    if s.ask(8, b) && s.ask(9, me) && s.ask(5, wanted(speaker)) { return .Some(s) }
+    C.close(s.fd)
+    .None
+}
+
+/// One stream of 22050 samples a second in one voice.
+fn wanted(speaker: str) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(256)
+    b.push_byte('a') // samples of 32 bits with a point, one voice
+    b.push_byte(5)
+    b.push_byte(1)
+    b.push_u32_be(22050)
+    b.push_byte('m')
+    b.push_byte(1)
+    b.push_byte(0)
+    tag_u32(mut b, 0xFFFFFFFF)
+    b.push_byte('N') // from whatever is the speaker
+    tag_u32(mut b, (LUMP * 32).to_u32())
+    b.push_byte('0') // at once
+    tag_u32(mut b, (LUMP * 4).to_u32())
+    b.push_str("0000000") // may be remixed, may be moved
+    b.push_str("00") // no peaks only, and leave the delay to us
+    tag_about(mut b, [("media.name", "What is heard"), ("stream.capture.sink", "true"), (if speaker.is_empty() { "media.role" } else { "target.object" }, if speaker.is_empty() { "Music" } else { speaker.clone() })])
+    tag_u32(mut b, 0xFFFFFFFF)
+    b.push_str("000")
+    b.push_byte('B')
+    b.push_byte(0)
+    b.push_byte('v')
+    b.push_byte(1)
+    b.push_u32_be(0x10000)
+    b.push_str("00000")
+    b
+}
+
+/// Whether the server agrees. What it says about the stream is noted.
+fn Sound.ask(mut s: Sound, what: u32, body: std.bytes.Bytes) -> bool needs { C } {
+    s.tag += 1
+    let b = std.bytes.Bytes.with_capacity(body.len() + 40)
+    b.push_u32_be((body.len() + 10).to_u32())
+    b.push_u32_be(0xFFFFFFFF)
+    for _ in 0..3u64 { b.push_u32_be(0) }
+    tag_u32(mut b, what)
+    tag_u32(mut b, s.tag)
+    b.push_bytes(body)
+    if !sent(s.fd, b) { return false }
+    let none: Vec<u8> = []
+    for _ in 0..1000u64 {
+        s.to = 0
+        if !s.next(mut none) { return false }
+        if s.to == s.tag.to_u64() { return s.said != 0 }
+    }
+    false
+}
+
+/// Takes the next message. A piece of sound comes in `heard`; what the server says instead is noted, with the speaker if it names one:
+/// it does so in its answer to our wish and when it gives us another.
+fn Sound.next(mut s: Sound, mut heard: Vec<u8>) -> bool needs { C } {
+    let head: [u8; 20] = [0; 20]
+    if !filled(s.fd, mut head) { return false }
+    let long = big(head, 0, 4)
+    if long > 1000000 { return false }
+    while heard.len() < long { heard.push(0) }
+    heard.truncate(long)
+    if !filled(s.fd, mut heard) { return false }
+    if big(head, 4, 4) != 0xFFFFFFFF || long < 10 { return true }
+    s.said = big(heard, 1, 4)
+    s.to = big(heard, 6, 4)
+    let at: u64 = 10
+    while at + 1 < long {
+        let c = heard[at]
+        if c == 't' {
+            let name = std.text.from_utf8_lossy(heard[at + 1..std.bytes.find_byte(heard, at + 1, long, 0)])
+            if name.ends_with(".monitor") { s.speaker = name[0..name.len() - 8].clone() }
+            break
+        }
+        at += if c == 'L' { 5 } else if c == 'a' { 7 } else if c == 'm' { 2 + heard[at + 1].to_u64() } else { long }
+    }
+    heard.clear()
+    true
+}

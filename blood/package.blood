@@ -1,0 +1,14 @@
+Package {
+    name: "wall"
+    entry: "wall.main"
+    // Only plain calls into the system, each with buffers whose size Blood checks: no library, no Unsafe
+    ffi: Ffi {
+        symbols: [
+            "open", "close", "read", "pread", "write", "fsync", "sync", "poll", "stat", "statvfs", "rename", "unlink", "mkdir", "rmdir", "readlink", "realpath", "access", "mkfifo", "flock"
+            "getdents64", "clock_gettime", "localtime_r", "gmtime_r", "mktime", "sysconf", "getuid", "getpid", "getrandom", "adjtimex", "chmod", "ioctl"
+            "inotify_init1", "inotify_add_watch", "pidfd_open", "waitpid", "kill", "sigprocmask", "signalfd", "syscall", "signal", "_exit", "pipe2"
+            "socket", "connect", "bind", "listen", "accept4", "send", "recv", "sendto", "recvfrom", "setsockopt"
+            "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*", "execvp"
+        ]
+    }
+}

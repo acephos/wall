@@ -92,7 +92,7 @@ Item {
   // The hands have just met.
   onMetChanged: if (met && !wall.side && !wall.tallLayout) tell(1, 1080 + wall.gap / 2)
 
-  // ---- Music, as ear.c hears it on the main machine ----
+  // ---- Music, as `wall ear` hears it on the main machine ----
   // Each frame is { at, beat: eight bands, kick, note, snap, pitch, clap }, with the
   // moment it sounded. It reaches the room later, by as much as the speaker
   // needs; both walls wait for that moment, less the time a picture takes.
@@ -286,8 +286,10 @@ Item {
   }
 
   Process {
-    running: !world.wall.side && world.wall.musicActive && world.wall.playerIsPlaying && world.wall.shown
-    command: [decodeURIComponent(String(Qt.resolvedUrl("ear.sh")).replace("file://", "")), world.wall.playerBus]
+    readonly property bool wanted: !world.wall.side && world.wall.musicActive && world.wall.playerIsPlaying && world.wall.shown
+    running: wanted && !deaf.running
+    onExited: if (wanted) deaf.restart() // the sound server was started anew
+    command: [world.wall.helper, "ear", world.wall.playerBus]
     stdout: SplitParser {
       onRead: function(line) {
         try { var told = JSON.parse(line) } catch (error) { return }
@@ -299,6 +301,8 @@ Item {
       }
     }
   }
+
+  Timer { id: deaf; interval: 1000 }
 
   function tick() {
     var now = wall.now()

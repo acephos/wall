@@ -1,0 +1,244 @@
+/// What is in the music: how loud eight bands are, bass first, and the moments when a drum, a note in the middle, a sharp high
+/// sound or a snare begins. Fed with 22050 samples a second, it tells of every 20 ms.
+namespace wall
+
+const RATE: f32 = 22050.0
+const HOP: u64 = 441
+const LONG: u64 = 2048
+const SHORT: u64 = 1024
+const PAST: u64 = 50
+/// Where the bands begin among the 512 tones of a short spectrum: 38, 75, 115, 200, 450, 1000, 2400, 4800 and 10000 Hz.
+const EDGE: [u64; 9] = [2, 4, 6, 10, 21, 47, 112, 223, 465]
+/// What is left of each band's light after 20 ms, so that it is gone in 150, 150, 140, 120, 110, 100, 75, 65 ms.
+const FADE: [f32; 8] = [0.875173, 0.875173, 0.866878, 0.846482, 0.833753, 0.818731, 0.765928, 0.735141]
+
+/// Something begins: a jump that stands out from the last second and is its own peak.
+struct Onset { past: [f32; 50], last: f32 = 0.0, before: f32 = 0.0, n: u64 = 0, hit: f64 = 0.0 }
+
+/// How strongly it begins at `at`, 0 if it does not. It looks one step back, to be sure of the peak.
+fn Onset.begins(mut o: Onset, flux: f32, at: f64, over: f32, least: f32, apart: f64) -> f32 {
+    let mean: f32 = 0.0
+    let spread: f32 = 0.0
+    for v in o.past { mean += v }
+    mean /= 50.0
+    for v in o.past { spread += (v - mean).abs() }
+    let line = mean + over * spread / 50.0 + least
+    let peak = o.last
+    let out: f32 = 0.0
+    if peak > line && peak >= o.before && peak > flux && at - o.hit > apart {
+        o.hit = at
+        out = std.num.min(1.0f32, 0.45 + 0.35 * (peak - line) / (line + 0.000001))
+    }
+    o.before = peak
+    o.last = flux
+    o.past[o.n] = flux
+    o.n = if o.n + 1 == PAST { 0 } else { o.n + 1 }
+    out
+}
+
+/// What was heard at `at`. All from 0 to 1; `kick`, `note`, `snap` and `clap` are 0 but for the moment one begins.
+@derive(Copy) struct Heard { at: f64 = 0.0, bands: [f32; 8] = [0.0; 8], kick: f32 = 0.0, note: f32 = 0.0, snap: f32 = 0.0, pitch: f32 = 0.5, clap: f32 = 0.0 }
+
+struct Ear {
+    x: [f32; 8192] = [0.0; 8192] // the last 2048 samples end at `to`
+    to: u64 = LONG
+    turn: [f32; 2048] = [0.0; 2048] // the cosine of every 2048th part of a turn
+    fade: [f32; 2048] = [0.0; 2048]
+    cos: [f32; 1024] = [0.0; 1024] // the turns of each round of `spectrum`, those of the round with pairs `n` apart from `n` on
+    sin: [f32; 1024] = [0.0; 1024]
+    re: [f32; 1024] = [0.0; 1024]
+    im: [f32; 1024] = [0.0; 1024]
+    mag: [f32; 512] = [0.0; 512]
+    old: [f32; 512] = [0.0; 512]
+    near: [f32; 112] = [0.0; 112]
+    peak: [f32; 8] = [0.0; 8]
+    low: [f32; 8] = [0.0; 8]
+    level: [f32; 8] = [0.0; 8]
+    pitch: f32 = 0.5
+    drum: Onset = Onset { past: [0.0; 50] }
+    pluck: Onset = Onset { past: [0.0; 50] }
+    sharp: Onset = Onset { past: [0.0; 50] }
+    snare: Onset = Onset { past: [0.0; 50] }
+}
+
+fn new_ear() -> Ear {
+    let e = Ear {}
+    let c: f64 = 1.0
+    let s: f64 = 0.0
+    for i in 0..2048u64 { // turned on by a 2048th each time
+        e.turn[i] = c.to_f32()
+        e.fade[i] = (0.5 - 0.5 * c).to_f32()
+        let next = c * 0.9999952938095762 - s * 0.003067956762965976
+        s = s * 0.9999952938095762 + c * 0.003067956762965976
+        c = next
+    }
+    let len: u64 = 4
+    while len < 1024 {
+        for k in 0..len { e.cos[len + k] = e.turn[k * (1024 / len)]; e.sin[len + k] = e.turn[(k * (1024 / len) + 1536) & 2047] }
+        len *= 2
+    }
+    e
+}
+
+/// The logarithm to base 2 of a number above 0, right to 0.00002.
+@inline(always) fn log2(x: f32) -> f32 {
+    let b = x.to_bits()
+    let t = std.f32.from_bits((b & 0x7FFFFF) | 0x3F800000) - 1.0
+    (b >> 23).to_f32() - 127.0 + 0.0000165 + t * (1.4414924 + t * (-0.7064864 + t * (0.4094703 + t * (-0.1874886 + t * 0.043004958))))
+}
+/// 2 to the power of a number from -100 to 0.
+@inline(always) fn exp2(x: f32) -> f32 {
+    let n = (x + 128.0).to_u32()
+    let t = x + 128.0 - n.to_f32()
+    std.f32.from_bits((n - 1) << 23) * (1.0000035 + t * (0.6929729 + t * (0.24160436 + t * (0.051744998 + t * 0.013670309))))
+}
+
+/// How strong each of the first `most` tones is in the `n` samples from `from` on, into `mag`.
+@overflow(wrap) fn Ear.spectrum(mut e: Ear, from: u64, n: u64, most: u64) {
+    let half = n / 2
+    let step = LONG / n
+    let j: u64 = 0
+    for i in 0..half { // two samples as one number, faded in and out, in the order the turns want them
+        let k = i * 2
+        e.re[j & 1023] = e.x[(from + k) & 8191] * e.fade[(k * step) & 2047]
+        e.im[j & 1023] = e.x[(from + k + 1) & 8191] * e.fade[((k + 1) * step) & 2047]
+        let bit = half / 2
+        while (j & bit) != 0 { j ^= bit; bit /= 2 }
+        j |= bit
+    }
+    let i: u64 = 0
+    while i < half { // the first two rounds in one: their turns are quarters
+        let (a, b, c, d) = (i & 1023, (i + 1) & 1023, (i + 2) & 1023, (i + 3) & 1023)
+        let (pr, pi, qr, qi) = (e.re[a] + e.re[b], e.im[a] + e.im[b], e.re[a] - e.re[b], e.im[a] - e.im[b])
+        let (rr, ri, sr, si) = (e.re[c] + e.re[d], e.im[c] + e.im[d], e.re[c] - e.re[d], e.im[c] - e.im[d])
+        e.re[a] = pr + rr; e.im[a] = pi + ri
+        e.re[c] = pr - rr; e.im[c] = pi - ri
+        e.re[b] = qr + si; e.im[b] = qi - sr
+        e.re[d] = qr - si; e.im[d] = qi + sr
+        i += 4
+    }
+    i = 0
+    while i < half { // the third, with eighths
+        for k in i..i + 4 {
+            let (p, q) = (k & 1023, (k + 4) & 1023)
+            let (c, s) = (e.cos[4 + (k & 3)], e.sin[4 + (k & 3)])
+            let (r, t) = (e.re[q] * c + e.im[q] * s, e.im[q] * c - e.re[q] * s)
+            e.re[q] = e.re[p] - r; e.im[q] = e.im[p] - t
+            e.re[p] += r; e.im[p] += t
+        }
+        i += 8
+    }
+    let len: u64 = 8
+    while len < half { // and the others, eight at a time
+        let a: u64 = 0
+        while a < half {
+            let k: u64 = 0
+            while k < len {
+                let (p, q) = (a + k, a + k + len)
+                let c = std.simd.f32x8.load_slice(e.cos, len + k)
+                let s = std.simd.f32x8.load_slice(e.sin, len + k)
+                let qr = std.simd.f32x8.load_slice(e.re, q)
+                let qi = std.simd.f32x8.load_slice(e.im, q)
+                let pr = std.simd.f32x8.load_slice(e.re, p)
+                let pi = std.simd.f32x8.load_slice(e.im, p)
+                let r = std.simd.f32x8.fma(qr, c, std.simd.f32x8.mul(qi, s))
+                let t = std.simd.f32x8.sub(std.simd.f32x8.mul(qi, c), std.simd.f32x8.mul(qr, s))
+                std.simd.f32x8.store_slice(std.simd.f32x8.sub(pr, r), mut e.re, q)
+                std.simd.f32x8.store_slice(std.simd.f32x8.sub(pi, t), mut e.im, q)
+                std.simd.f32x8.store_slice(std.simd.f32x8.add(pr, r), mut e.re, p)
+                std.simd.f32x8.store_slice(std.simd.f32x8.add(pi, t), mut e.im, p)
+                k += 8
+            }
+            a += len * 2
+        }
+        len *= 2
+    }
+    let one = 2.0 / n.to_f32()
+    for k in 1..most { // what the two halves of each pair had to say
+        let (p, q) = (k & 1023, (half - k) & 1023)
+        let c = e.turn[(k * step) & 2047]
+        let s = e.turn[(k * step + 1536) & 2047]
+        let (ur, ui) = (e.re[p] + e.re[q], e.im[p] - e.im[q])
+        let (vr, vi) = (e.im[p] + e.im[q], e.re[q] - e.re[p])
+        let r = ur + c * vr + s * vi
+        let i = ui + c * vi - s * vr
+        e.mag[k & 511] = (r * r + i * i).sqrt() * one
+    }
+}
+
+/// How much louder the tones from `from` to `to` have become, on the scale of the ear.
+@inline fn Ear.jump(mut e: Ear, from: u64, to: u64, mut all: f32) {
+    for i in from..to {
+        let v = log2(1.0 + 400.0 * e.mag[i & 511]) * 0.6931472
+        let up = v - e.old[i & 511]
+        e.old[i & 511] = v
+        if up > 0.0 { all += up }
+    }
+}
+
+/// The next 20 ms, which are over at `at` (ms).
+fn Ear.hear(mut e: Ear, at: f64) -> Heard {
+    let end = e.to
+    e.spectrum(end - SHORT, SHORT, 465)
+    let kick: f32 = 0.0
+    let high: f32 = 0.0
+    let loud: f32 = 0.0
+    e.jump(2, 7, mut kick)
+    e.jump(302, 465, mut high)
+    e.jump(103, 242, mut loud)
+    // In the middle only what stands out from its neighbours: a tone, not a drum
+    for i in 11..103u64 { e.near[i] = 0.0 }
+    for k in 3..8u64 { for i in 11..103u64 { e.near[i] += e.mag[i - k] + e.mag[i + k] } }
+    let tone: f32 = 0.0
+    for i in 11..103u64 {
+        let v = log2(1.0 + 400.0 * e.mag[i]) * 0.6931472
+        let up = v - e.old[i]
+        e.old[i] = v
+        if up <= 0.0 { continue }
+        if e.mag[i] > e.near[i] * 0.28 { tone += up }
+        if i > 65 { loud += up }
+    }
+
+    let out = Heard { at }
+    let all: f32 = 0.0
+    for b in 0..8u64 { all = std.num.max(all, e.peak[b]) }
+    for b in 0..8u64 { // each band against its own last seconds
+        let sum: f32 = 0.0
+        for i in EDGE[b]..EDGE[b + 1] { sum += e.mag[i & 511] * e.mag[i & 511] }
+        sum = sum.sqrt()
+        e.peak[b] = std.num.max(sum, e.peak[b] * 0.9975)
+        e.low[b] += (sum - e.low[b]) * (if sum < e.low[b] { 0.12 } else { 0.006 })
+        let top = std.num.max(e.peak[b], std.num.max(all * 0.04, 0.0012))
+        let v = (sum - e.low[b] * 0.8) / (top - e.low[b] * 0.8 + 0.000001)
+        v = if v <= 0.000001 { 0.0 } else if v >= 1.0 { 1.0 } else { exp2(0.8 * log2(v)) }
+        e.level[b] = std.num.max(v, e.level[b] * FADE[b])
+        out.bands[b] = e.level[b]
+    }
+    out.kick = e.drum.begins(kick / 4.0, at, 2.0, 0.10, 210.0)
+    out.snap = e.sharp.begins(high / 162.0, at, 1.8, 0.05, 110.0)
+    out.clap = e.snare.begins(loud / 176.0, at, 2.6, 0.10, 240.0)
+    out.note = e.pluck.begins(tone / 12.0, at, 1.5, 0.06, 90.0)
+    if out.note > 0.0 { // which one: the tone with the most in its overtones, from 180 to 1400 Hz
+        e.spectrum(end - LONG, LONG, 391)
+        let most: f32 = 0.0
+        let found: u64 = 0
+        for i in 17..130u64 {
+            let v = e.mag[i] + 0.6 * e.mag[2 * i] + 0.35 * e.mag[3 * i]
+            if v > most { most = v; found = i }
+        }
+        if found > 0 { e.pitch = std.num.clamp(log2(found.to_f32() * RATE / 2048.0 / 180.0) / 2.9, 0.0, 1.0) }
+    }
+    out.pitch = e.pitch
+    out
+}
+
+/// Where the next 441 samples belong.
+fn Ear.room(mut e: Ear) -> u64 {
+    if e.to + HOP > 8192 { // back to the front, with what is still needed
+        let from = e.to - LONG
+        for i in 0..LONG { e.x[i] = e.x[from + i] }
+        e.to = LONG
+    }
+    e.to += HOP
+    e.to - HOP
+}

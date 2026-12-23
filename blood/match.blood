@@ -1,5 +1,5 @@
 /// Whether a song that a source offers is the one that plays.
-namespace lyrics
+namespace wall
 
 /// A small letter for each capital, in Latin, Greek and Cyrillic.
 fn small(c: u32) -> u32 {
