@@ -64,8 +64,12 @@ Item {
   // "port", "drop"} and more, see README.md. Without it, this is a main wall on its own.
   property var conf: {
     var base = { role: "main", name: "", peerName: "", listen: "", peer: "", port: 7667, drop: 299, fps: 30, fast: 60, look: "calm", sync: 0, monitor: "", picture: "", game: "arcade", gameFile: "" }
-    try { return Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return base }
+    // Caught while it is being written, it reads as nothing: what it said before then still holds
+    try { base = Object.assign(base, JSON.parse(confFile.text())) } catch (error) { return kept && kept.conf || base }
+    if (kept) kept.conf = base
+    return base
   }
+  readonly property var kept: ({ conf: null })
   FileView { id: confFile; path: Quickshell.env("WALL_CONF") || Quickshell.env("HOME") + "/.config/omarchy/wall.json"; blockLoading: true; printErrors: false; watchChanges: true; onFileChanged: reload() }
   readonly property bool side: conf.role === "side"
   readonly property real lineY: 1176 // where the line between the walls crosses the main one
@@ -189,11 +193,18 @@ Item {
   onLyricsLinkChanged: writeLink()
   Process {
     id: linkProcess
-    running: root.conf.peer !== ""
     stdinEnabled: true
     property int failures: 0
     property real began: 0
     command: root.helper("link.py", failures).concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
+    // Which computer to talk to can change while it runs: then it ends, and starts anew with the new one
+    property string runs: ""
+    property bool turned: false
+    function go() {
+      if (running) { if (runs !== String(command)) { turned = true; running = false } }
+      else if (root.conf.peer !== "" && !linkRetry.running) { runs = String(command); running = true }
+    }
+    onCommandChanged: Qt.callLater(go)
     onStarted: { began = Date.now(); root.sentState = ""; root.sentLyrics = ""; root.writeLink() }
     stdout: SplitParser {
       onRead: function(line) {
@@ -223,12 +234,13 @@ Item {
       }
     }
     onExited: function(code) {
-      failures = root.tally(failures, began, "link", code)
+      if (!turned) failures = root.tally(failures, began, "link", code)
+      turned = false
       root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", ready: "", skew: 0, news: null, music: null, jobs: [], failed: "" }
       linkRetry.start()
     }
   }
-  Timer { id: linkRetry; interval: linkProcess.failures > 3 ? 10000 : 1000; onTriggered: if (root.conf.peer !== "") linkProcess.running = true }
+  Timer { id: linkRetry; interval: linkProcess.failures > 3 ? 10000 : 1000; onTriggered: linkProcess.go() }
 
   function send(message) { if (linkProcess.running) linkProcess.write(JSON.stringify(message) + "\n") }
   readonly property alias world: world
