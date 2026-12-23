@@ -1,0 +1,241 @@
+/// Written by shaders.sh from shaders/. Do not edit.
+namespace paint
+
+const GROUND_VERT: str = r#"#version 300 es
+// One triangle over the whole screen.
+precision highp float;
+uniform vec2 off, size;
+out vec2 place;
+void main() {
+    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+    place = off + vec2(p.x + 1.0, 1.0 - p.y) * 0.5 * size;
+    gl_Position = vec4(p, 0.0, 1.0);
+}
+"#
+
+const RIBBON_VERT: str = r#"#version 300 es
+// One strip for each ribbon, bent the way the cloth lies now (silk.blood):
+// down the portrait wall, a quarter circle around the gap, out over the other.
+precision highp float;
+precision highp int;
+uniform highp sampler2D cloth;  // for each node: aside, toward us, turned, and the light it carries
+uniform sampler2D cover;
+uniform vec2 off, size, span;   // this screen's place in the world and its size, and the part of the ribbons it shows
+uniform float t, open, song, head, tint, alarm;
+uniform float loud[8];
+uniform int rows;
+out vec3 place;                 // units across from its middle, along it, and how much longer than usual it is there
+flat out int lane;
+out vec4 shape;                 // half its width, the cosine and sine of its turn, how hollow it is
+out vec4 slope;                 // along it: the turn, the lift, aside; and how near
+out vec4 way;                   // the way it runs, and the way out from the corner
+out vec4 fall;                  // where its shadow falls across, how soft; the light it carries; played or not
+flat out vec3 front, back;
+
+const float PI = 3.14159265, NEAR = 40.0, PITCH = 70.0, ARM = 320.0;
+const vec2 HUB = vec2(1107.0, 310.0);
+
+vec3 light(vec3 c) { return c * c; } // from what a screen is told to what it gives off, about
+vec3 silk(int i) {
+    vec3 c = i < 4 ? (i < 2 ? (i == 0 ? vec3(0.95, 0.90, 0.80) : vec3(0.97, 0.73, 0.27)) : (i == 2 ? vec3(0.95, 0.47, 0.17) : vec3(0.88, 0.23, 0.15)))
+                   : (i < 6 ? (i == 4 ? vec3(0.70, 0.11, 0.29) : vec3(0.43, 0.14, 0.47)) : (i == 6 ? vec3(0.16, 0.24, 0.63) : vec3(0.05, 0.52, 0.57)));
+    if (tint > 0.0) { // the cover's own colors, as bright as ours
+        const vec3 EYE = vec3(0.3, 0.59, 0.11);
+        vec3 a = textureLod(cover, vec2(0.08 + 0.12 * float(i), i % 2 == 0 ? 0.3 : 0.68), 0.0).rgb;
+        float l = dot(a, EYE), rich = max(a.r, max(a.g, a.b)) - min(a.r, min(a.g, a.b));
+        a = max(vec3(0.0), l + (a - l) * 1.9);
+        a *= (0.06 + dot(c, EYE)) / max(0.05, dot(a, EYE));
+        a = mix(a, vec3(1.0, 0.95, 0.86) * dot(a, EYE), 0.45 * smoothstep(0.45, 0.85, dot(a, EYE)));
+        c = mix(c, min(a, vec3(1.0)), tint * 0.68 * smoothstep(0.03, 0.14, rich));
+        float top = max(c.r, max(c.g, c.b)), pale = min(c.r, min(c.g, c.b)), want = (i == 0 ? 0.25 : 0.62) * top;
+        c = mix(c, top - (top - c) * want / max(0.02, top - pale), tint * step(top - pale, want));
+    }
+    return light(mix(c, i % 2 == 0 ? vec3(1.0, 0.36, 0.22) : vec3(0.62, 0.07, 0.09), alarm * 0.85));
+}
+float ease(float f) { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }
+
+void main() {
+    lane = gl_InstanceID;
+    int i = gl_VertexID / 2;
+    float l = float(lane), hand = gl_VertexID % 2 == 0 ? -1.0 : 1.0;
+    float u = mix(span.x, span.y, float(i) / float(rows - 1));
+
+    // The cloth between its nodes, and how it leans there: smooth to the second degree, so light glides over it
+    float x = clamp((u + 60.0) / 20.0, 1.0, 157.0), f = fract(x);
+    int n = int(x);
+    float g = 1.0 - f, f2 = f * f, g2 = g * g;
+    vec4 w = vec4(g2 * g, 4.0 - 3.0 * f2 * (1.0 + g), 4.0 - 3.0 * g2 * (1.0 + f), f2 * f) / 6.0;
+    vec4 d = vec4(-g2, f * (3.0 * f - 4.0), g * (4.0 - 3.0 * g), f2) / 40.0;
+    vec4 a = texelFetch(cloth, ivec2(lane, n - 1), 0), b = texelFetch(cloth, ivec2(lane, n), 0);
+    vec4 c = texelFetch(cloth, ivec2(lane, n + 1), 0), e = texelFetch(cloth, ivec2(lane, n + 2), 0);
+    vec4 now = a * w.x + b * w.y + c * w.z + e * w.w, lean = a * d.x + b * d.y + c * d.z + e * d.w;
+
+    // Where it belongs: side by side, or drawn apart for the words
+    float apart = smoothstep(0.0, 1.0, (u - 815.0) / 430.0), wide = open * apart, pitch = mix(PITCH, 42.0, wide);
+    float r = mix(NEAR + PITCH * (l + 0.5), lane < 4 ? 30.0 + 42.0 * l : 590.0 + 42.0 * (l - 4.0), wide) + now.x;
+
+    // A turn that wanders down it, the next one after the last: whole turns to the hour
+    float q = t * 240.0 / 3600.0 - u / 3400.0 - l * 0.052 - 0.03 * sin(l * 2.4 + 1.0), part = min(1.0, fract(q) * 3.4);
+    float turned = PI * (floor(q) + ease(part)) + now.z;
+    float turning = (part < 1.0 ? -PI * 30.0 * part * part * (1.0 - part) * (1.0 - part) * 3.4 / 3400.0 : 0.0) + lean.z;
+
+    float nearer = 1.0 + 0.62 * now.y / (260.0 + abs(now.y)); // as a lens shows it: never past one and a half times
+    float thick = pitch * mix(0.435, lane > 4 ? 0.41 : lane < 2 ? 0.34 : 0.385, song) * nearer * (1.0 + 0.05 * loud[lane] * song);
+    thick = min(thick, r * 0.72);
+    if (lane == 7) thick = min(thick, mix(54.0, 30.0, wide)); // the cover, or the time, is beside it
+
+    float angle = clamp((u - HUB.y) / ARM, 0.0, PI * 0.5);
+    vec2 along = vec2(sin(angle), cos(angle)), out_ = vec2(-along.y, along.x);
+    vec2 p = HUB + out_ * r + along * (u < HUB.y ? u - HUB.y : u - HUB.y - angle * ARM);
+
+    // The light is up and to the left, so the shadow falls down and to the right, further from what is lifted
+    float height = 11.0 + max(0.0, now.y + 26.0) * 0.20;
+    float sideways = dot(vec2(0.52, 0.85), out_) * height, soft = 5.0 + height * 0.70;
+    float hollow = 0.23 + 0.07 * sin(l * 1.7 + u * 0.0021);
+    // No wider than the cloth and, on the side it falls to, its shadow
+    float reach = thick * (abs(cos(turned)) + hollow * abs(sin(turned))) + max(9.0, hand * sideways + soft * 1.8);
+    p += out_ * hand * reach;
+
+    lane = gl_InstanceID;
+    place = vec3(hand * reach, u, angle > 0.0 && angle < PI * 0.5 ? r / ARM : 1.0);
+    shape = vec4(thick, cos(turned), sin(turned), hollow);
+    slope = vec4(turning, lean.y, lean.x, nearer);
+    way = vec4(along, out_);
+    fall = vec4(sideways, soft, now.w, song > 0.0 ? smoothstep(6.0, -6.0, u - head) : 1.0);
+    front = silk(lane);
+    back = silk(7 - lane);
+    vec2 at = (p - off) / size * 2.0 - 1.0;
+    gl_Position = vec4(at.x, -at.y, 0.0, 1.0);
+}
+"#
+
+const GROUND_FRAG: str = r#"#version 300 es
+// The wall behind the ribbons: almost black, a breath of light on it from the
+// lamp up to the left. While a song plays, its cover, far out of focus.
+precision highp float;
+uniform sampler2D cover;
+uniform float t, fade, warm;
+in vec2 place;
+out vec4 color;
+void main() {
+    vec2 far = (place - vec2(420.0, 60.0)) / vec2(1500.0, 1150.0);
+    vec3 c = vec3(0.036, 0.029, 0.029) + vec3(0.030, 0.026, 0.024) * exp(-dot(far, far) * 1.6);
+    if (fade > 0.0) {
+        float a = t * 6.2831853 / 90.0; // drifts slowly, by whole turns to the hour
+        vec2 uv = 0.5 + (place / vec2(3294.0, 1920.0) - 0.5) * 0.80 + 0.045 * vec2(sin(a), cos(a * 2.0)), r = vec2(0.055, 0.094);
+        vec3 b = (texture(cover, uv).rgb * 2.0 + texture(cover, uv + r).rgb + texture(cover, uv - r).rgb
+            + texture(cover, uv + vec2(r.x, -r.y)).rgb + texture(cover, uv - vec2(r.x, -r.y)).rgb) / 6.0;
+        float l = dot(b, vec3(0.3, 0.59, 0.11));
+        b = max(vec3(0.0), l + (b - l) * 1.35);
+        // However bright the cover is, its light stays low; darker toward the text below
+        float most = (0.105 + 0.03 * warm) * mix(1.0, 0.55, smoothstep(700.0, 1250.0, place.y));
+        c = mix(c, b * most / (0.22 + l) * smoothstep(0.0, 0.25, l + 0.08) + 0.016, fade);
+    }
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    color = vec4(c + grain / 255.0, 1.0);
+}
+"#
+
+const RIBBON_FRAG: str = r#"#version 300 es
+// Satin that is a little hollow across, so a turn never closes to a point: for
+// every pixel this finds where the line of sight meets the curved cloth, which
+// of its two sides that is, and how its threads lie to the light there.
+precision highp float;
+precision highp int;
+uniform float song, head, power, dim;
+uniform sampler2D yarn;
+in vec3 place;
+flat in int lane;
+in vec4 shape, slope, way, fall;
+flat in vec3 front, back;
+out vec4 color;
+
+const vec3 LAMP = vec3(-0.470, -0.590, 0.656), HALF = vec3(-0.258, -0.324, 0.910); // up to the left; and halfway from it to us
+const vec3 SKY = vec3(0.800, 0.180, 0.572), HALF2 = vec3(0.451, 0.102, 0.887);     // a cooler one to the right
+
+vec3 cloth(float s, float c, float n, float hollow, float fine) {
+    float thick = shape.x, bow = hollow * (1.0 - s * s);
+    // The two ways its surface runs: along its threads and across them
+    float x = s * c - bow * n, z = s * n + bow * c;
+    vec3 run = normalize(vec3(way.xy + way.zw * (slope.z - thick * z * slope.x), slope.y + thick * x * slope.x));
+    vec3 over = vec3(way.zw * (c + 2.0 * hollow * s * n), n - 2.0 * hollow * s * c);
+    vec3 up = normalize(cross(run, over));
+    bool face = up.z * (way.x * way.w - way.y * way.z) > 0.0;
+    if (up.z < 0.0) up = -up;
+    bool shows = c + 2.0 * hollow * s * n > 0.0;
+    vec3 dye = shows ? front : back;
+
+    // Threads: thousands lie side by side along it, each a little different, thicker and thinner on its way
+    float thread = s * thick * 0.95 / slope.w;
+    float rough = (texture(yarn, vec2(place.y / 5760.0, (thread + float(lane) * 23.0) / 64.0)).r - 0.5) * fine;
+    vec3 weft = normalize(over);
+    up = normalize(up + weft * rough * 0.16);
+
+    float lit = dot(up, LAMP), cool = dot(up, SKY), facing = max(up.z, 0.0);
+    float day = clamp(lit * 0.72 + 0.28, 0.0, 1.0); day *= day;
+    vec3 c3 = dye * (0.022 + 0.44 * day + 0.10 * max(0.0, cool) * vec3(0.7, 0.85, 1.25));
+    // What satin is known for: a sheen that lies across its threads and slides as it moves, broad, with a finer one in it
+    float lies = dot(run, HALF), a = max(0.0, 1.0 - lies * lies), open_ = smoothstep(0.35, 0.95, dot(up, HALF));
+    a *= a; a *= a; a *= a; a *= a;
+    float b = a * a; b *= b;
+    float lies2 = dot(run, HALF2), e = max(0.0, 1.0 - lies2 * lies2); e *= e; e *= e; e *= e; e *= smoothstep(0.55, 1.0, dot(up, HALF2));
+    float gloss = max(0.0, dot(up, HALF)); gloss *= gloss; gloss *= gloss; gloss *= gloss; gloss *= gloss;
+    c3 += (dye * 0.85 + 0.018) * 1.25 * a * open_ * (1.0 + 1.1 * rough);
+    c3 += (dye * 0.55 + 0.16) * 0.50 * b * gloss * (1.0 + 2.2 * rough);
+    c3 += (dye * 0.70 + vec3(0.012, 0.018, 0.034)) * 0.20 * e;
+    // Light through it where it turns away, and a soft edge of light where we see along it
+    c3 += dye * dye * 0.30 * max(0.0, -dot(up, LAMP) + 0.15);
+    float rim = 1.0 - facing; rim *= rim * rim;
+    c3 += (dye + 0.02) * 0.22 * rim;
+    // The hollow keeps some of the light out; the woven border is a little denser
+    c3 *= 1.0 - (shows ? 0.0 : 0.30 * (1.0 - s * s));
+    float border = smoothstep(3.6, 2.4, thick * (1.0 - abs(s))) * fine;
+    c3 *= 1.0 - 0.22 * border;
+    return c3;
+}
+
+void main() {
+    float thick = shape.x, c = shape.y, n = shape.z, hollow = shape.w, unit = 1.0 / sqrt(c * c + n * n);
+    c *= unit; n *= unit;
+    float x = place.x / thick, one = fwidth(place.x) / thick;
+    // From where to where it reaches: its two borders, or the back of the bow if that sticks out further
+    float A = hollow * n, turn = -c / (2.0 * A + (A < 0.0 ? -1e-5 : 1e-5)), from = -abs(c), to = abs(c);
+    if (abs(turn) < 1.0) { float far = -A - c * c / (4.0 * A + (A < 0.0 ? -1e-5 : 1e-5)); from = min(from, far); to = max(to, far); }
+    float outside = max(from - x, x - to), body = clamp(0.5 - outside / one, 0.0, 1.0);
+
+    // Its shadow on what lies behind: near and sharp while it lies low, wide and soft when lifted
+    float under = (max(from - x + fall.x / thick, x - fall.x / thick - to)) * thick;
+    float shadow = 0.72 * smoothstep(fall.y * 1.8, -fall.y * 0.9, under);
+    shadow = max(shadow, 0.34 * smoothstep(9.0, 0.0, outside * thick));
+    if (body <= 0.0) {
+        if (shadow <= 0.003) discard;
+        color = vec4(0.0, 0.0, 0.0, shadow);
+        return;
+    }
+    x = clamp(x, from, to);
+    // Where the line of sight meets it: x = s c - h (1 - s^2) n, solved for s; the nearer of the two if there are two
+    float C = -A - x, q = -0.5 * (c + (c < 0.0 ? -1.0 : 1.0) * sqrt(max(0.0, c * c - 4.0 * A * C)));
+    float s1 = C / (abs(q) < 1e-5 ? 1e-5 : q), s2 = abs(A) < 1e-4 ? 9.0 : q / A;
+    float z1 = s1 * n + hollow * (1.0 - s1 * s1) * c, z2 = s2 * n + hollow * (1.0 - s2 * s2) * c;
+    bool in1 = abs(s1) <= 1.0 + one, in2 = abs(s2) <= 1.0 + one;
+    float s = in1 && (!in2 || z1 >= z2) ? s1 : in2 ? s2 : s1, other = s == s1 ? s2 : s1;
+    float fine = clamp(1.6 - one * thick * 0.9 / max(0.15, abs(c)), 0.0, 1.0);
+    vec3 seen = cloth(clamp(s, -1.0, 1.0), c, n, hollow, fine);
+    if (in1 && in2) { // its near border crosses its far side here
+        float edge = clamp((1.0 - abs(s)) * max(0.05, abs(c + 2.0 * hollow * s * n)) / one + 0.5, 0.0, 1.0);
+        if (edge < 1.0) seen = mix(cloth(clamp(other, -1.0, 1.0), c, n, hollow, fine) * 0.55, seen, edge);
+    }
+
+    // What has not been played yet lies in half the light, up to one bright edge over all eight
+    seen *= mix(1.0, 0.30, (1.0 - fall.w) * song);
+    seen += seen * fall.z * 2.6 + (shape.y > 0.0 ? front : back) * min(fall.z, 1.5) * 0.22;
+    float here = abs(place.y - head) * place.z;
+    if (here < 160.0) seen += song * vec3(1.0, 0.92, 0.78) * (0.9 * smoothstep(4.5, 1.5, here) + 0.16 * exp(-here / 30.0) * fall.w);
+    seen *= power;
+    seen = seen * (1.0 + seen * 0.18) / (1.0 + seen); // bright light bends off, as on film
+    seen = sqrt(seen);
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+    seen += grain / 255.0;
+    color = vec4(seen * body, max(body, shadow)) * dim;
+}
+"#

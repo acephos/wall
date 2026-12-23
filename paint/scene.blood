@@ -1,0 +1,129 @@
+/// One screen's picture of the ribbons, from what the cloth and the music are at a moment.
+namespace paint
+
+const ROWS: i32 = 260
+
+struct Drawing { ground: u32, ribbon: u32, cloth: u32, cover: u32, yarn: u32, nodes: Vec<f32>, places: Vec<i32> }
+
+/// Which part of the wall's world a screen shows, in units, and how many points it has for that.
+@derive(Copy) struct Screen { x: f32, y: f32, w: f32, h: f32, from: f32, to: f32 }
+const TALL: Screen = Screen { x: 0.0, y: 0.0, w: 1080.0, h: 1920.0, from: -40.0, to: 880.0 }
+fn side(drop: f32) -> Screen { Screen { x: 1134.0, y: drop, w: 2160.0, h: 1215.0, from: 780.0, to: 3040.0 } }
+
+/// What the drawing needs to know besides the cloth.
+struct Mood { head: f32 = -99.0, tint: f32 = 0.0, fade: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0 }
+
+fn compiled(kind: u32, text: str) -> u32 needs { G, std.sys.Stdio } {
+    let s = G.shader(kind)
+    provide { std.mem.Arena } {
+        let c = try { std.ffi.CStr.from_str(text)? } catch { _ => c"" }
+        G.source(s, 1, Name { p: c.as_ptr() }, 0)
+    }
+    G.compile(s)
+    let ok = Int {}
+    G.shader_state(s, 0x8B81, mut ok)
+    if ok.v == 0 {
+        let log: Vec<u8> = std.Vec.filled(1000, 0)
+        let n = Int {}
+        G.shader_log(s, 1000, mut n, mut log)
+        std.sys.Stdio.eprintln("a drawing did not compile: ${try { std.text.from_utf8_slice(log[0..n.v.to_u64()])? } catch { _ => "?" }}")
+    }
+    s
+}
+fn joined(v: str, f: str) -> u32 needs { G, std.sys.Stdio } {
+    let p = G.program()
+    G.attach(p, compiled(0x8B31, v))
+    G.attach(p, compiled(0x8B30, f))
+    G.link(p)
+    let ok = Int {}
+    G.program_state(p, 0x8B82, mut ok)
+    if ok.v == 0 { std.sys.Stdio.eprintln("a drawing does not fit together") }
+    p
+}
+fn texture(format: u32, w: i32, h: i32, way: i32) -> u32 needs { G } {
+    let t = Id {}
+    G.textures(1, mut t)
+    G.bind_texture(0x0DE1, t.v)
+    G.storage(0x0DE1, 1, format, w, h)
+    G.texture_way(0x0DE1, 0x2800, way)
+    G.texture_way(0x0DE1, 0x2801, way)
+    G.texture_way(0x0DE1, 0x2802, 0x812F)
+    G.texture_way(0x0DE1, 0x2803, 0x812F)
+    t.v
+}
+
+fn new_drawing() -> Drawing needs { G, std.sys.Stdio } {
+    let ground = joined(GROUND_VERT, GROUND_FRAG)
+    let ribbon = joined(RIBBON_VERT, RIBBON_FRAG)
+    let cloth = texture(0x8814, 8, 160, 0x2600)  // floating point, four to a node
+    let cover = texture(0x8058, 64, 64, 0x2601)
+    let places: Vec<i32> = []
+    for n in [c"off", c"size", c"t", c"fade", c"warm", c"cover"] { places.push(G.uniform(ground, n)) }
+    for n in [c"off", c"size", c"span", c"t", c"open", c"song", c"head", c"tint", c"alarm", c"loud", c"rows", c"cloth", c"cover", c"power", c"dim", c"yarn"] { places.push(G.uniform(ribbon, n)) }
+    G.use_program(ground)
+    G.set_whole(places[5], 1)
+    G.use_program(ribbon)
+    G.set_whole(places[17], 0)
+    G.set_whole(places[18], 1)
+    G.set_whole(places[16], ROWS)
+    // How thick each of 64 threads is along its way: no two alike, and always the same
+    let spun: Vec<u8> = []
+    let x: u32 = 2463534242
+    for _ in 0..4096u64 { x = x ^ (x << 13); x = x ^ (x >> 17); x = x ^ (x << 5); spun.push((x >> 24).to_u8()) }
+    G.unit(0x84C2)
+    let yarn = texture(0x8229, 64, 64, 0x2601)
+    G.texture_way(0x0DE1, 0x2802, 0x2901)
+    G.texture_way(0x0DE1, 0x2803, 0x2901)
+    G.put_picture(0x0DE1, 0, 0, 0, 64, 64, 0x1903, 0x1401, spun)
+    G.set_whole(places[21], 2)
+    G.unit(0x84C1)
+    Drawing { ground, ribbon, cloth, cover, yarn, nodes: std.Vec.filled(ALL * 4, 0.0), places }
+}
+
+/// Hands the cloth to the graphics chip: once for each picture, whichever screens it is for.
+fn Drawing.lay(mut d: Drawing, s: Silk) needs { G } {
+    let k: u64 = 0
+    for i in 0..ALL {
+        d.nodes[k] = s.side.at[i]
+        d.nodes[k + 1] = s.lift.at[i]
+        d.nodes[k + 2] = s.turn.at[i]
+        // Where it moves fast toward us it catches light
+        let v = std.f32.abs(s.lift.speed[i]) * 0.0011 + std.f32.abs(s.side.speed[i]) * 0.0009
+        d.nodes[k + 3] = std.f32.min(1.0, v * v)
+        k += 4
+    }
+    G.unit(0x84C0)
+    G.bind_texture(0x0DE1, d.cloth)
+    G.put_nodes(0x0DE1, 0, 0, 0, 8, 160, 0x1908, 0x1406, d.nodes)
+    G.unit(0x84C1)
+    G.bind_texture(0x0DE1, d.cover)
+}
+
+fn Drawing.draw(d: Drawing, at: Screen, now: f64, m: Music, mood: Mood) needs { G } {
+    let t = (now / 1000.0 % 3600.0).to_f32()
+    let p = d.places
+    G.disable(0x0BE2)
+    G.use_program(d.ground)
+    G.set2(p[0], at.x, at.y)
+    G.set2(p[1], at.w, at.h)
+    G.set1(p[2], t)
+    G.set1(p[3], mood.fade)
+    G.set1(p[4], m.soft[0] * m.song)
+    G.draw(4, 0, 3)
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    G.use_program(d.ribbon)
+    G.set2(p[6], at.x, at.y)
+    G.set2(p[7], at.w, at.h)
+    G.set2(p[8], at.from, at.to)
+    G.set1(p[9], t)
+    G.set1(p[10], m.open)
+    G.set1(p[11], m.song)
+    G.set1(p[12], mood.head)
+    G.set1(p[13], mood.tint)
+    G.set1(p[14], mood.alarm)
+    G.set_list(p[15], 8, m.soft)
+    G.set1(p[19], mood.power)
+    G.set1(p[20], mood.dim)
+    G.draw_many(5, 0, ROWS * 2, LANES.to_i32())
+}

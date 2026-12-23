@@ -1,0 +1,8 @@
+Package {
+    name: "paint"
+    entry: "paint.main"
+    ffi: Ffi {
+        symbols: ["egl*", "gl*", "clock_gettime", "clock_nanosleep", "write"]
+        linux: Link { libs: ["EGL", "GLESv2"] }
+    }
+}

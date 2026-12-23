@@ -1,0 +1,160 @@
+/// The ribbons as cloth: eight long strips that hang still, are pulled back to
+/// where they belong, and carry every push along as a wave. Both computers work
+/// out all of them, from the same clock and the same music, in steps of one
+/// 240th of a second. Whatever each of them began with dies away within
+/// seconds, so they show the same without telling each other.
+namespace paint
+
+const LANES: u64 = 8
+const NODES: u64 = 160
+const ALL: u64 = 1280
+const STEP: f64 = 240.0 // steps in a second
+const GAP: f32 = 20.0   // between two nodes along a ribbon, in units of the wall
+const FROM: f32 = -60.0 // where the first one is
+const TURN: f32 = 561.0 // the middle of the corner
+
+// simd<f32, 8> below is eight numbers at once: one for each ribbon.
+const HEAVY: [f32; 8] = [0.10, 0.16, 0.34, 0.46, 0.56, 0.74, 0.88, 1.0] // 0 for the lightest, 1 for the heaviest
+const LANE: [f32; 8] = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+@inline fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+@inline fn eight(v: [f32], i: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(v, i * 8) }
+
+/// One way the ribbons can move: how far each node is, and how fast. The eight
+/// nodes that lie side by side follow each other, then the next eight along.
+struct Motion { at: Vec<f32>, speed: Vec<f32>, push: Vec<f32> }
+fn still() -> Motion { Motion { at: std.Vec.filled(ALL, 0.0), speed: std.Vec.filled(ALL, 0.0), push: std.Vec.filled(ALL, 0.0) } }
+
+/// How cloth answers, for a light one and what a heavy one adds: how fast a
+/// push runs along it, how hard it is pulled back, how stiff it is, how soon it rests.
+@derive(Copy) struct Weave { run: f32, runs: f32, back: f32, backs: f32, stiff: f32, stiffs: f32, rest: f32 }
+const LIFT: Weave = Weave { run: 1500.0, runs: -500.0, back: 5.6, backs: -1.4, stiff: 0.012, stiffs: 0.03, rest: 2.3 }
+const SIDE: Weave = Weave { run: 1750.0, runs: -450.0, back: 9.0, backs: -2.0, stiff: 0.008, stiffs: 0.02, rest: 3.0 }
+const SPIN: Weave = Weave { run: 1150.0, runs: -250.0, back: 4.4, backs: -0.8, stiff: 0.02, stiffs: 0.0, rest: 2.2 }
+
+struct Silk {
+    lift: Motion   // toward us
+    side: Motion   // away from the corner's middle
+    turn: Motion   // around its own middle, in radians
+    steps: i64 = 0 // how many have been taken since 1970
+    fresh: bool = true
+}
+fn new_silk() -> Silk { Silk { lift: still(), side: still(), turn: still() } }
+
+/// One step of one way to move: a wave on something stiff, held at its place and rubbing on the air.
+fn Motion.step(mut m: Motion, w: Weave) {
+    let dt = 1.0f32 / 240.0
+    let h = eight(HEAVY, 0)
+    let run = (all(w.run) + h * all(w.runs)) * all(1.0 / GAP)
+    let back = all(w.back) + h * all(w.backs)
+    let c = run * run * all(dt)
+    let k = back * back * all(dt)
+    let s = (all(w.stiff) + h * all(w.stiffs)) * all(1.0 / dt)
+    let two = all(2.0)
+    // What lies past both ends moves as the ends do, and rubs more: nothing comes back from there
+    let aa = eight(m.at, 0)
+    let a = aa
+    let here = aa
+    let b = eight(m.at, 1)
+    // How it bends at the node before, here and after
+    let bent = all(0.0)
+    let bend = a + b - here * two
+    for i in 0..NODES {
+        let bb = if i + 2 < NODES { eight(m.at, i + 2) } else { b }
+        let next = here + bb - b * two
+        let edge = if i < 8 { (8 - i).to_f32() } else if i + 9 > NODES { (i + 9 - NODES).to_f32() } else { 0.0 }
+        let v = (eight(m.speed, i) + c * bend - s * (bent + next - bend * two) - k * here + eight(m.push, i) * all(dt)) * all(1.0 - w.rest * dt - edge * 0.012)
+        v.store_slice(mut m.speed, i * 8)
+        a = here
+        here = b
+        b = bb
+        bent = bend
+        bend = next
+    }
+    for i in 0..NODES { (eight(m.at, i) + eight(m.speed, i) * all(dt)).store_slice(mut m.at, i * 8) }
+}
+
+/// A blow: speed given to one ribbon around one place, `wide` units to each side.
+fn Motion.strike(mut m: Motion, lane: u64, u: f32, wide: f32, speed: f32) {
+    let reach = (wide * 2.8 / GAP).to_i64() + 1
+    let mid = ((u - FROM) / GAP).to_i64()
+    for i in mid - reach..mid + reach + 1 {
+        if i < 0 || i >= NODES.to_i64() { continue }
+        let d = (FROM + i.to_f32() * GAP - u) / wide
+        m.speed[i.to_u64() * 8 + lane] += speed * std.f32.exp(-d * d)
+    }
+}
+
+/// A ripple that runs along the ribbons for as long as it is pushed: `turns` radians to a unit, `phase` for each of them.
+fn Motion.flutter(mut m: Motion, power: simd<f32, 8>, turns: f32, phase: f32, apart: f32) {
+    // A hand that goes around, a little further at each node
+    let c = all((turns * GAP).cos())
+    let s = all((turns * GAP).sin())
+    let x: [f32; 8] = [0.0; 8]
+    let y: [f32; 8] = [0.0; 8]
+    for l in 0..LANES { let a = turns * FROM - phase + l.to_f32() * apart; x[l] = a.cos(); y[l] = a.sin() }
+    let cos = eight(x, 0)
+    let sin = eight(y, 0)
+    for i in 0..NODES {
+        (eight(m.speed, i) + power * sin).store_slice(mut m.speed, i * 8)
+        let next = cos * c - sin * s
+        sin = sin * c + cos * s
+        cos = next
+    }
+}
+
+/// The air in the room. Slow swells wander along the ribbons, smaller folds
+/// ride on them, and now and then a gust crosses both walls. Each way to move
+/// has its own, so the light never takes the same path twice.
+fn Silk.breathe(mut s: Silk, t: f64, song: f32) {
+    let calm = 1.0f32 - 0.45 * song
+    // Each term is a whole number of turns in an hour, so nothing jumps when the hour does
+    let a = (t * 0.0713 % 1.0).to_f32() * TAU
+    let b = (t * 0.1181 % 1.0).to_f32() * TAU
+    let c = (t * 0.1897 % 1.0).to_f32() * TAU
+    let gust = (t / 23.0 % 1.0).to_f32() * 6400.0 - 1500.0
+    for lane in 0..LANES {
+        let l = lane.to_f32()
+        let h = HEAVY[lane]
+        let light = 1.2 - 0.5 * h
+        for i in 0..NODES {
+            let u = FROM + i.to_f32() * GAP
+            let far = (u - gust - l * 46.0) / 430.0
+            let blow = 1.6 * std.f32.exp(-far * far)
+            let swell = (u * 0.0031 - a + l * 0.7).sin() + 0.7 * (u * 0.0057 - b + l * 1.9).sin()
+            let fold = (u * (0.0131 - 0.004 * h) + c + l * 2.6 + 0.9 * (u * 0.0023 + a + l).sin()).sin()
+            let n = i * 8 + lane
+            s.lift.push[n] = calm * (420.0 * light * swell + (4300.0 + 2600.0 * blow) * fold)
+            s.side.push[n] = calm * light * (130.0 * swell + 150.0 * blow * fold)
+            s.turn.push[n] = calm * (3.0 * swell + (17.0 + 15.0 * blow) * (u * 0.0092 - b + l * 1.3 + 0.8 * (u * 0.0031 - c).sin()).sin())
+        }
+    }
+}
+
+const TAU: f32 = 6.2831855
+
+/// Takes every step up to `at` (milliseconds since 1970, by the clock both walls share).
+fn Silk.follow(mut s: Silk, at: f64, mut m: Music) {
+    let want = (at * STEP / 1000.0).to_i64()
+    // It was not shown, or this is the start: three seconds are enough for it to forget that
+    if s.fresh || want - s.steps > 720 || want < s.steps - 240 { s.steps = want - 720; s.fresh = false }
+    while s.steps < want {
+        s.steps += 1
+        let now = s.steps.to_f64() * 1000.0 / STEP
+        if s.steps % 24 == 0 { s.breathe(now / 1000.0, m.song) }
+        m.play(now, mut s)
+        s.lift.step(LIFT)
+        s.side.step(SIDE)
+        s.turn.step(SPIN)
+        // Air between them: one that swings out takes its neighbours along a little, and none gets past another
+        if s.steps % 2 == 0 {
+            for i in 0..NODES {
+                for n in i * 8..i * 8 + 7 {
+                    let d = s.side.at[n] - s.side.at[n + 1]
+                    let f = 0.05 * d + if d > 26.0 { 1.5 * (d - 26.0) } else if d < -26.0 { 1.5 * (d + 26.0) } else { 0.0 }
+                    s.side.speed[n] -= f
+                    s.side.speed[n + 1] += f
+                }
+            }
+        }
+    }
+}

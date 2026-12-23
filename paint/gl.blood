@@ -1,0 +1,60 @@
+/// The calls into the graphics driver. No address is taken or kept here.
+namespace paint
+
+@repr(C) struct Name { p: u64 }
+@repr(C) @derive(Copy) struct Word { v: u64 = 0 }
+@repr(C) @derive(Copy) struct Int { v: i32 = 0 }
+@repr(C) @derive(Copy) struct Id { v: u32 = 0 }
+@repr(C) @derive(Copy) struct Time { s: i64 = 0, ns: i64 = 0 }
+
+shareable extern service G {
+    fn display(kind: u32, native: u64, attrs: u64) -> u64 = "eglGetPlatformDisplay"
+    fn init(d: u64, mut major: Int, mut minor: Int) -> u32 = "eglInitialize"
+    fn api(a: u32) -> u32 = "eglBindAPI"
+    fn context(d: u64, config: u64, share: u64, @ptr attrs: [i32]) -> u64 = "eglCreateContext"
+    fn current(d: u64, draw: u64, read: u64, c: u64) -> u32 = "eglMakeCurrent"
+    fn egl_error() -> i32 = "eglGetError"
+
+    fn error() -> u32 = "glGetError"
+    fn shader(kind: u32) -> u32 = "glCreateShader"
+    fn source(s: u32, n: i32, text: Name, lengths: u64) = "glShaderSource"
+    fn compile(s: u32) = "glCompileShader"
+    fn shader_state(s: u32, what: u32, mut out: Int) = "glGetShaderiv"
+    fn shader_log(s: u32, room: i32, mut n: Int, @ptr mut out: [u8]) = "glGetShaderInfoLog"
+    fn program() -> u32 = "glCreateProgram"
+    fn attach(p: u32, s: u32) = "glAttachShader"
+    fn link(p: u32) = "glLinkProgram"
+    fn program_state(p: u32, what: u32, mut out: Int) = "glGetProgramiv"
+    fn use_program(p: u32) = "glUseProgram"
+    fn uniform(p: u32, name: std.ffi.CStr) -> i32 = "glGetUniformLocation"
+    fn set1(at: i32, v: f32) = "glUniform1f"
+    fn set2(at: i32, a: f32, b: f32) = "glUniform2f"
+    fn set4(at: i32, a: f32, b: f32, c: f32, d: f32) = "glUniform4f"
+    fn enable(what: u32) = "glEnable"
+    fn disable(what: u32) = "glDisable"
+    fn blend(a: u32, b: u32) = "glBlendFunc"
+    fn textures(n: i32, mut id: Id) = "glGenTextures"
+    fn bind_texture(kind: u32, id: u32) = "glBindTexture"
+    fn storage(kind: u32, levels: i32, format: u32, w: i32, h: i32) = "glTexStorage2D"
+    fn frames(n: i32, mut id: Id) = "glGenFramebuffers"
+    fn bind_frame(kind: u32, id: u32) = "glBindFramebuffer"
+    fn frame_texture(kind: u32, at: u32, t: u32, id: u32, level: i32) = "glFramebufferTexture2D"
+    fn unit(n: u32) = "glActiveTexture"
+    fn texture_way(kind: u32, what: u32, v: i32) = "glTexParameteri"
+    fn put_nodes(kind: u32, level: i32, x: i32, y: i32, w: i32, h: i32, format: u32, of: u32, @ptr data: [f32]) = "glTexSubImage2D"
+    fn put_picture(kind: u32, level: i32, x: i32, y: i32, w: i32, h: i32, format: u32, of: u32, @ptr data: [u8]) = "glTexSubImage2D"
+    fn draw_many(kind: u32, first: i32, n: i32, times: i32) = "glDrawArraysInstanced"
+    fn set_whole(at: i32, v: i32) = "glUniform1i"
+    fn set_list(at: i32, n: i32, @ptr v: [f32]) = "glUniform1fv"
+    fn blend_apart(a: u32, b: u32, c: u32, d: u32) = "glBlendFuncSeparate"
+    fn viewport(x: i32, y: i32, w: i32, h: i32) = "glViewport"
+    fn clear_color(r: f32, g: f32, b: f32, a: f32) = "glClearColor"
+    fn clear(bits: u32) = "glClear"
+    fn draw(kind: u32, first: i32, n: i32) = "glDrawArrays"
+    fn flush() = "glFlush"
+    fn finish() = "glFinish"
+    fn read(x: i32, y: i32, w: i32, h: i32, format: u32, kind: u32, @ptr mut out: [u8]) = "glReadPixels"
+    fn put_out(fd: i32, data: [u8]) -> i64 = "write"
+    fn clock(id: i32, mut out: Time) -> i32 = "clock_gettime"
+    fn sleep(id: i32, flags: i32, to: Time, rest: u64) -> i32 = "clock_nanosleep"
+}

@@ -1,0 +1,115 @@
+/// What the music does to the ribbons. The ear on the main computer hears it and
+/// names the moment of every sound; each wall gives the cloth its blow when that
+/// moment comes to the room.
+namespace paint
+
+@derive(Copy) struct Beat { at: f64 = 0.0, v: [f32; 13] }
+@derive(Copy) struct Blow { at: f64, kind: u8, power: f32, place: f32 }
+
+const DRUM: u8 = 0
+const NOTE: u8 = 1
+const SHARP: u8 = 2
+const CLAP: u8 = 3
+
+struct Music {
+    heard: Vec<Beat>
+    blows: Vec<Blow>
+    bands: [f32; 8] // the eight bands as they sound now, the bass first
+    soft: [f32; 8]  // the same, followed softly
+    song: f32 = 0.0 // 1 while music plays, on its way there in between
+    open: f32 = 0.0 // 1 while they make room for the words
+    voice: f32 = 0.0
+    usual: f32 = 0.3
+    press: Vec<f32> // how much of the bass each place along the ribbons feels
+}
+fn new_music() -> Music {
+    let press: Vec<f32> = []
+    for i in 0..NODES { let d = (FROM + i.to_f32() * GAP - TURN) / 900.0; press.push(0.45 + 0.75 * std.f32.exp(-d * d)) }
+    Music { heard: [], blows: [], bands: [0.0; 8], soft: [0.0; 8], press }
+}
+
+fn without<T>(mut v: Vec<T>, i: u64) { let _ = try { std.Option.Some(v.remove(i)?) } catch { _ => .None } }
+
+/// A number from 0 to 1 that both walls draw alike from the moment of a sound.
+fn dice(at: f64, by: i64) -> f32 { ((at.to_i64() * by % 9973).to_f32()) / 9973.0 }
+
+fn Music.hear(mut m: Music, b: Beat) {
+    m.heard.push(b)
+    if m.heard.len() > 90 { without(mut m.heard, 0) }
+    if b.v[8] > 0.0 { m.blows.push(Blow { at: b.at, kind: DRUM, power: b.v[8], place: 0.0 }) }
+    if b.v[9] > 0.0 { m.blows.push(Blow { at: b.at, kind: NOTE, power: b.v[9], place: b.v[11] }) }
+    if b.v[10] > 0.0 { m.blows.push(Blow { at: b.at, kind: SHARP, power: b.v[10], place: dice(b.at, 7919) }) }
+    if b.v[12] > 0.0 { m.blows.push(Blow { at: b.at, kind: CLAP, power: b.v[12], place: dice(b.at, 6151) }) }
+}
+
+/// One step of the song at `now`.
+fn Music.play(mut m: Music, now: f64, mut s: Silk) {
+    while m.heard.len() > 1 && m.heard[1].at <= now { without(mut m.heard, 0) }
+    let live = m.heard.len() > 0 && m.heard[0].at <= now && now - m.heard[0].at < 300.0
+    for i in 0..8u64 {
+        let want = 0.0f32
+        if live {
+            want = m.heard[0].v[i]
+            if m.heard.len() > 1 { want += (m.heard[1].v[i] - want) * ((now - m.heard[0].at) / std.f64.max(1.0, m.heard[1].at - m.heard[0].at)).to_f32() }
+        }
+        m.bands[i] += (want - m.bands[i]) * if live { 1.0 } else { 0.03 }
+        m.soft[i] += (m.bands[i] - m.soft[i]) * if m.bands[i] > m.soft[i] { 0.05 } else { 0.012 }
+    }
+    let sung = (m.bands[3] + m.bands[4] + m.bands[5]) / 3.0
+    m.usual += (sung - m.usual) * 0.0033
+    let want = std.f32.clamp((sung - m.usual * 0.5) / std.f32.max(0.12, m.usual) * 0.7, 0.0, 1.0)
+    m.voice += (want - m.voice) * if want > m.voice { 0.24 } else { 0.07 }
+
+    if m.song > 0.01 {
+        let t = (now / 1000.0 % 600.0).to_f32()
+        // The bass leans on the heavy ones, most at the corner, where they turn
+        let lean = m.song * (m.soft[0] * 0.75 + m.soft[1] * 0.45) * 2.4
+        let h = eight(HEAVY, 0) * eight([0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], 0) * all(lean)
+        for i in 0..NODES { (eight(s.lift.speed, i) + h * all(m.press[i])).store_slice(mut s.lift.speed, i * 8) }
+        // The light ones flutter with what is high; beside the words, two tremble with the voice
+        let f = m.song * (m.soft[6] * 0.5 + m.soft[7] * 0.6)
+        let v = m.song * m.open * m.voice * 1.5
+        let light = eight([1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0) * all(f)
+        s.side.flutter(light * all(4.4), 0.034, t * 27.0, 2.1)
+        s.turn.flutter(light * all(0.16), 0.017, t * 19.0, 1.4)
+        if v > 0.0 { s.side.flutter(eight([0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0], 0) * all(v), 0.015, t * 14.0, 3.0) }
+    }
+
+    let i: u64 = 0
+    while i < m.blows.len() {
+        let b = m.blows[i]
+        if b.at > now { i += 1; continue }
+        without(mut m.blows, i)
+        if now - b.at > 400.0 { continue }
+        let p = b.power * m.song
+        if b.kind == DRUM {
+            // It lands on the corner and runs out along both walls; all of them feel the floor
+            for lane in 0..LANES {
+                let h = HEAVY[lane]
+                s.lift.strike(lane, TURN, 170.0, p * (700.0 + 3000.0 * h))
+                s.side.strike(lane, TURN, 150.0, p * (120.0 + 420.0 * h) * if lane < 4 { -0.7 } else { 1.0 })
+                s.turn.strike(lane, TURN, 150.0, p * (2.5 + 4.5 * h) * if lane % 2 == 0 { 1.0 } else { -1.0 })
+                for n in 0..NODES { s.lift.speed[n * 8 + lane] += p * 150.0 * h }
+            }
+        } else if b.kind == NOTE {
+            // It plucks the string of its third of the scale, low at the top, high at the far end
+            let third = std.num.min(2, (b.place * 3.0).to_u64())
+            let lane = 4 - third
+            let u = 140.0 + 2710.0 * b.place
+            let way: f32 = if dice(b.at, 104729) > 0.5 { 1.0 } else { -1.0 }
+            s.side.strike(lane, u, 66.0, p * way * 760.0)
+            s.lift.strike(lane, u, 80.0, p * 1100.0)
+            s.turn.strike(lane, u + 60.0, 70.0, p * way * 11.0)
+        } else if b.kind == SHARP {
+            for lane in 0..2u64 {
+                let u = 120.0 + 2800.0 * dice(b.at + lane.to_f64() * 31.0, 7919)
+                for k in 0..4u64 { s.side.strike(lane, u + k.to_f32() * 46.0, 24.0, p * 330.0 * if k % 2 == 0 { 1.0 } else { -1.0 }) }
+                s.turn.strike(lane, u + 70.0, 90.0, p * 5.0)
+            }
+        } else {
+            // A clap wrings all of them around one place, one after the other
+            let u = 150.0 + 2700.0 * b.place
+            for lane in 0..LANES { s.turn.strike(lane, u + 34.0 * (lane.to_f32() - 3.5), 150.0, p * 15.0 * if lane % 2 == 0 { 1.0 } else { -1.0 }) }
+        }
+    }
+}
