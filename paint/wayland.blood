@@ -3,12 +3,17 @@
 namespace paint
 
 struct Monitor { id: u32, name: str }
-struct Picture { bo: u64, id: u32 }
+/// `mark` is written on the picture itself: the driver now and then throws one away and makes another at the same
+/// address, and that one must not pass for the old one, which would then be shown again and again.
+struct Picture { bo: u64, id: u32, mark: u64, last: u64 }
 
 struct Desk {
     fd: i32
     letter: u64 // memory that a message with a file in it is laid out in
     next: u32 = 2
+    spare: Vec<u32>    // numbers the desktop is done with
+    marks: u64 = 0     // pictures handed over for the first time
+    count: u64 = 0     // pictures shown
     out: Vec<u8>
     heard: Vec<u8>
     registry: u32 = 0
@@ -49,7 +54,12 @@ fn text_at(v: [u8], i: u64) -> str {
     try { std.text.from_utf8_slice(v[i + 4..i + 3 + n])? } catch { _ => "" }
 }
 
-fn Desk.id(mut d: Desk) -> u32 { d.next += 1; d.next - 1 }
+/// A number for something new: one that is free again, so the desktop's list of them stays short.
+fn Desk.id(mut d: Desk) -> u32 {
+    if d.spare.len() > 0 { let i = d.spare.len() - 1; let id = d.spare[i]; without(mut d.spare, i); return id }
+    d.next += 1
+    d.next - 1
+}
 
 /// One message: to whom, which, and what.
 fn Desk.say(mut d: Desk, to: u32, what: u32, words: [u32]) {
@@ -86,7 +96,7 @@ fn new_desk() -> Option<Desk> needs { G, std.sys.Env } {
     let to: Vec<u8> = [1, 0]
     put_word(mut to, path)
     if G.connect(fd, to, to.len().to_u32()) != 0 { return .None }
-    let d = Desk { fd, letter: G.room(1, 4096), out: [], heard: [], monitors: [], pictures: [], ways: [], freed: [], size: (0, 0) }
+    let d = Desk { fd, letter: G.room(1, 4096), out: [], heard: [], monitors: [], pictures: [], ways: [], freed: [], spare: [], size: (0, 0) }
     d.registry = d.id()
     d.say(1, 1, [d.registry])
     d.settle()
@@ -136,7 +146,7 @@ fn Desk.listen(mut d: Desk) needs { G } {
 
 fn Desk.take(mut d: Desk, from: u32, what: u32, v: [u8]) {
     if from == 1 {
-        if what == 0 { d.why = text_at(v, 8); d.over = true }
+        if what == 0 { d.why = text_at(v, 8); d.over = true } else { d.spare.push(at32(v, 0)) }
     } else if from == d.registry {
         if what == 0 {
             let kind = text_at(v, 4)
@@ -205,7 +215,19 @@ fn Desk.cover(mut d: Desk, monitor: str) -> bool needs { G } {
 /// Hands over the picture in `bo`; `part` is what changed in it.
 fn Desk.show(mut d: Desk, bo: u64, part: (i32, i32, i32, i32)) needs { G } {
     let id: u32 = 0
-    for p in d.pictures { if p.bo == bo { id = p.id } }
+    let mark = G.gbm_marked(bo)
+    d.count += 1
+    let i: u64 = 0
+    while i < d.pictures.len() {
+        if mark != 0 && d.pictures[i].mark == mark { id = d.pictures[i].id; d.pictures[i].last = d.count }
+        else if d.pictures[i].bo == bo || d.pictures[i].last + 120 < d.count { // gone, or not needed for seconds
+            let old = d.pictures[i].id
+            d.say(old, 0, [])
+            without(mut d.pictures, i)
+            continue
+        }
+        i += 1
+    }
     let (w, h) = d.size
     if id == 0 {
         // Only what it said it can read, and asked first: a picture it could not read has closed a desktop (24 December 2026)
@@ -230,7 +252,9 @@ fn Desk.show(mut d: Desk, bo: u64, part: (i32, i32, i32, i32)) needs { G } {
         if d.over { return }
         id = d.made
         d.say(pack, 0, [])
-        d.pictures.push(Picture { bo, id })
+        d.marks += 1
+        G.gbm_mark(bo, d.marks, 0)
+        d.pictures.push(Picture { bo, id, mark: d.marks, last: d.count })
     }
     let told = d.id()
     d.say(d.times, 1, [d.surface, told])

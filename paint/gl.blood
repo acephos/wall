@@ -75,6 +75,8 @@ shareable extern service G {
     fn gbm_front(s: u64) -> u64 = "gbm_surface_lock_front_buffer"
     fn gbm_release(s: u64, b: u64) = "gbm_surface_release_buffer"
     fn gbm_modifier(b: u64) -> u64 = "gbm_bo_get_modifier"
+    fn gbm_mark(b: u64, mark: u64, gone: u64) = "gbm_bo_set_user_data" // a number of ours that goes with the picture
+    fn gbm_marked(b: u64) -> u64 = "gbm_bo_get_user_data"
 
     // The system
     fn open(@ptr path: [u8], flags: i32) -> i32 = "open"
