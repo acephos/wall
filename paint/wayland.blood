@@ -21,6 +21,9 @@ struct Desk {
     asked: u32 = 0     // the answer to this one is still to come
     monitors: Vec<Monitor>
     pictures: Vec<Picture>
+    ways: Vec<u64>     // how a picture may lie in memory for it to be able to read it
+    pack: u32 = 0      // a picture it is still making up its mind about
+    made: u32 = 0      // and what it calls that one, once it takes it
     freed: Vec<u64>    // pictures it does not need any longer
     size: (i32, i32)
     ready: bool = false
@@ -83,7 +86,7 @@ fn new_desk() -> Option<Desk> needs { G, std.sys.Env } {
     let to: Vec<u8> = [1, 0]
     put_word(mut to, path)
     if G.connect(fd, to, to.len().to_u32()) != 0 { return .None }
-    let d = Desk { fd, letter: G.room(1, 4096), out: [], heard: [], monitors: [], pictures: [], freed: [], size: (0, 0) }
+    let d = Desk { fd, letter: G.room(1, 4096), out: [], heard: [], monitors: [], pictures: [], ways: [], freed: [], size: (0, 0) }
     d.registry = d.id()
     d.say(1, 1, [d.registry])
     d.settle()
@@ -145,6 +148,11 @@ fn Desk.take(mut d: Desk, from: u32, what: u32, v: [u8]) {
             else if kind == "wl_output" { let id = d.bind(name, kind, 4); d.monitors.push(Monitor { id, name: "" }) }
         }
     } else if from == d.asked { d.asked = 0 }
+    else if from == d.dmabuf { if what == 1 && at32(v, 0) == 0x34325258 { d.ways.push((at32(v, 4).to_u64() << 32) | at32(v, 8).to_u64()) } }
+    else if from == d.pack {
+        d.pack = 0
+        if what == 0 { d.made = at32(v, 0) } else { d.why = "it cannot read this chip's pictures"; d.over = true }
+    }
     else if from == d.layer {
         if what == 0 {
             d.size = (at32(v, 4).to_i32(), at32(v, 8).to_i32())
@@ -200,16 +208,27 @@ fn Desk.show(mut d: Desk, bo: u64, part: (i32, i32, i32, i32)) needs { G } {
     for p in d.pictures { if p.bo == bo { id = p.id } }
     let (w, h) = d.size
     if id == 0 {
+        // Only what it said it can read, and asked first: a picture it could not read has closed a desktop (24 December 2026)
+        let how = G.gbm_modifier(bo)
+        let known = false
+        for w in d.ways { if w == how { known = true } }
+        if !known { d.why = "it does not know how this chip's pictures lie"; d.over = true; return }
         let pack = d.id()
         d.say(d.dmabuf, 1, [pack])
         d.send()
-        let file = G.gbm_fd(bo)
-        let how = G.gbm_modifier(bo)
-        d.say(pack, 1, [0u32, 0, G.gbm_stride(bo), (how >> 32).to_u32(), (how & 0xffffffff).to_u32()])
-        d.send_with(file)
-        let _ = G.close(file)
-        id = d.id()
-        d.say(pack, 3, [id, w.to_u32(), h.to_u32(), 0x34325258u32, 0])
+        for i in 0..G.gbm_planes(bo) {
+            let file = G.gbm_plane_fd(bo, i)
+            d.say(pack, 1, [i.to_u32(), G.gbm_plane_from(bo, i), G.gbm_plane_stride(bo, i), (how >> 32).to_u32(), (how & 0xffffffff).to_u32()])
+            d.send_with(file)
+            let _ = G.close(file)
+        }
+        d.pack = pack
+        d.made = 0
+        d.say(pack, 2, [w.to_u32(), h.to_u32(), 0x34325258u32, 0])
+        d.send()
+        while d.pack != 0 && !d.over { d.listen() }
+        if d.over { return }
+        id = d.made
         d.say(pack, 0, [])
         d.pictures.push(Picture { bo, id })
     }

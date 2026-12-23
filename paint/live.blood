@@ -118,7 +118,8 @@ fn wall(args: Vec<str>) -> u8 needs { G, std.sys.Env, std.sys.Fs, std.sys.Stdio 
     let _ = G.configs(d, [0x3033, 4, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038], mut kinds, 64, mut n)
     let kind: u64 = 0
     for k in kinds[0..n.v.to_u64()] { let v = Int {}; let _ = G.config_is(d, k, 0x302E, mut v); if kind == 0 && v.v == 0x34325258 { kind = k } }
-    let pool = G.gbm_surface(maker, w.to_u32(), h.to_u32(), 0x34325258, 5)
+    let pool = G.gbm_surface(maker, w.to_u32(), h.to_u32(), 0x34325258, desk.ways, desk.ways.len().to_u32(), 4)
+    if pool == 0 { std.sys.Stdio.eprintln("the desktop and this chip have no way in common"); return 1 }
     let c = G.context(d, kind, 0, [0x3098, 3, 0x3038])
     let glass = G.window(d, kind, pool, 0)
     if G.current(d, glass, glass, c) == 0 { std.sys.Stdio.eprintln("no drawing here ${G.egl_error()}"); return 1 }
@@ -201,7 +202,7 @@ fn wall(args: Vec<str>) -> u8 needs { G, std.sys.Env, std.sys.Fs, std.sys.Stdio 
         drawing.draw(screen, seen, music, Mood { head: (t.head + t.per * (seen - t.since)).to_f32(), tint: t.tint.at, fade: t.tint.at, alarm: t.alarm.at, ground })
         let _ = G.swap(d, glass)
         desk.show(G.gbm_front(pool), if whole { (0, 0, w, h) } else { (bx, 0, w - bx, bh) })
-        if !up { up = true; let _ = G.put_out(1, [117, 112, 10]) }
+        if !up && !desk.over { up = true; let _ = G.put_out(1, [117, 112, 10]) }
 
         // The next one a whole number of the monitor's pictures later, counted from one that was really shown
         let step = std.f64.max(1.0, std.f64.round(1000.0 / t.rate / beat)) * beat

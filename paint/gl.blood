@@ -66,12 +66,14 @@ shareable extern service G {
 
     // Memory both we and the screen's owner can use: gbm
     fn gbm(fd: i32) -> u64 = "gbm_create_device"
-    fn gbm_surface(d: u64, w: u32, h: u32, format: u32, use_: u32) -> u64 = "gbm_surface_create"
+    fn gbm_surface(d: u64, w: u32, h: u32, format: u32, @ptr ways: [u64], n: u32, use_: u32) -> u64 = "gbm_surface_create_with_modifiers2"
+    fn gbm_planes(b: u64) -> i32 = "gbm_bo_get_plane_count"
+    fn gbm_plane_fd(b: u64, plane: i32) -> i32 = "gbm_bo_get_fd_for_plane"
+    fn gbm_plane_stride(b: u64, plane: i32) -> u32 = "gbm_bo_get_stride_for_plane"
+    fn gbm_plane_from(b: u64, plane: i32) -> u32 = "gbm_bo_get_offset"
     fn gbm_free(s: u64) -> i32 = "gbm_surface_has_free_buffers"
     fn gbm_front(s: u64) -> u64 = "gbm_surface_lock_front_buffer"
     fn gbm_release(s: u64, b: u64) = "gbm_surface_release_buffer"
-    fn gbm_fd(b: u64) -> i32 = "gbm_bo_get_fd"
-    fn gbm_stride(b: u64) -> u32 = "gbm_bo_get_stride"
     fn gbm_modifier(b: u64) -> u64 = "gbm_bo_get_modifier"
 
     // The system
