@@ -29,11 +29,6 @@ fn Val.words(v: Val, name: str) -> Vec<str> {
     for x in v.items(name) { out.push(if x.kind == 'l' { x.part(0) } else { x.s.clone() }) }
     out
 }
-fn Val.pairs(v: Val, name: str) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    for x in v.items(name) { out.push((x.name.clone(), x.s.clone())) }
-    out
-}
 
 struct Eyes { b: [u8], at: u64 = 0, bad: bool = false, from: u64 = 0, to: u64 = 0 }
 

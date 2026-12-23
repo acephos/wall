@@ -12,7 +12,6 @@ namespace wall
 @repr(C) @derive(Copy) struct Signals { w: [u64; 16] }
 @repr(C) @derive(Copy) struct Actions { w: [u64; 12] }
 @repr(C) @derive(Copy) struct Attributes { w: [u64; 44] }
-@repr(C) @derive(Copy) struct Clock { w: [i64; 32] }
 @repr(C) @derive(Copy) struct Day {
     sec: i32 = 0, min: i32 = 0, hour: i32 = 0, day: i32 = 0, month: i32 = 0, year: i32 = 0
     weekday: i32 = 0, yearday: i32 = 0, summer: i32 = -1, pad: i32 = 0, offset: i64 = 0, zone: u64 = 0
@@ -25,42 +24,28 @@ shareable extern service C {
     fn read(fd: i32, mut buf: [u8]) -> i64 = "read"
     fn pread(fd: i32, mut buf: [u8], at: i64) -> i64 = "pread"
     fn write(fd: i32, buf: [u8]) -> i64 = "write"
-    fn fsync(fd: i32) -> i32 = "fsync"
-    fn sync() = "sync"
     fn poll(mut fds: Fds, n: u64, ms: i32) -> i32 = "poll"
     fn stat(@ptr path: [u8], mut out: Stat) -> i32 = "stat"
     fn statvfs(@ptr path: [u8], mut out: Space) -> i32 = "statvfs"
     fn rename(@ptr from: [u8], @ptr to: [u8]) -> i32 = "rename"
     fn unlink(@ptr path: [u8]) -> i32 = "unlink"
     fn mkdir(@ptr path: [u8], mode: u32) -> i32 = "mkdir"
-    fn rmdir(@ptr path: [u8]) -> i32 = "rmdir"
-    fn readlink(@ptr path: [u8], mut out: [u8]) -> i64 = "readlink"
     fn realpath(@ptr path: [u8], @ptr mut out: [u8]) -> u64 = "realpath"
     fn access(@ptr path: [u8], how: i32) -> i32 = "access"
-    fn chmod(@ptr path: [u8], mode: u32) -> i32 = "chmod"
-    fn mkfifo(@ptr path: [u8], mode: u32) -> i32 = "mkfifo"
-    fn flock(fd: i32, how: i32) -> i32 = "flock"
     fn list(fd: i32, mut buf: [u8]) -> i64 = "getdents64"
     fn clock(id: i32, mut out: Time) -> i32 = "clock_gettime"
     fn local(at: Word, mut out: Day) -> u64 = "localtime_r"
     fn utc(at: Word, mut out: Day) -> u64 = "gmtime_r"
     fn unlocal(mut day: Day) -> i64 = "mktime"
-    fn adjust(mut c: Clock) -> i32 = "adjtimex"
     fn sysconf(name: i32) -> i64 = "sysconf"
-    fn exit(code: i32) = "_exit"
     fn uid() -> u32 = "getuid"
     fn pid() -> i32 = "getpid"
-    fn random(mut buf: [u8], flags: u32) -> i64 = "getrandom"
-    fn columns(fd: i32, what: u64, mut out: Word) -> i32 = "ioctl"
 
     fn ear(flags: i32) -> i32 = "inotify_init1"
     fn listen_at(ear: i32, @ptr path: [u8], what: u32) -> i32 = "inotify_add_watch"
     fn pidfd(pid: i32, flags: u32) -> i32 = "pidfd_open"
     fn waitpid(pid: i32, mut status: Int, options: i32) -> i32 = "waitpid"
     fn kill(pid: i32, signal: i32) -> i32 = "kill"
-    fn hold_signals(how: i32, set: Signals, old: u64) -> i32 = "sigprocmask"
-    fn ignore(signal: i32, how: u64) -> u64 = "signal"
-    fn signals(fd: i32, set: Signals, flags: i32) -> i32 = "signalfd"
     fn pipe(mut ends: Pair, flags: i32) -> i32 = "pipe2"
 
     fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"
@@ -70,8 +55,6 @@ shareable extern service C {
     fn accept(fd: i32, mut from: Address, mut len: Int, flags: i32) -> i32 = "accept4"
     fn send(fd: i32, buf: [u8], flags: i32) -> i64 = "send"
     fn recv(fd: i32, mut buf: [u8], flags: i32) -> i64 = "recv"
-    fn send_to(fd: i32, buf: [u8], flags: i32, to: Address, len: u32) -> i64 = "sendto"
-    fn recv_from(fd: i32, mut buf: [u8], flags: i32, mut from: Address, mut len: Int) -> i64 = "recvfrom"
     fn set(fd: i32, level: i32, name: i32, value: Time, len: u32) -> i32 = "setsockopt"
 
     fn actions(mut a: Actions) -> i32 = "posix_spawn_file_actions_init"
@@ -84,16 +67,11 @@ shareable extern service C {
     fn attribute_mask(mut a: Attributes, set: Signals) -> i32 = "posix_spawnattr_setsigmask"
     fn attribute_default(mut a: Attributes, set: Signals) -> i32 = "posix_spawnattr_setsigdefault"
     fn spawn(mut pid: Int, @ptr path: [u8], a: Actions, b: Attributes, @ptr argv: [u64], @ptr envp: [u64]) -> i32 = "posix_spawnp"
-    fn become(@ptr path: [u8], @ptr argv: [u64]) -> i32 = "execvp"
 }
 
 const READ: i32 = 0x80000 // O_RDONLY | O_CLOEXEC
 const FRESH: i32 = 0x80241 // O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC
-const APPEND: i32 = 0x80441
-const HUP: i32 = 1
-const INT: i32 = 2
 const KILL: i32 = 9
-const TERM: i32 = 15
 
 /// `s` the way C wants its text: closed by a zero.
 fn z(s: str) -> str { "$s\0" }
@@ -168,7 +146,6 @@ fn replace(path: str, words: str) -> bool needs { C } {
 }
 
 fn is_there(path: str) -> bool needs { C } { C.access(z(path), 0) == 0 }
-fn is_dir(path: str) -> bool needs { C } { let s = Stat { w: [0; 18] }; C.stat(z(path), mut s) == 0 && (s.w[3] & 0xF000) == 0x4000 }
 /// When it was last written, in ms; 0 if there is no such file.
 fn written(path: str) -> i64 needs { C } { let s = Stat { w: [0; 18] }; if C.stat(z(path), mut s) == 0 { s.w[11] * 1000 + s.w[12] / 1000000 } else { 0 } }
 fn removed(path: str) -> bool needs { C } { C.unlink(z(path)) == 0 }
@@ -188,12 +165,6 @@ fn real(path: str) -> str needs { C } {
     let n: u64 = 0
     while n < 4096 && buf[n] != 0 { n += 1 }
     std.text.from_utf8_slice(buf[0..n]) ?? path.clone()
-}
-
-fn link_at(path: str) -> str needs { C } {
-    let buf: [u8; 4096] = [0; 4096]
-    let n = C.readlink(z(path), mut buf)
-    if n <= 0 { "" } else { std.text.from_utf8_slice(buf[0..n.to_u64()]) ?? "" }
 }
 
 /// What lies in a folder, in order of name.
@@ -222,20 +193,6 @@ fn unsorted(dir: str) -> Vec<str> needs { C } {
     }
     C.close(fd)
     out
-}
-
-/// Paths `dir/NAME/tail` for every NAME that begins so.
-fn paths(dir: str, begins: str, tail: str) -> Vec<str> needs { C } {
-    let out: Vec<str> = []
-    for n in names(dir) { if n.starts_with(begins) { let p = "$dir/$n$tail"; if tail.is_empty() || is_there(p) { out.push(p) } } }
-    out
-}
-
-/// Waits its turn for `path`, and holds it until `C.close`.
-fn hold(path: str) -> i32 needs { C } {
-    let fd = C.open(z(path), 0x80042, 0x1A4)
-    if fd >= 0 { C.flock(fd, 2); () }
-    fd
 }
 
 // ---------------------------------------------------------------- sockets

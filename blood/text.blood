@@ -27,14 +27,6 @@ fn signed(b: [u8], mut at: u64) -> Option<i64> {
 
 fn whole_of(s: str) -> i64 { let at: u64 = 0; signed(s, mut at) ?? 0 }
 
-/// All of `s` as a number, None if there is anything else in it.
-fn only_number(s: str) -> Option<i64> {
-    let b: [u8] = s
-    if b.len() == 0 || b.len() > 18 { return .None }
-    for i in 0..b.len() { if !is_digit(b[i]) { return .None } }
-    .Some(whole_of(s))
-}
-
 /// A number with a point in thousandths: "0.35" is 350.
 fn milli(b: [u8]) -> i64 {
     let at: u64 = 0
@@ -88,7 +80,6 @@ fn above(path: str) -> str {
 fn below(path: str, top: str) -> str { if path == top { "." } else if path.starts_with("$top/") { path[top.len() + 1..path.len()].clone() } else { path.clone() } }
 
 fn begun(s: str, n: u64) -> str { if s.len() <= n { s.clone() } else { s[0..s.floor_char_boundary(n)].clone() } }
-fn ending(s: str, n: u64) -> str { if s.len() <= n { s.clone() } else { let i = s.len() - n; while !s.is_char_boundary(i) { i += 1 }; s[i..s.len()].clone() } }
 
 /// Whether `name` fits `pattern`, where * stands for anything and | parts one from the next.
 fn fits(name: str, pattern: str) -> bool {
@@ -111,20 +102,6 @@ fn fits_one(name: str, pattern: str) -> bool {
     true
 }
 
-fn in_word(c: u8) -> bool { is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
-
-/// Whether `s` holds `w` as a word of its own.
-fn has_word(s: str, w: str) -> bool {
-    let b: [u8] = s
-    let at: u64 = 0
-    while std.text.find_sub_in(s, at, s.len(), w) is .Some(i) {
-        let end = i + w.len()
-        if (i == 0 || !in_word(b[i - 1])) && (end == b.len() || !in_word(b[end])) { return true }
-        at = i + 1
-    }
-    false
-}
-
 /// What stands between two marks, "" if they aren't there.
 fn between(s: str, from: str, to: str) -> str {
     let .Some(i) = std.text.find_sub_in(s, 0, s.len(), from) else { return "" }
@@ -141,23 +118,6 @@ fn named(s: str, name: str) -> Option<i64> {
 }
 
 fn words_of(s: str) -> Vec<str> { std.text.split_whitespace(s) }
-
-/// A word as the shell takes it whole.
-fn shelled(w: str) -> str {
-    let b: [u8] = w
-    let easy = !w.is_empty()
-    for i in 0..b.len() {
-        let c = b[i]
-        if !(in_word(c) || c == '@' || c == '%' || c == '+' || c == '=' || c == ':' || c == ',' || c == '.' || c == '/' || c == '-') { easy = false; break }
-    }
-    if easy { w.clone() } else { "'${w.replace("'", "'\"'\"'")}'" }
-}
-
-fn shell_line(words: [str]) -> str {
-    let out = ""
-    for w in words { if !out.is_empty() { out.push(" ") }; out.push(shelled(w)) }
-    out
-}
 
 // ---------------------------------------------------------------- JSON
 
@@ -195,15 +155,8 @@ fn next(mut out: std.bytes.Bytes) {
 fn key(mut out: std.bytes.Bytes, name: str) { next(mut out); quote(mut out, name); out.push_byte(':') }
 fn num(mut out: std.bytes.Bytes, name: str, n: i64) { key(mut out, name); out.push_i64(n) }
 fn text(mut out: std.bytes.Bytes, name: str, s: str) { key(mut out, name); quote(mut out, s) }
-fn text_or_null(mut out: std.bytes.Bytes, name: str, s: str) { key(mut out, name); if s.is_empty() { out.push_str("null") } else { quote(mut out, s) } }
 fn flag(mut out: std.bytes.Bytes, name: str, b: bool) { key(mut out, name); out.push_str(if b { "true" } else { "false" }) }
 fn raw(mut out: std.bytes.Bytes, name: str, s: str) { key(mut out, name); out.push_str(s) }
-fn listed(mut out: std.bytes.Bytes, name: str, all: [str]) {
-    key(mut out, name)
-    out.push_byte('[')
-    for w in all { next(mut out); quote(mut out, w) }
-    out.push_byte(']')
-}
 fn done(b: std.bytes.Bytes) -> str { b.to_str() ?? "" }
 
 // ---------------------------------------------------------------- what others wrote, made fit for the wall

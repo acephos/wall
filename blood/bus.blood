@@ -6,7 +6,6 @@ struct Bus { fd: i32, serial: u32 = 0 }
 
 fn align(mut b: std.bytes.Bytes, to: u64) { while b.len() % to != 0 { b.push_byte(0) } }
 fn put_u32(mut b: std.bytes.Bytes, n: u32) { align(mut b, 4); b.push_u32_le(n) }
-fn put_u64(mut b: std.bytes.Bytes, n: u64) { align(mut b, 8); b.push_u64_le(n) }
 fn put_text(mut b: std.bytes.Bytes, s: str) { put_u32(mut b, s.len().to_u32()); b.push_str(s); b.push_byte(0) }
 fn put_kind(mut b: std.bytes.Bytes, s: str) { b.push_byte(s.len().to_u8()); b.push_str(s); b.push_byte(0) }
 

@@ -83,7 +83,6 @@ struct Watch { fd: i32, wal: i32 = -1, jobs: i32 = -1, note: i32 = -1, paper: i3
 
 struct Paths { wal: str, base: str, jobs: str, state: str, note: str, current: str, plans: str }
 
-const MOVED: u32 = 0x80 // IN_MOVED_TO
 const GONE: u32 = 0x8000 // IN_IGNORED
 
 fn Watch.open(mut e: Watch, p: Paths) needs { C } {
