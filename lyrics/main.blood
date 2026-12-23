@@ -1,0 +1,241 @@
+/// The words of the song that plays, with their times: `lyrics TITLE ARTIST ALBUM SECONDS VIDEO` prints one line of JSON.
+/// Asks BetterLyrics, lrc.red, LRCLIB and YouTube Music at the same time, over fixed addresses and within strict limits, and keeps what it
+/// found, so a song that comes again shows its words at once. When a better answer comes after the first, a second line replaces it.
+namespace lyrics
+
+const KEPT: u64 = 150 // songs
+const DAY: i64 = 86400000
+
+/// One source being asked. `step` counts its questions.
+struct Hunt { name: str, step: u64 = 0, pid: i32 = 0, fd: i32 = -1, got: std.bytes.Bytes, song: Option<Song> = .None }
+
+/// The words for curl that every question shares.
+fn curl(limit: str, words: [str]) -> Vec<str> {
+    let all: Vec<str> = ["curl", "-sSf", "--proto", "=https", "-m", "4.5", "--max-filesize", limit.clone(), "-A", "acephos-wall/1.0 (Omarchy Quickshell)", "-H", "Accept: application/json, text/xml, */*"]
+    for w in words { all.push(w.clone()) }
+    all
+}
+fn field(name: str, s: str) -> str { "$name=$s" }
+
+/// A question to YouTube Music, as its own page asks it.
+fn youtube(what: str, client: str, version: str, name: str, is: str) -> Vec<str> {
+    let o = std.bytes.Bytes.new()
+    o.push_byte('{')
+    text(mut o, name, is)
+    o.push_str(",\"context\":{\"client\":{\"clientName\":\"$client\",\"clientVersion\":\"$version\",\"hl\":\"en\"}}}")
+    ["curl", "-sSf", "--proto", "=https", "-m", "4.5", "--max-filesize", "3145728", "-A", "Mozilla/5.0", "-H", "Content-Type: application/json", "-d", done(o), "https://music.youtube.com/youtubei/v1/$what?prettyPrint=false"]
+}
+
+fn Hunt.ask(mut h: Hunt, words: Vec<str>) needs { C } {
+    let p = Pair {}
+    h.step += 1
+    h.got.clear()
+    if C.pipe(mut p, 0x80000) != 0 { return }
+    h.pid = begin(Start { words: words.clone(), to: p.b })
+    C.close(p.b)
+    if h.pid > 0 { h.fd = p.a } else { C.close(p.a); () }
+}
+
+/// The first question to this source, if there is anything to ask it.
+fn Hunt.set_out(mut h: Hunt, w: Wish) needs { C } {
+    let secs = "${w.long / 1000}"
+    if h.name == "better" {
+        let q: Vec<str> = ["-G", "https://lyrics-api.boidu.dev/getLyrics", "--data-urlencode", field("s", w.title), "--data-urlencode", field("a", w.artist)]
+        if w.long > 0 { q.push("-d"); q.push("d=$secs") }
+        if !w.album.is_empty() { q.push("--data-urlencode"); q.push(field("al", w.album)) }
+        h.ask(curl("524288", q))
+    } else if h.name == "red" {
+        h.ask(curl("524288", ["-G", "https://lrc.red/search.json", "--data-urlencode", field("q", norm("${base_title(w.title)} ${w.artist}"))]))
+    } else if h.name == "lib" {
+        let q: Vec<str> = ["-G", "https://lrclib.net/api/get", "--data-urlencode", field("track_name", w.title), "--data-urlencode", field("artist_name", w.artist)]
+        if w.long > 0 { q.push("-d"); q.push("duration=$secs") }
+        if !w.album.is_empty() { q.push("--data-urlencode"); q.push(field("album_name", w.album)) }
+        h.ask(curl("524288", q))
+    } else if w.video.len() == 11 { h.ask(youtube("next", "WEB_REMIX", "1.20261201.01.00", "videoId", w.video)) }
+}
+
+/// The answer is all here: takes the song out of it, or asks the next thing.
+fn Hunt.answered(mut h: Hunt, w: Wish) needs { C } {
+    let raw = std.text.from_utf8_lossy(h.got)
+    if h.name == "better" {
+        let xml = json(raw).word("ttml")
+        if !xml.is_empty() { h.song = from_ttml(xml, "BetterLyrics") }
+    } else if h.name == "red" {
+        if h.step == 1 {
+            let (best, id, cover) = (-1i64, "", "")
+            let hits = json(raw)
+            for x in hits.items("hits") {
+                let code = x.word("isrc").trim()
+                if !is_code(code) { continue }
+                if w.gap(x.word("title"), x.word("artist"), x.count("duration")) is .Some(far) { if best < 0 || far < best { best = far; id = code; cover = x.word("cover") } }
+            }
+            if best >= 0 { h.ask(curl("524288", ["https://lrc.red/s/$id.ttml"])); h.name = "red $cover" }
+        }
+    } else if h.name.starts_with("red ") {
+        h.song = from_ttml(raw, "lrc.red")
+        let cover = h.name[4..h.name.len()].clone()
+        if h.song is .Some(s) { if cover.starts_with("https://lrc.red/") { let with = s.clone(); with.cover = cover; h.song = .Some(with) } }
+        h.name = "red"
+    } else if h.name == "lib" {
+        if h.step == 1 {
+            let v = json(raw)
+            if v.count("instrumental") != 0 { h.song = .Some(Song { synced: false, source: "LRCLIB", lines: [], none: true }); return }
+            h.song = from_lrclib(v)
+            if h.song is .None { h.ask(curl("2097152", ["-G", "https://lrclib.net/api/search", "--data-urlencode", field("q", "${w.title} ${first_artist(w.artist)}".trim())])) }
+        } else {
+            let (synced, plain) = (-1i64, -1i64)
+            let hits = json(raw)
+            for x in hits.all {
+                let name = if x.word("trackName").is_empty() { x.word("name") } else { x.word("trackName") }
+                let .Some(far) = w.gap(name, x.word("artistName"), x.count("duration")) else { continue }
+                let timed = !x.word("syncedLyrics").is_empty()
+                if if timed { synced >= 0 && far >= synced } else { synced >= 0 || (plain >= 0 && far >= plain) } { continue }
+                let .Some(s) = from_lrclib(x) else { continue }
+                h.song = .Some(s)
+                if timed { synced = far } else { plain = far }
+            }
+        }
+    } else if h.step == 1 { // YouTube: the page of the song names the page of its words
+        let id = first_word(json(raw), "browseId", "MPLYt")
+        if !id.is_empty() { h.ask(youtube("browse", "ANDROID_MUSIC", "7.21.50", "browseId", id)) }
+    } else {
+        let v = json(raw)
+        let lines: Vec<Line> = []
+        let synced = true
+        if first_list(v, "timedLyricsData") is .Some(rows) {
+            for x in rows.all {
+                let words = tidy(x.word("lyricLine"))
+                if words.is_empty() || words == "♪" || lines.len() >= MAX_LINES { continue }
+                let l = Line { text: words }
+                if x.get("cueRange") is .Some(cue) { l.at = whole_of(cue.word("startTimeMilliseconds")); l.end = whole_of(cue.word("endTimeMilliseconds")); if cue.get("startTimeMilliseconds") is .None { synced = false } } else { synced = false }
+                lines.push(l)
+            }
+        }
+        h.song = finished(lines, synced, "YouTube Music")
+    }
+}
+
+fn from_lrclib(v: Val) -> Option<Song> {
+    let timed = from_lrc(v.word("syncedLyrics"), "LRCLIB")
+    if timed is .Some(_) { return timed }
+    from_plain(v.word("plainLyrics"), "LRCLIB")
+}
+/// A song's number becomes part of an address.
+fn is_code(s: str) -> bool { let b: [u8] = s; for i in 0..b.len() { if !(b[i] < 128 && is_letter(b[i].to_u32())) && b[i] != '-' { return false } }; b.len() >= 8 && b.len() <= 24 }
+
+/// The first text of this name anywhere below that begins so.
+fn first_word(v: Val, name: str, start: str) -> str {
+    for x in v.all { if x.name == name && x.kind == 's' && x.s.starts_with(start) { return x.s.clone() }; let y = first_word(x, name, start); if !y.is_empty() { return y } }
+    ""
+}
+fn first_list(v: Val, name: str) -> Option<Val> {
+    for x in v.all { if x.name == name && x.kind == 'l' { return .Some(x.clone()) }; let y = first_list(x, name); if y is .Some(_) { return y } }
+    .None
+}
+
+/// Where a song is kept: by its words in small letters, its artists, and its length to five seconds.
+fn Wish.place(w: Wish) -> str {
+    let s = "${base_title(w.title)}|${std.text.join(artists(w.artist), ",")}|${(w.long + 2500) / 5000}"
+    let b: [u8] = s
+    let (one, two) = (0xCBF29CE484222325u64, 0x9E3779B97F4A7C15u64)
+    for i in 0..b.len() { one = mixed(one, b[i]); two = mixed(two, b[i]) }
+    let o = std.bytes.Bytes.new()
+    for n in [one, two] { for i in 0..16u32 { let d = ((n >> (60 - i * 4)) & 15).to_u8(); o.push_byte(if d < 10 { '0' + d } else { 'a' + d - 10 }) } }
+    done(o)
+}
+@overflow(wrap) fn mixed(h: u64, c: u8) -> u64 { (h ^ c.to_u64()) * 0x100000001B3 }
+
+/// Writes it down, and lets go of the oldest when there are too many. The first line says which video was asked for.
+fn keep(dir: str, place: str, video: str, line: str) needs { C } {
+    make_dirs(dir)
+    replace("$dir/$place.json", "$video\n$line\n")
+    let all: Vec<(i64, str)> = []
+    for n in names(dir) { if n.ends_with(".json") { all.push((written("$dir/$n"), n.clone())) } }
+    if all.len() <= KEPT { return }
+    all.sort_by { (a: (i64, str), b: (i64, str)) -> Ordering => a.0.cmp(b.0) }
+    for i in 0..all.len() - KEPT { C.unlink(z("$dir/${all[i].1}")); () }
+}
+
+
+
+fn find(w: Wish) -> Option<Song> needs { C } {
+    let all: Vec<Hunt> = []
+    for name in ["better", "red", "youtube", "lib"] { let h = Hunt { name: name.clone(), got: std.bytes.Bytes.new() }; h.set_out(w); all.push(h) }
+    let end = ms() + 9500
+    let best: Option<Song> = .None
+    let shown = false
+    while true {
+        let on = Fds { at: [Fd {}; 8] }
+        let open = false
+        for i in 0..all.len() { on.at[i].fd = all[i].fd; if all[i].fd >= 0 { open = true } }
+        let left = end - ms()
+        if !open || left <= 0 { break }
+        let got = C.poll(mut on, all.len(), left.to_i32())
+        if got < 0 { continue }
+        let buf: [u8; 65536] = [0; 65536]
+        for i in 0..all.len() {
+            if on.at[i].fd < 0 || on.at[i].got == 0 { continue }
+            let n = C.read(all[i].fd, mut buf)
+            if n > 0 { all[i].got.push_bytes(buf[0..n.to_u64()]); continue }
+            C.close(all[i].fd)
+            all[i].fd = -1
+            ended(all[i].pid)
+            all[i].answered(w)
+        }
+        let was = best is .Some(_)
+        best = choice(all)
+        let .Some(s) = best else { continue }
+        if !s.synced { continue }
+        let foreign = false
+        for l in s.lines { if !is_ascii(l.text) { foreign = true } }
+        if is_best_source(s.source) { break }
+        // Another source has times: a moment for a better one, and longer for the same words in Latin letters
+        if s.source == "YouTube Music" && foreign { if !shown { shown = true; say(s.write()) } } else if !was { end = std.num.min(end, ms() + 350) }
+    }
+    for h in all { if h.fd >= 0 { C.kill(h.pid, 15); () } }
+    let .Some(s) = best else { return .None }
+    if s.source == "YouTube Music" { s.borrow_latin(all) }
+    .Some(s)
+}
+fn is_best_source(s: str) -> bool { s == "BetterLyrics" || s == "lrc.red" }
+
+/// The best so far: with times before without, and in this order of sources.
+fn choice(all: Vec<Hunt>) -> Option<Song> {
+    let none = false
+    for synced in [true, false] { for h in all { if h.song is .Some(s) { if s.none { none = true } else if s.synced == synced { return .Some(s.clone()) } } } }
+    if none { return .Some(Song { synced: false, source: "LRCLIB", lines: [], none: true }) }
+    .None
+}
+
+/// Adds the same lines in Latin letters if another source wrote them so.
+fn Song.borrow_latin(mut s: Song, all: Vec<Hunt>) {
+    for h in all {
+        let .Some(o) = h.song else { continue }
+        if o.source == s.source || o.lines.len() != s.lines.len() { continue }
+        for i in 0..s.lines.len() { if !is_ascii(s.lines[i].text) && is_ascii(o.lines[i].text) { s.lines[i].rom = o.lines[i].text.clone() } }
+    }
+}
+
+pub fn main() needs { std.sys.Host } {
+    let all = std.os.args()
+    provide { C } { play(all, std.sys.Env.var("HOME") ?? "/tmp") }
+}
+
+fn play(all: Vec<str>, home: str) needs { C } {
+    let part: Vec<str> = all.clone()
+    while part.len() < 5 { part.push("") }
+    let w = Wish { title: part[0].clone(), artist: part[1].clone(), album: part[2].clone(), long: milli(part[3]), video: part[4].clone() }
+    if w.title.trim().is_empty() { say("{\"status\":\"none\",\"source\":\"\",\"lines\":[]}"); return }
+    let dir = "$home/.cache/acephos-wall-lyrics"
+    let place = w.place()
+    if slurp("$dir/$place.json") is .Some(old) {
+        let cut = std.text.find_sub_in(old, 0, old.len(), "\n") ?? 0
+        let line = old[cut..old.len()].trim()
+        let age = now() - written("$dir/$place.json")
+        // Words without times, found for another video, are looked up again
+        if line.ends_with("}") && (line.starts_with("{\"status\":\"synced\"") || old[0..cut] == w.video) && age < (if line.starts_with("{\"status\":\"none\"") { 3600000 } else { 30 * DAY }) { say(line); return }
+    }
+    let line = if find(w) is .Some(s) { s.write() } else { "{\"status\":\"none\",\"source\":\"\",\"lines\":[]}" }
+    say(line)
+    keep(dir, place, w.video, line)
+}

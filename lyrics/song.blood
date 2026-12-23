@@ -1,0 +1,238 @@
+/// Lyrics as the sources write them (TTML, LRC, plain) and as the wall reads them.
+namespace lyrics
+
+const MAX_LINES: u64 = 500
+const MAX_LETTERS: u64 = 240
+
+/// `at` and `end` in ms, `rom` the same in Latin letters, `words` when each word begins: ms, and its place in the text.
+struct Line { at: i64 = 0, end: i64 = 0, text: str, rom: str = "", words: Vec<(i64, i64)> = [] }
+struct Song { synced: bool, source: str, lines: Vec<Line>, cover: str = "", none: bool = false }
+
+/// One space between words, and not too long.
+fn tidy(s: str) -> str {
+    let out = std.text.join(s.split_whitespace(), " ")
+    if letters(out) <= MAX_LETTERS { return out }
+    let b: [u8] = out
+    let (i, n): (u64, u64) = (0, 0)
+    while n < MAX_LETTERS - 1 { i += letter(b, i).1; n += 1 }
+    "${out[0..i].trim()}…"
+}
+fn letters(s: str) -> u64 { let b: [u8] = s; let n: u64 = 0; for i in 0..b.len() { if (b[i] & 0xC0) != 0x80 { n += 1 } }; n }
+fn is_ascii(s: str) -> bool { let b: [u8] = s; for i in 0..b.len() { if b[i] > 127 { return false } }; true }
+
+fn finished(move lines: Vec<Line>, synced: bool, source: str) -> Option<Song> {
+    if lines.is_empty() { return .None }
+    if synced { lines.sort_by { (a: Line, b: Line) -> Ordering => a.at.cmp(b.at) } }
+    .Some(Song { synced, source: source.clone(), lines })
+}
+
+/// "[01:23.45] words", with one or more times in front.
+fn from_lrc(all: str, source: str) -> Option<Song> {
+    let lines: Vec<Line> = []
+    for part in all.split("\n") {
+        let raw = part.clone()
+        let b: [u8] = raw
+        let times: Vec<i64> = []
+        let i: u64 = 0
+        let from: u64 = 0 // behind the last time
+        while i < b.len() {
+            if b[i] != '[' { i += 1; if times.is_empty() && b[i - 1] > ' ' { break }; continue }
+            i += 1
+            let at = i
+            let .Some(min) = whole(b, mut at) else { continue }
+            if at >= b.len() || b[at] != ':' || at - i > 3 { continue }
+            at += 1
+            let start = at
+            while at < b.len() && (is_digit(b[at]) || b[at] == '.' || b[at] == ':') { at += 1 }
+            if at >= b.len() || b[at] != ']' || at == start { continue }
+            let piece = std.text.from_utf8_lossy(b[start..at])
+            let secs = piece.replace(":", ".")
+            times.push(min * 60000 + milli(secs))
+            i = at + 1
+            from = i
+        }
+        if times.is_empty() { continue }
+        let words = tidy(raw[from..b.len()])
+        if words.is_empty() { continue }
+        for t in times { if lines.len() < MAX_LINES { lines.push(Line { at: t, text: words.clone() }) } }
+    }
+    finished(lines, true, source)
+}
+
+fn from_plain(all: str, source: str) -> Option<Song> {
+    let lines: Vec<Line> = []
+    for raw in all.split("\n") { let words = tidy(raw); if !words.is_empty() && lines.len() < MAX_LINES { lines.push(Line { text: words }) } }
+    finished(lines, false, source)
+}
+
+// ---------------------------------------------------------------- TTML
+
+/// A part of a page of XML; without a name it is text.
+struct Node { name: str = "", text: str = "", marks: Vec<(str, str)> = [], all: Vec<Node> = [] }
+
+fn Node.mark(n: Node, name: str) -> str { for m in n.marks { if m.0 == name { return m.1.clone() } }; "" }
+fn Node.words(n: Node, mut out: std.bytes.Bytes) { if n.name.is_empty() { out.push_str(n.text) } else { for x in n.all { x.words(mut out) } } }
+fn Node.whole_text(n: Node) -> str { let o = std.bytes.Bytes.new(); n.words(mut o); done(o) }
+
+/// Names without what stands before a colon, in small letters.
+fn plain_name(b: [u8]) -> str {
+    let from: u64 = 0
+    for i in 0..b.len() { if b[i] == ':' { from = i + 1 } }
+    std.text.ascii_lower_str(std.text.from_utf8_lossy(b[from..b.len()]))
+}
+
+/// Text with &amp; and its like put right.
+fn unescaped(b: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] != '&' { out.push_byte(b[i]); i += 1; continue }
+        let end = i + 1
+        while end < b.len() && b[end] != ';' && end - i < 12 { end += 1 }
+        let name = std.text.from_utf8_lossy(b[i + 1..end])
+        if name == "amp" { out.push_byte('&') } else if name == "lt" { out.push_byte('<') } else if name == "gt" { out.push_byte('>') } else if name == "quot" { out.push_byte('"') } else if name == "apos" { out.push_byte('\'') }
+        else if name.starts_with("#x") { push_letter(mut out, (std.num.parse_u64_radix(name[2..name.len()], 16) ?? 0xFFFD).to_u32()) }
+        else if name.starts_with("#") { push_letter(mut out, whole_of(name[1..name.len()]).to_u32()) }
+        else { out.push_byte('&'); i += 1; continue }
+        i = end + 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+struct Page { b: [u8], at: u64 = 0 }
+fn Page.here(p: Page, s: str) -> bool { let w: [u8] = s; if p.at + w.len() > p.b.len() { return false }; for i in 0..w.len() { if p.b[p.at + i] != w[i] { return false } }; true }
+fn Page.past(mut p: Page, s: str) { while p.at < p.b.len() && !p.here(s) { p.at += 1 }; p.at = std.num.min(p.b.len(), p.at + s.len()) }
+
+/// What comes up to the end of the part that is open.
+fn Page.inside(mut p: Page, deep: u64) -> Vec<Node> {
+    let out: Vec<Node> = []
+    while p.at < p.b.len() {
+        if p.b[p.at] != '<' {
+            let from = p.at
+            while p.at < p.b.len() && p.b[p.at] != '<' { p.at += 1 }
+            out.push(Node { text: unescaped(p.b[from..p.at]) })
+            continue
+        }
+        if p.here("</") { p.past(">"); return out }
+        if p.here("<![CDATA[") { let from = p.at + 9; p.past("]]>"); out.push(Node { text: std.text.from_utf8_lossy(p.b[from..std.num.max(from, p.at - 3)]) }); continue }
+        if p.here("<!--") { p.past("-->"); continue }
+        if p.here("<?") || p.here("<!") { p.past(">"); continue }
+        p.at += 1
+        let from = p.at
+        while p.at < p.b.len() && p.b[p.at] > ' ' && p.b[p.at] != '>' && p.b[p.at] != '/' { p.at += 1 }
+        let n = Node { name: plain_name(p.b[from..p.at]) }
+        let shut = false
+        while p.at < p.b.len() && p.b[p.at] != '>' {
+            if p.b[p.at] <= ' ' || p.b[p.at] == '/' { shut = p.b[p.at] == '/'; p.at += 1; continue }
+            let a = p.at
+            while p.at < p.b.len() && p.b[p.at] != '=' && p.b[p.at] != '>' { p.at += 1 }
+            let b = p.at
+            while p.at < p.b.len() && p.b[p.at] != '"' && p.b[p.at] != '\'' && p.b[p.at] != '>' { p.at += 1 }
+            if p.at >= p.b.len() || p.b[p.at] == '>' { break }
+            let q = p.b[p.at]
+            p.at += 1
+            let c = p.at
+            while p.at < p.b.len() && p.b[p.at] != q { p.at += 1 }
+            n.marks.push((plain_name(p.b[a..b]).trim(), unescaped(p.b[c..p.at])))
+            p.at += 1
+            shut = false
+        }
+        p.at += 1
+        if !shut && deep < 40 { n.all = p.inside(deep + 1) }
+        out.push(n)
+    }
+    out
+}
+
+/// "1:02:03.5", "62.5", "3s" or "250ms" in ms; -1 if it is no time.
+fn moment(s: str) -> i64 {
+    let t = s.trim()
+    let b: [u8] = t
+    if b.len() == 0 || !is_digit(b[0]) { return -1 }
+    if t.ends_with("ms") { return whole_of(t) }
+    let sum: i64 = 0
+    for part in t.split(":") { sum = sum * 60 + milli(part) }
+    sum
+}
+
+fn Node.each(n: Node, name: str, mut out: Vec<Node>) { for x in n.all { if x.name == name { out.push(x.clone()) } else { x.each(name, mut out) } } }
+
+/// Notes when each word begins, while `so_far` grows by the text before it.
+fn Node.beats(n: Node, mut so_far: std.bytes.Bytes, mut out: Vec<(i64, i64)>) {
+    for x in n.all {
+        if x.name.is_empty() { so_far.push_str(x.text); continue }
+        let at = moment(x.mark("begin"))
+        let leaf = true
+        for y in x.all { if !y.name.is_empty() { leaf = false } }
+        if at >= 0 && leaf {
+            let before = so_far.to_str() ?? ""
+            let place = letters(std.text.join(before.split_whitespace(), " ")).to_i64()
+            out.push((at, place + if place > 0 && before.ends_with(" ") { 1 } else { 0 }))
+        }
+        x.beats(mut so_far, mut out)
+    }
+}
+
+fn from_ttml(xml: str, source: str) -> Option<Song> {
+    let p = Page { b: xml }
+    let top = Node { all: p.inside(0) }
+    let synced = true
+    for n in top.all { if n.name == "tt" && std.text.ascii_lower_str(n.mark("timing")) == "none" { synced = false } }
+    let latin: Vec<(str, str)> = [] // lines in Latin letters by their key
+    let found: Vec<Node> = []
+    top.each("transliteration", mut found)
+    for t in found {
+        let texts: Vec<Node> = []
+        t.each("text", mut texts)
+        for x in texts { let k = if x.mark("for").is_empty() { x.mark("key") } else { x.mark("for") }; let words = tidy(x.whole_text()); if !k.is_empty() && !words.is_empty() { latin.push((k, words)) } }
+    }
+    let bodies: Vec<Node> = []
+    top.each("body", mut bodies)
+    let lines: Vec<Line> = []
+    for body in bodies {
+        let all: Vec<Node> = []
+        body.each("p", mut all)
+        for x in all {
+            let words = tidy(x.whole_text())
+            if words.is_empty() || lines.len() >= MAX_LINES { continue }
+            let at = moment(x.mark("begin"))
+            if at < 0 { synced = false }
+            let l = Line { at: std.num.max(at, 0), end: std.num.max(moment(x.mark("end")), 0), text: words }
+            let k = x.mark("key")
+            for r in latin { if r.0 == k && norm(r.1) != norm(l.text) { l.rom = r.1.clone() } }
+            let so_far = std.bytes.Bytes.new()
+            x.beats(mut so_far, mut l.words)
+            if l.words.len() < 2 { l.words = [] } else if l.words.len() > 60 { l.words.truncate(60) }
+            lines.push(l)
+        }
+    }
+    finished(lines, synced, source)
+}
+
+/// As one line of JSON.
+fn Song.write(s: Song) -> str {
+    let o = std.bytes.Bytes.with_capacity(16384)
+    o.push_byte('{')
+    text(mut o, "status", if s.lines.is_empty() { "none" } else if s.synced { "synced" } else { "plain" })
+    text(mut o, "source", s.source)
+    if !s.cover.is_empty() { text(mut o, "cover", s.cover) }
+    key(mut o, "lines")
+    o.push_byte('[')
+    for l in s.lines {
+        next(mut o)
+        o.push_byte('{')
+        num(mut o, "at", l.at)
+        if l.end > 0 { num(mut o, "end", l.end) }
+        text(mut o, "text", l.text)
+        text(mut o, "rom", l.rom)
+        if !l.words.is_empty() {
+            key(mut o, "words")
+            o.push_byte('[')
+            for w in l.words { next(mut o); o.push_byte('['); o.push_i64(w.0); o.push_byte(','); o.push_i64(w.1); o.push_byte(']') }
+            o.push_byte(']')
+        }
+        o.push_byte('}')
+    }
+    o.push_str("]}")
+    done(o)
+}

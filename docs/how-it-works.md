@@ -95,7 +95,7 @@ not stop to load it. `"probe": true` in `wall.json` logs when each wall did and
 showed what, by the main clock (`wallprobe` in the journal).
 
 The eyes move by `kick`, `snap`, `loud` and `voice`; their lyrics are sung word
-by word in the great mouth. `lyrics.py` takes the times from BetterLyrics,
+by word in the great mouth. `lyrics/` (in Blood, one program that starts in 2 ms) takes the times from BetterLyrics,
 lrc.red, YouTube Music (the very recording that plays) or LRCLIB.
 
 `ribbons` is made for the two monitors as they stand, one tall and one wide:
@@ -151,7 +151,7 @@ over the whole lake as chop and broken rings; foam stays at its foot, lather boi
 and a few streaks torn away within some 60 m. Mist lies on the far water in two banks, a far one of
 small slow puffs against the shore and a nearer one of larger, faster billows. A new cover loads
 behind the shown one (`Atmosphere.qml`, `RoundedArt`) and both walls cross over to it at `artAt`, a
-moment the main wall picks once both have it; a cover that is not square waits up to 0.9 s for lyrics.py's, so it changes once. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
+moment the main wall picks once both have it; a cover that is not square waits up to 0.9 s for the lyrics helper's, so it changes once. The land and lake maps are rendered with depth of field (focus 250 m, the plunge):
 the near shore is soft, the fall sharp. The fall glows in threads that run down with the water; mist boils up
 from its foot, hidden by what stands nearer (the land maps' distance, `tone` alpha).
 

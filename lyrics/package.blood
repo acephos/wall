@@ -1,0 +1,8 @@
+Package {
+    name: "lyrics"
+    entry: "lyrics.main"
+    // Plain calls into the system, each with buffers whose size Blood checks: no library, no Unsafe
+    ffi: Ffi {
+        symbols: ["open", "close", "read", "write", "poll", "stat", "rename", "unlink", "mkdir", "getdents64", "pipe2", "access", "clock_gettime", "getpid", "kill", "waitpid", "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"]
+    }
+}

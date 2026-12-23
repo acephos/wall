@@ -395,7 +395,7 @@ Item {
   readonly property int trackLengthMs: musicPlayer && musicPlayer.length > 0 ? Math.round(musicPlayer.length * 1000) : 0
   readonly property string trackKey: musicActive ? (trackTitle + "\u001f" + trackArtist + "\u001f" + Math.round(trackLengthMs / 5000)) : ""
 
-  // Lyrics state fetched once per track by lyrics.py
+  // Lyrics state fetched once per track by lyrics/lyrics
   property string lyricsTrackKey: ""
   property string lyricsStatus: "none"   // "loading" | "synced" | "plain" | "none"
   property var lyricsLines: []
@@ -404,10 +404,10 @@ Item {
   // fall back gracefully to the full-bleed visuals / hero album showcase.
   // Only the playing song's: the next one's name comes in parts, and the last words must not show under it
   readonly property bool hasLyrics: lyricsStatus === "synced" && lyricsLines.length > 0 && lyricsTrackKey === trackKey
-  // The cover shown. At a new song it waits a moment for lyrics.py's cover, so the picture changes once and
+  // The cover shown. At a new song it waits a moment for the lyrics helper's cover, so the picture changes once and
   // not twice; then both walls change to it at artAt, by this clock, once each has it loaded.
   // The player's own cover is the album's, square, and comes with the song, so it is taken at once;
-  // only for a video's frame (or none) does it wait up to 0.9 s for lyrics.py's. Then the walls
+  // only for a video's frame (or none) does it wait up to 0.9 s for the lyrics helper's. Then the walls
   // load it behind what they show, and when both have it the main wall names the moment (artAt,
   // 0 until then) a few ms ahead, and both change to it together. A pause keeps it, so it is
   // back at once; after 15 s of silence it is let go.
@@ -518,8 +518,7 @@ Item {
       lyricsCover = ""
       lyricsProcess.running = false
       lyricsProcess.command = [
-        "python3", "-I",
-        decodeURIComponent(String(Qt.resolvedUrl("lyrics.py")).replace("file://", "")),
+        decodeURIComponent(String(Qt.resolvedUrl("lyrics/lyrics")).replace("file://", "")),
         trackTitle,
         trackArtist,
         trackAlbum,
