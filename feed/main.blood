@@ -233,7 +233,7 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
         if new.chats { until = std.num.min(until, rested) }
         if jobs_at > 0 { until = std.num.min(until, now + (jobs_at - clock)) }
         let wait = std.num.clamp(until - ms(1), 0, LOOK)
-        let on = Fds { at: [Fd {}; 8] }
+        let on = Fds { at: [Fd {}; 12] }
         on.at[0].fd = eyes.fd
         on.at[1] = Fd { fd: machine.mounts, events: 2 }
         on.at[2].fd = sky.fd()
@@ -279,6 +279,8 @@ pub fn main() {
     provide { std.sys.Host } {
         let home = std.sys.Env.var("HOME") ?? ""
         let run = std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/run/user/1000"
+        let a = std.os.args()
+        if !a.is_empty() { provide { C, Net } { begin(a) }; return }
         provide { std.Unsafe } { provide { C, Loaded } { go(home, run) } }
     }
 }

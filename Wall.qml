@@ -173,9 +173,10 @@ Item {
     id: linkProcess
     running: root.conf.peer !== ""
     stdinEnabled: true
-    command: ["python3", "-I", decodeURIComponent(String(Qt.resolvedUrl("link.py")).replace("file://", ""))]
-      .concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
-    onStarted: { root.sentState = ""; root.sentLyrics = ""; root.writeLink() }
+    property int failures: 0
+    property real began: 0
+    command: root.helper("link.py", failures).concat(root.conf.listen ? ["listen", root.conf.listen, String(root.conf.port), root.conf.peer] : ["call", root.conf.peer, String(root.conf.port)])
+    onStarted: { began = Date.now(); root.sentState = ""; root.sentLyrics = ""; root.writeLink() }
     stdout: SplitParser {
       onRead: function(line) {
         try {
@@ -203,12 +204,13 @@ Item {
         } catch (error) { console.warn("wall: bad link line") }
       }
     }
-    onExited: {
+    onExited: function(code) {
+      failures = root.tally(failures, began, "link", code)
       root.link = { linked: false, ms: 0, shown: false, busy: 0, waiting: 0, look: "", ready: "", skew: 0, news: null, music: null, jobs: [], failed: "" }
       linkRetry.start()
     }
   }
-  Timer { id: linkRetry; interval: 10000; onTriggered: if (root.conf.peer !== "") linkProcess.running = true }
+  Timer { id: linkRetry; interval: linkProcess.failures > 3 ? 10000 : 1000; onTriggered: if (root.conf.peer !== "") linkProcess.running = true }
 
   function send(message) { if (linkProcess.running) linkProcess.write(JSON.stringify(message) + "\n") }
   readonly property alias world: world
@@ -576,14 +578,24 @@ Item {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   SystemClock { id: clock; precision: SystemClock.Minutes }
 
-  // The reader in feed/, or feed.py where that is not built or has given up three times
+  // The program in feed/, or its Python twin where that is not built or has given up three times
+  readonly property string folder: decodeURIComponent(String(Qt.resolvedUrl(".")).replace("file://", "")).replace(/\/$/, "")
+  function helper(twin, failures) {
+    return ["sh", "-c", 'n=$1; twin=$2; shift 2; [ "$n" -lt 3 ] && [ -x "$0/feed/feed" ] && exec "$0/feed/feed" "$@"; exec python3 -I "$0/$twin" "$@"',
+      folder, String(failures), twin]
+  }
+  // Failures in a row; one after ten good minutes is the first of a new row
+  function tally(failures, began, name, code) {
+    var now = failures < 3 && Date.now() - began > 600000 ? 1 : failures + 1
+    console.warn("wall: the " + name + " helper ended with " + code + ", failure " + now)
+    return now
+  }
   Process {
     id: feedProcess
     property int failures: 0
     property real began: 0
     running: root.shown
-    command: ["sh", "-c", '[ "$1" -lt 3 ] && [ -x "$0/feed/feed" ] && exec "$0/feed/feed"; exec python3 -I "$0/feed.py"',
-      decodeURIComponent(String(Qt.resolvedUrl(".")).replace("file://", "")).replace(/\/$/, ""), String(failures)]
+    command: root.helper("feed.py", failures)
     stdout: SplitParser {
       onRead: function(line) {
         try { root.feed = JSON.parse(line) } catch (error) { console.warn("wall: bad feed line") }
@@ -592,8 +604,7 @@ Item {
     onStarted: began = Date.now()
     onExited: function(code) {
       if (!root.shown) return
-      failures = failures < 3 && Date.now() - began > 600000 ? 1 : failures + 1
-      console.warn("wall: the reader ended with " + code + ", failure " + failures)
+      failures = root.tally(failures, began, "feed", code)
       retry.start()
     }
   }

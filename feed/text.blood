@@ -48,7 +48,10 @@ fn blank(b: [u8], i: u64) -> u64 {
 }
 
 /// `text` on one line, without marks, and no longer than `limit` characters.
-fn clean(text: str, limit: u64) -> str {
+fn clean(text: str, limit: u64) -> str { tidy(text, limit, true) }
+
+/// `marks`: leave out * and `, and end what is cut with an ellipsis.
+fn tidy(text: str, limit: u64, marks: bool) -> str {
     let b: [u8] = text
     let out = std.bytes.Bytes.with_capacity(limit + 8)
     let i: u64 = 0
@@ -58,7 +61,7 @@ fn clean(text: str, limit: u64) -> str {
     while i < b.len() && chars <= limit {
         let w = blank(b, i)
         if w > 0 { gap = !out.is_empty(); i += w; continue }
-        if b[i] == '*' || b[i] == '`' { i += 1; continue }
+        if marks && (b[i] == '*' || b[i] == '`') { i += 1; continue }
         if gap {
             out.push_byte(' ')
             chars += 1
@@ -69,12 +72,12 @@ fn clean(text: str, limit: u64) -> str {
         i += 1
         while i < b.len() && (b[i] & 0xC0) == 0x80 { out.push_byte(b[i]); i += 1 }
         chars += 1
-        if chars < limit { cut = out.len() }
+        if chars < limit || (!marks && chars == limit) { cut = out.len() }
     }
     let s = out.to_str() ?? ""
     if chars <= limit { return s }
     let short = s[0..cut].clone()
-    short.push("…")
+    if marks { short.push("…") }
     short
 }
 

@@ -53,7 +53,9 @@ What the wall knows of the computer comes from one small program, `feed/`, writt
 something changes. It sleeps until the kernel tells it that T3's database, the job file, the note or the wallpaper
 changed, so those show within milliseconds; only the sensors are asked, every 8 s. It reads the database through the
 system's SQLite, read-only. `feed/build.sh` tests and builds it, `feed/try.py` tries it on a pretend home folder.
-Without it, or after three failures, the wall runs `feed.py`, which gives the same lines but looks every 2 s.
+The same program keeps the two walls in touch (`feed listen`, `feed call`): one loop without threads that spends about
+5 µs on a message. `feed/try_link.py` tries it in every pairing with `link.py`, its twin in Python.
+Without `feed`, or after three failures in a row, the wall runs `feed.py` and `link.py`, which say the same, slower.
 
 Builds, tests and renders fill the line across both screens (`JobLine.qml`, words in
 `JobText.qml`). Whatever runs them writes `$XDG_RUNTIME_DIR/duo/now.json`, times in ms:

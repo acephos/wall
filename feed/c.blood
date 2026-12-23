@@ -4,12 +4,28 @@ namespace feed
 @repr(C) @derive(Copy) struct Word { v: u64 = 0 }
 @repr(C) @derive(Copy) struct Time { s: i64 = 0, ns: i64 = 0 }
 @repr(C) @derive(Copy) struct Fd { fd: i32 = -1, events: i16 = 1, got: i16 = 0 }
-@repr(C) @derive(Copy) struct Fds { at: [Fd; 8] }
+@repr(C) @derive(Copy) struct Fds { at: [Fd; 12] }
 @repr(C) @derive(Copy) struct Stat { w: [i64; 18] }
 @repr(C) @derive(Copy) struct Space { w: [u64; 16] }
 @repr(C) @derive(Copy) struct Day {
     sec: i32 = 0, min: i32 = 0, hour: i32 = 0, day: i32 = 0, month: i32 = 0, year: i32 = 0
     weekday: i32 = 0, yearday: i32 = 0, summer: i32 = 0, pad: i32 = 0, offset: i64 = 0, zone: u64 = 0
+}
+
+@repr(C) @derive(Copy) struct Address { family: u16 = 2, port: u16 = 0, ip: u32 = 0, rest: u64 = 0 }
+@repr(C) @derive(Copy) struct Number { v: i32 = 0 }
+
+/// Connections to other programs.
+shareable extern service Net {
+    fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"
+    fn set(fd: i32, level: i32, name: i32, value: Number, len: u32) -> i32 = "setsockopt"
+    fn get(fd: i32, level: i32, name: i32, mut value: Number, mut len: Number) -> i32 = "getsockopt"
+    fn bind(fd: i32, at: Address, len: u32) -> i32 = "bind"
+    fn listen(fd: i32, most: i32) -> i32 = "listen"
+    fn accept(fd: i32, mut from: Address, mut len: Number, flags: i32) -> i32 = "accept4"
+    fn connect(fd: i32, to: Address, len: u32) -> i32 = "connect"
+    fn send(fd: i32, buf: [u8], flags: i32) -> i64 = "send"
+    fn recv(fd: i32, mut buf: [u8], flags: i32) -> i64 = "recv"
 }
 
 shareable extern service C {
