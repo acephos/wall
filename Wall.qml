@@ -297,11 +297,21 @@ Item {
   function tn(key, count) { return strings.tn(key, count).arg(Commons.I18n.formatNumber(count)) }
   function elapsed(minutes) { return minutes < 1 ? strings.t("justStarted") : tn("elapsed", minutes) }
 
+  // What is left of the owner's plans, as T3 Code asked last. One whose time has come has filled up again
+  readonly property var plans: feed.plans || []
+  function planLeft(part) { return part.until && new Date(part.until) <= clock.date ? 100 : part.left }
+  function planPart(part) { return part.name ? part.name.replace(" and ", ", ") : t(part.kind === "session" || part.kind === "weekly" || part.kind === "monthly" ? part.kind : "allowance") }
+  function planUntil(part, short) { // short: only the largest of its units
+    var m = part.until ? Math.ceil((new Date(part.until) - clock.date) / 60000) : 0, h = Math.floor(m / 60), d = Math.floor(h / 24)
+    return !(m > 0) ? "" : d > 0 ? d + "d" + (short ? "" : " " + h % 24 + "h") : h > 0 ? h + "h" + (short ? "" : " " + m % 60 + "m") : m + "m"
+  }
+  // Omarchy has the marks of all these tools; without one a small robot stands there
+  function planMark(id) {
+    var own = { claudeAgent: "claude", antigravity: "agy" }
+    return Util.fileUrl("/usr/share/omarchy/shell/plugins/agents/assets/" + (own[id] || String(id).replace(/[^a-z0-9-]/gi, "")) + ".svg")
+  }
+
   // Colors picked from the painting, not from the theme
-  // Several chats, or a note, leave one line of detail for each chat.
-  readonly property bool compact: solo || feed.agents.active.length > (note ? 0 : 2)
-  readonly property bool tight: compact || (staged && chats.length > 1) // or the readings below slide off the screen
-  readonly property var chats: feed.agents.active.slice(0, note ? 1 : solo ? 2 : staged || (tallLayout && musicActive) ? (feed.agents.total > 2 ? 2 : 3) : feed.agents.total > 4 ? 3 : 4) // or the disks slide off the screen
   // Rows for a ScriptModel, which makes again only those that differ: most
   // news changes one reading, not every text on the wall.
   function rows(list) { return list.map(function(row, index) { return JSON.stringify([index, row]) }) }
@@ -791,17 +801,23 @@ Item {
     }
   }
 
-  component MetricGrid: Grid {
+  component MetricGrid: Item {
     id: mgrid
     property var machine: ({})
-    columns: 5
-    columnSpacing: 20
-    rowSpacing: 24
+    implicitHeight: metrics.height + 20 + quiet.height
 
-    readonly property real cell: Math.floor((width - columnSpacing * 4) / 5)
+    readonly property real cell: Math.floor((width - metrics.columnSpacing * 4) / 5)
+    readonly property bool wide: (machine && machine.gpus || []).length > 1 // two graphics chips take the place of the uptime
+    readonly property var uptime: ({ icon: "\u{F0150}", label: strings.t("uptime"), value: machine && machine.uptime || "—", alert: false })
+    readonly property var facts: {
+      var m = machine || {}, spk = m.speaker
+      return (wide ? [uptime] : []).concat([
+        { icon: "\u{F006F}", label: strings.t("backup"), value: root.day(m.backup), alert: false },
+        { icon: "\u{F06B0}", label: strings.t("update"), value: root.day(m.update), alert: false }
+      ], spk ? [{ icon: "\u{F09A2}", label: String(spk.name || ""), value: Commons.I18n.formatNumber(spk.pct) + "%", alert: spk.pct <= 15 }] : [])
+    }
     readonly property var items: {
       var m = machine || {}
-      var spk = m.speaker
       return [
         {
           icon: "\u{F0EE0}",
@@ -824,33 +840,13 @@ Item {
           label: strings.t("memory"),
           value: m.free ? Commons.I18n.formatNumber(m.free, 1) + " GB" : "—",
           alert: m.free !== undefined && m.free !== null && m.free < 1.0
-        },
-        {
-          icon: "\u{F0150}",
-          label: strings.t("uptime"),
-          value: m.uptime || "—",
-          alert: false
-        },
-        {
-          icon: "\u{F006F}",
-          label: strings.t("backup"),
-          value: root.day(m.backup),
-          alert: false
-        },
-        {
-          icon: "\u{F06B0}",
-          label: strings.t("update"),
-          value: root.day(m.update),
-          alert: false
         }
-      ], spk ? [{
-        icon: "\u{F09A2}",
-        label: String(spk.name || ""),
-        value: Commons.I18n.formatNumber(spk.pct) + "%",
-        alert: spk.pct <= 15
-      }] : [])
+      ], wide ? [] : [uptime])
     }
 
+    Grid {
+    id: metrics
+    columns: 5; columnSpacing: 20; rowSpacing: 24
     Repeater {
       model: ScriptModel { values: root.rows(mgrid.items) }
       Column {
@@ -901,6 +897,29 @@ Item {
             font.weight: Font.Medium
             font.features: ({ "tnum": 1 })
           }
+        }
+      }
+    }
+    }
+    Row { // what changes once a day: one quiet line
+      id: quiet
+      anchors { top: metrics.bottom; topMargin: 20 }
+      height: 28; spacing: 28
+      Repeater {
+        model: ScriptModel { values: root.rows(mgrid.facts) }
+        Row {
+          required property string modelData
+          readonly property var fact: JSON.parse(modelData)[1]
+          width: Math.floor((mgrid.width - quiet.spacing * (mgrid.facts.length - 1)) / mgrid.facts.length)
+          spacing: 10
+          Text {
+            textFormat: Text.PlainText
+            text: fact.icon; font.family: Style.font.family; font.pixelSize: 24
+            color: fact.alert ? root.alert : root.accent
+            anchors.verticalCenter: parent.verticalCenter
+          }
+          Label { text: fact.label; opacity: 0.78; font.pixelSize: 21; font.weight: Font.Medium; anchors.verticalCenter: parent.verticalCenter }
+          Label { text: fact.value; color: fact.alert ? root.alert : root.brightInk; font.pixelSize: 21; font.weight: Font.DemiBold; font.features: ({ "tnum": 1 }); anchors.verticalCenter: parent.verticalCenter }
         }
       }
     }
@@ -1150,37 +1169,42 @@ Item {
             }
           }
           // Where the clock was; the cover stands here
-          Item { readonly property real room: root.staged ? (root.solo ? 220 : 0) : root.pour ? (root.solo ? 400 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
+          Item { id: beneath; readonly property real room: root.staged ? (root.solo ? 148 : 0) : root.pour ? (root.solo ? 388 : root.musicActive ? 168 : 0) : root.lineY - 500 - above.drop + dialRows.implicitHeight - dial.implicitHeight; Layout.preferredHeight: room; Layout.minimumHeight: room; Layout.maximumHeight: room }
 
-          Item { Layout.fillHeight: true; Layout.minimumHeight: root.solo ? 24 : root.tight ? 48 : 66 }
+          Item { Layout.fillHeight: true; Layout.minimumHeight: 24 }
 
-          // Agents
+          // Agents: as many as there is room for, each with as much as there is room for, so that nothing below slides off
+          readonly property real room: height - above.drop - beneath.room - (dial.visible ? dial.implicitHeight : 0) - (noteBox.visible ? noteBox.implicitHeight + 24 : 0)
+            - 32 - readings.implicitHeight - 26 - diskRow.implicitHeight - (planRow.visible ? 26 + planRow.implicitHeight : 0)
+          readonly property var fit: {
+            var most = Math.min(root.feed.agents.active.length, 4), free = room - 24
+            var forms = [[48, 2, 3], [48, 2, 2], [48, 2, 1], [48, 1, 1], [48, 1, 0], [42, 1, 0], [36, 1, 0]] // size, lines, earlier steps
+            for (var count = most; count > 0; count--)
+              for (var i = 0; i < forms.length; i++) {
+                var f = forms[i], each = 40 + f[1] * f[0] * 1.29 + (f[2] ? 12 + 42 * f[2] : 0)
+                if (count * each + (count * 2 - 1) * 18 <= free) return { count: count, big: f[0], lines: f[1], before: f[2] }
+              }
+            return { count: root.note ? 0 : Math.min(most, 1), big: 36, lines: 1, before: 0 }
+          }
           Repeater {
-            model: ScriptModel { values: root.rows(root.chats) }
+            model: ScriptModel { values: root.rows(root.feed.agents.active.slice(0, idle.fit.count)) }
             Column {
               id: agent
               required property int index
               required property string modelData
               Layout.fillWidth: true
-              Layout.bottomMargin: root.tight ? 18 : 28
-              spacing: root.tight ? 18 : 26
+              Layout.bottomMargin: 18
+              spacing: 18
               Rectangle { visible: agent.index > 0; width: parent.width; height: 1; color: Util.alpha(root.ink, 0.14) }
               Chat {
                 width: parent.width
                 wall: root; now: clock.date
                 about: JSON.parse(agent.modelData)[1]
-                big: root.compact ? 36 : 48
-                lines: root.note || root.chats.length > (root.pour && !root.musicActive ? 2 : 1) ? 1 : 2
-                before: root.compact ? 0 : root.chats.length > 1 ? 1 : 3
+                big: idle.fit.big; lines: idle.fit.lines; before: idle.fit.before
+                readonly property int hidden: agent.index === idle.fit.count - 1 ? root.feed.agents.total - idle.fit.count : 0
+                extra: hidden > 0 ? strings.tn("more", hidden).arg(Commons.I18n.formatNumber(hidden)) : ""
               }
             }
-          }
-          Label {
-            readonly property int hidden: root.feed.agents.total - root.chats.length
-            visible: hidden > 0
-            Layout.bottomMargin: 30
-            text: strings.tn("more", hidden).arg(Commons.I18n.formatNumber(hidden))
-            opacity: 0.6
           }
           ColumnLayout {
             visible: root.feed.agents.active.length === 0
@@ -1199,18 +1223,19 @@ Item {
 
           // A note an agent left with `wall say`
           Rectangle {
+            id: noteBox
             visible: !!root.note
             Layout.fillWidth: true
-            Layout.bottomMargin: 44
-            implicitHeight: noteText.implicitHeight + 72
-            radius: 28
+            Layout.bottomMargin: 24
+            implicitHeight: noteText.implicitHeight + 44
+            radius: 22
             color: root.accent
             Label {
               id: noteText
-              anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 40 }
+              anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 32 }
               text: root.note || ""
               color: root.paper
-              font.pixelSize: text.length > 110 ? 32 : 42; font.weight: Font.DemiBold
+              font.pixelSize: text.length > 110 ? 28 : 34; font.weight: Font.DemiBold
               maximumLineCount: text.length > 110 ? 4 : 3; elide: Text.ElideRight
             }
           }
@@ -1223,12 +1248,14 @@ Item {
             Layout.topMargin: 30
             machine: root.feed.machine
           }
-          DiskRow { id: diskRow; Layout.fillWidth: true; Layout.topMargin: 28; wall: root; disks: root.feed.machine.disks || [] }
+          DiskRow { id: diskRow; Layout.fillWidth: true; Layout.topMargin: 26; wall: root; disks: root.feed.machine.disks || [] }
+          PlanRow { id: planRow; visible: root.plans.length > 0; Layout.fillWidth: true; Layout.topMargin: 26; wall: root; plans: root.plans }
         }
 
         Still { of: dial; still: idle.resting && root.calm; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: readings; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
         Still { of: diskRow; still: idle.resting; x: 84 + of.x - 24; y: 84 + of.y - 24 }
+        Still { of: planRow; still: idle.resting && planRow.visible; x: 84 + of.x - 24; y: 84 + of.y - 24 }
 
         // Kept while another look is up, hidden: making it anew cost ~200 ms at each switch back.
         Loader {
@@ -1675,6 +1702,7 @@ Item {
             machine: root.feed.machine
           }
           DiskRow { Layout.fillWidth: true; Layout.topMargin: 28; wall: root; disks: root.feed.machine.disks || [] }
+          PlanRow { visible: root.plans.length > 0; Layout.fillWidth: true; Layout.topMargin: 28; wall: root; plans: root.plans }
         }
       }
       } // the wall as it always is

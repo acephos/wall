@@ -1,0 +1,135 @@
+/// How much is left of each plan the owner pays for, from what T3 Code asks every tool it knows and keeps in ~/.t3/caches:
+/// one file for each tool, all in one shape, so a new one shows up here by itself. No question is asked for the wall.
+namespace feed
+
+const MOST: u64 = 6 // plans the wall has room for
+const OLD: i64 = 1800000 // ms; T3 Code asks about every minute
+
+struct Part { kind: str, name: str, left: i64, until: str }
+
+/// `s` with its Latin letters small.
+fn small(s: str) -> str {
+    let o = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() { let c = s.byte(i); o.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+    o.to_str() ?? ""
+}
+
+/// The allowance a window belongs to: "Claude and GPT" of "Claude and GPT weekly", "Gemini" of the id "gemini-5h",
+/// nothing for a plain "Weekly".
+fn pool(id: str, label: str) -> str {
+    let low = small(label)
+    for w in ["session", "weekly", "monthly"] {
+        if !low.ends_with(w) { continue }
+        let rest = label[0..label.len() - w.len()].trim()
+        if !rest.is_empty() { return rest.clone() }
+        let cut = std.text.find(id, "-") ?? 0
+        if cut == 0 || !(id.ends_with("-5h") || id.ends_with("-weekly") || id.ends_with("-monthly")) { return "" }
+        let first = id.byte(0)
+        let o = std.bytes.Bytes.with_capacity(cut)
+        o.push_byte(if first >= 'a' && first <= 'z' { first - 32 } else { first })
+        o.push_str(id[1..cut])
+        return o.to_str() ?? ""
+    }
+    label.clone()
+}
+
+/// The parts worth a place, at most two. A plan with several allowances, each with its own session, shows for each the
+/// window that will run out first; any other plan its first window and the tightest of the rest.
+fn chosen(all: Vec<Part>) -> Vec<Part> {
+    let pools: Vec<str> = []
+    let same = true
+    for p in all {
+        if p.name != all[0].name { same = false }
+        if p.kind == "session" && !pools.contains(p.name) { pools.push(p.name.clone()) }
+    }
+    let out: Vec<Part> = []
+    if pools.len() > 1 {
+        for name in pools {
+            let best: u64 = all.len()
+            for i in 0..all.len() { if all[i].name == name && (best == all.len() || all[i].left <= all[best].left) { best = i } }
+            if best < all.len() { out.push(all[best].clone()) }
+        }
+        while out.len() > 2 {
+            let most: u64 = 0
+            for i in 0..out.len() { if out[i].left > out[most].left { most = i } }
+            try { out.remove(most)?; () } catch { _ => break }
+        }
+        return out
+    }
+    if all.is_empty() { return out }
+    out.push(all[0].clone())
+    if all.len() > 1 {
+        let best: u64 = 1
+        for i in 1..all.len() { if all[i].left < all[best].left { best = i } }
+        out.push(all[best].clone())
+    }
+    if same { for i in 0..out.len() { out[i].name = "" } } // "Go session", "Go weekly": the same allowance
+    out
+}
+
+/// One tool's plan as JSON (`old`: nobody has asked for a while), or nothing: it is off, signed out, free, or paid by use, which has no limit to show.
+fn plan(told: str, old: bool) -> Option<str> {
+    try {
+        let c = std.json.Cursor.new(told)
+        if !yes(c, "enabled")? { return .None }
+        let .Some(who) = thing(c, "auth")? else { return .None }
+        if words(who, "status", 20)? != "authenticated" { return .None }
+        if small("${words(who, "type", 60)?} ${words(who, "label", 60)?}").contains("free") { return .None }
+        let .Some(limits) = thing(c, "usageLimits")? else { return .None }
+        let .Some(windows) = list(limits, "windows")? else { return .None }
+        let all: Vec<Part> = []
+        while windows.next_elem()? is .Some(w) {
+            if all.len() >= 24 { break }
+            let used = w.f64_or("usedPercent", 0.0)?
+            all.push(Part {
+                kind: words(w, "kind", 9)?
+                name: pool(words(w, "id", 60)?, words(w, "label", 60)?)
+                left: std.num.clamp(near(((100.0 - used) * 1000.0).to_i64(), 1000), 0, 100)
+                until: words(w, "resetsAt", 32)?
+            })
+        }
+        if all.is_empty() { return .None }
+        let o = std.bytes.Bytes.with_capacity(320)
+        o.push_byte('{')
+        text(mut o, "id", words(c, "driver", 24)?)
+        text(mut o, "name", clean(words(c, "displayName", 60)?, 18))
+        flag(mut o, "old", old)
+        put_parts(mut o, chosen(all))
+        o.push_byte('}')
+        return .Some(o.to_str() ?? "{}")
+    } catch { _ => .None }
+}
+
+fn put_parts(mut o: std.bytes.Bytes, parts: Vec<Part>) {
+    key(mut o, "parts")
+    o.push_byte('[')
+    for i in 0..parts.len() {
+        if i > 0 { o.push_byte(',') }
+        o.push_byte('{')
+        text(mut o, "kind", parts[i].kind)
+        text(mut o, "name", clean(parts[i].name, 18))
+        num(mut o, "left", parts[i].left)
+        text(mut o, "until", parts[i].until)
+        o.push_byte('}')
+    }
+    o.push_byte(']')
+}
+
+fn read_plans(dir: str, now: i64) -> str needs { C, std.sys.Fs } {
+    let all: Vec<str> = ["claudeAgent.json", "antigravity.json", "codex.json"] // these first, then the rest by name
+    let rest = names(dir)
+    rest.sort()
+    for f in rest { if f.ends_with(".json") && !all.contains(f) { all.push(f.clone()) } }
+    let out = "["
+    let n: u64 = 0
+    for f in all {
+        if n >= MOST { break }
+        if plan(file("$dir/$f"), now - written("$dir/$f") > OLD) is .Some(p) {
+            if n > 0 { out.push(",") }
+            out.push(p)
+            n += 1
+        }
+    }
+    out.push("]")
+    out
+}

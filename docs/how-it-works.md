@@ -55,6 +55,13 @@ changed, so those show within milliseconds; only the sensors are asked, every 8 
 system's SQLite, read-only. `feed/build.sh` tests and builds it, `feed/try.py` tries it on a pretend home folder.
 The same program keeps the two walls in touch (`feed listen`, `feed call`): one loop without threads that spends about
 5 µs on a message. `feed/try_link.py` tries it in every pairing with `link.py`, its twin in Python.
+
+What is left of the AI plans is read from where T3 Code's server keeps it, `~/.t3/caches/<tool>.json`, refreshed there about once a
+minute; nothing is asked of any service. All tools look the same in it, so none is named in the code but for the order
+(`feed/plans.blood`). A plan shows up to two parts: its session and its week, or, where kinds of models have their own allowance, the
+tightest of each. Signed-out tools and free plans are left out, and one not refreshed for half an hour fades.
+`feed.py` does not read them; the row is then left out.
+
 Without `feed`, or after three failures in a row, the wall runs `feed.py` and `link.py`, which say the same, slower.
 
 Builds, tests and renders fill the line across both screens (`JobLine.qml`, words in

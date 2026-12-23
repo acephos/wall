@@ -78,9 +78,9 @@ fn speaker(said: str) -> str {
 }
 
 /// The folders and the file the kernel watches for us; -1 is not watched yet.
-struct Eyes { fd: i32, wal: i32 = -1, jobs: i32 = -1, note: i32 = -1, paper: i32 = -1 }
+struct Eyes { fd: i32, wal: i32 = -1, jobs: i32 = -1, note: i32 = -1, paper: i32 = -1, plans: i32 = -1 }
 
-struct Paths { wal: str, base: str, jobs: str, state: str, note: str, current: str }
+struct Paths { wal: str, base: str, jobs: str, state: str, note: str, current: str, plans: str }
 
 const MOVED: u32 = 0x80 // IN_MOVED_TO
 const GONE: u32 = 0x8000 // IN_IGNORED
@@ -89,9 +89,10 @@ fn Eyes.open(mut e: Eyes, p: Paths) needs { C } {
     if e.jobs < 0 { e.jobs = C.inotify_add(e.fd, z(p.jobs), 0x1000080) } // moved to; only a folder
     if e.note < 0 { e.note = C.inotify_add(e.fd, z(p.state), 0x1000288) } // written, moved to, deleted
     if e.paper < 0 { e.paper = C.inotify_add(e.fd, z(p.current), 0x1000180) } // made, moved to
+    if e.plans < 0 { e.plans = C.inotify_add(e.fd, z(p.plans), 0x1000288) } // written, moved to, deleted
 }
 
-struct Seen { chats: bool = false, jobs: bool = false, note: bool = false, paper: bool = false }
+struct Seen { chats: bool = false, jobs: bool = false, note: bool = false, paper: bool = false, plans: bool = false }
 
 fn Eyes.look(mut e: Eyes) -> Seen needs { C } {
     let s = Seen {}
@@ -103,15 +104,17 @@ fn Eyes.look(mut e: Eyes) -> Seen needs { C } {
         let mask = buf[i + 4].to_u32() | (buf[i + 5].to_u32() << 8) | (buf[i + 6].to_u32() << 16) | (buf[i + 7].to_u32() << 24)
         let len = buf[i + 12].to_u64() | (buf[i + 13].to_u64() << 8)
         let name = buf[i + 16..i + 16 + len]
-        if (mask & 0x4000) != 0 { s = Seen { chats: true, jobs: true, note: true, paper: true } } // some were lost
+        if (mask & 0x4000) != 0 { s = Seen { chats: true, jobs: true, note: true, paper: true, plans: true } } // some were lost
         if wd == e.wal { s.chats = true; e.wal = -1 }
         if wd == e.jobs && named(name, "now.json") { s.jobs = true }
         if wd == e.note && named(name, "wall-note") { s.note = true }
         if wd == e.paper && named(name, "background") { s.paper = true }
+        if wd == e.plans { s.plans = true }
         if (mask & GONE) != 0 {
             if wd == e.jobs { e.jobs = -1; s.jobs = true }
             if wd == e.note { e.note = -1; s.note = true }
             if wd == e.paper { e.paper = -1; s.paper = true }
+            if wd == e.plans { e.plans = -1; s.plans = true }
         }
         i += 16 + len
     }
@@ -147,7 +150,7 @@ fn quoted(s: str) -> str {
 fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
     let p = Paths {
         base: "$home/.t3/userdata/statev2.sqlite", wal: "$home/.t3/userdata/statev2.sqlite-wal", jobs: "$run/duo"
-        state: "$home/.local/state/omace", note: "$home/.local/state/omace/wall-note", current: "$home/.local/state/omarchy/current"
+        state: "$home/.local/state/omace", note: "$home/.local/state/omace/wall-note", current: "$home/.local/state/omarchy/current", plans: "$home/.t3/caches"
     }
     let eyes = Eyes { fd: C.inotify_init(0x80800) }
     let chats = Chats { path: p.base.clone() }
@@ -161,8 +164,9 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
     let said_note = "\"\""
     let said_work = "{\"jobs\":[],\"ended\":null}"
     let said_paper = "\"\""
+    let said_plans = "[]"
 
-    let new = Seen { chats: true, jobs: true, note: true, paper: true }
+    let new = Seen { chats: true, jobs: true, note: true, paper: true, plans: true }
     let changed = false
     let rested: i64 = 0 // when the database may be read again
     let stamp: i64 = -1 // when T3 had last written at that time
@@ -180,6 +184,7 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
             eyes.open(p)
             if now >= around {
                 around = now + 60000
+                new.plans = true // what nobody asks for any more grows old
                 machine.look_around(clock)
                 if linked() { sound.start("timeout 10 upower -d 2>/dev/null") } else { machine.speaker = "null" }
             }
@@ -223,9 +228,14 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
             let n = quoted(real("${p.current}/background"))
             if n != said_paper { said_paper = n; changed = true }
         }
+        if new.plans {
+            new.plans = false
+            let n = read_plans(p.plans, clock)
+            if n != said_plans { said_plans = n; changed = true }
+        }
         if changed {
             changed = false
-            let line = "{\"agents\":$said_chats,\"weather\":$said_weather,\"machine\":$said_machine,\"note\":$said_note,\"work\":$said_work,\"wallpaper\":$said_paper}\n"
+            let line = "{\"agents\":$said_chats,\"weather\":$said_weather,\"machine\":$said_machine,\"note\":$said_note,\"work\":$said_work,\"wallpaper\":$said_paper,\"plans\":$said_plans}\n"
             if !say(line) { return }
         }
 
@@ -247,6 +257,7 @@ fn go(home: str, run: str) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
             if s.jobs { new.jobs = true }
             if s.note { new.note = true }
             if s.paper { new.paper = true }
+            if s.plans { new.plans = true }
         }
         if on.at[1].got != 0 { machine.find_disks() }
         if on.at[2].got != 0 {

@@ -63,5 +63,9 @@
   "heat": "Heat",
   "speaker": "Speaker",
   "gameOn": "game on",
-  "hours": "%1 h %2 min"
+  "hours": "%1 h %2 min",
+  "session": "session",
+  "weekly": "week",
+  "monthly": "month",
+  "allowance": "limit"
 }

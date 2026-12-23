@@ -473,13 +473,18 @@ Item {
       x: 84; y: 1200; width: 912
       spacing: 14
       readonly property var all: arcade.wall.feed.agents.active
-      readonly property int room: arcade.wall.note ? 1 : arcade.wall.feed.agents.total > 3 ? 2 : 3
+      // As many as there is room for above the readings, and then as many lines
+      readonly property real free: readings.y - y - 6 - (noteBox.visible ? noteBox.height + spacing : 0)
+      readonly property int room: Math.max(1, Math.min(3, Math.floor((free + spacing) / (96 + spacing))))
+      readonly property int shown: Math.min(room, all.length)
+      readonly property int lines: Math.max(1, Math.min(4, 1 + Math.floor((free + spacing - shown * (96 + spacing)) / 48 / Math.max(1, shown))))
       readonly property int hidden: arcade.wall.feed.agents.total - Math.min(room, all.length)
       Repeater {
         model: ScriptModel { values: arcade.wall.rows(quests.all.slice(0, quests.room)) }
         Column {
           id: quest
           required property string modelData
+          required property int index
           readonly property var about: JSON.parse(modelData)[1]
           readonly property int minutes: Math.max(0, Math.floor((arcade.now - new Date(about.started)) / 60000))
           width: quests.width
@@ -487,33 +492,63 @@ Item {
             width: parent.width; height: 48
             Words { id: mark; text: quest.about.waiting ? "!" : ">"; color: quest.about.waiting ? arcade.rose : arcade.cyan; width: 30 }
             Words { x: 30; width: parent.width - 30 - age.width - 24; text: quest.about.title; color: arcade.lilac }
-            Words { id: age; anchors.right: parent.right; text: (quest.about.waiting ? arcade.tr("needsYou") : arcade.wall.elapsed(quest.minutes)) + (arcade.wall.note && quests.hidden > 0 ? "  " + arcade.wall.tn("more", quests.hidden) : ""); color: quest.about.waiting ? arcade.rose : arcade.lilac }
+            Words { id: age; anchors.right: parent.right; text: (quest.about.waiting ? arcade.tr("needsYou") : arcade.wall.elapsed(quest.minutes)) + (quests.hidden > 0 && quest.index === quests.shown - 1 ? "  " + arcade.wall.tn("more", quests.hidden) : ""); color: quest.about.waiting ? arcade.rose : arcade.lilac }
           }
           Words {
             x: 30; width: parent.width - 30
             text: quest.about.steps[0] || arcade.tr("starting")
-            wrapMode: Text.Wrap; maximumLineCount: arcade.wall.note || quests.all.length > 2 ? 1 : quests.all.length > 1 ? 2 : 4
+            wrapMode: Text.Wrap; maximumLineCount: quests.lines
           }
         }
       }
-      Words { visible: quests.hidden > 0 && !arcade.wall.note; text: arcade.wall.tn("more", quests.hidden); color: arcade.lilac; x: 30 }
       Column {
         visible: quests.all.length === 0
         Words { text: arcade.tr("questsNone") }
         Words { text: arcade.tr("readyHint"); color: arcade.lilac }
       }
       Box {
+        id: noteBox
         visible: !!arcade.wall.note
-        width: parent.width; height: noteText.implicitHeight + 60
-        Words { id: noteText; x: 36; y: 30; width: parent.width - 72; text: arcade.wall.note || ""; color: arcade.gold; wrapMode: Text.Wrap; maximumLineCount: 3 }
+        width: parent.width; height: noteText.implicitHeight + 42
+        Words { id: noteText; x: 36; y: 21; width: parent.width - 72; text: arcade.wall.note || ""; color: arcade.gold; wrapMode: Text.Wrap; maximumLineCount: 3 }
       }
     }
 
     Column { // the readings as bars
+      id: readings
       x: 84; width: 912
-      anchors.bottom: parent.bottom; anchors.bottomMargin: 60
+      anchors.bottom: parent.bottom; anchors.bottomMargin: 54
       spacing: 6
-      Row { spacing: 0; bottomPadding: 14; Repeater { model: 38; Rectangle { required property int index; width: 24; height: 6; color: index % 2 ? "transparent" : "#3a2b78" } } }
+      Row { spacing: 0; opacity: noteBox.visible ? 0 : 1; bottomPadding: 14; Repeater { model: 38; Rectangle { required property int index; width: 24; height: 6; color: index % 2 ? "transparent" : "#3a2b78" } } }
+      Column { // the plans are the party: what is left of each is its strength and its magic
+        visible: arcade.wall.plans.length > 0
+        bottomPadding: 8
+        Repeater {
+          model: ScriptModel { values: arcade.wall.rows(arcade.wall.plans.slice(0, 4)) }
+          Row {
+            id: member
+            required property string modelData
+            readonly property var plan: JSON.parse(modelData)[1]
+            height: 54; spacing: 30
+            opacity: plan.old ? 0.55 : 1
+            Words { width: 234; text: member.plan.name; color: arcade.lilac }
+            Repeater {
+              model: member.plan.parts
+              Item {
+                id: strength
+                required property var modelData
+                required property int index
+                readonly property int rest: arcade.wall.planLeft(modelData)
+                width: 309; height: 54
+                Bar { y: 9; width: 144; cells: 8; value: strength.rest / 100; fill: strength.rest <= 10 ? arcade.rose : strength.index ? "#4bb0ff" : "#7dff8a" }
+                Words { y: 25; width: 174; dots: 2; text: arcade.wall.planPart(strength.modelData); color: arcade.lilac }
+                Words { x: 144; width: 93; horizontalAlignment: Text.AlignRight; text: Commons.I18n.formatNumber(strength.rest) + "%"; color: strength.rest <= 10 ? arcade.rose : arcade.cream }
+                Words { x: 237; width: 72; horizontalAlignment: Text.AlignRight; text: arcade.wall.planUntil(strength.modelData, true); color: arcade.lilac }
+              }
+            }
+          }
+        }
+      }
       Grid {
         columns: 2; columnSpacing: 36; rowSpacing: 6
         Repeater {

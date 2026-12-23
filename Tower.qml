@@ -158,7 +158,7 @@ Item {
       Line { visible: text !== ""; anchors.baseline: small.baseline; text: tower.wall.feed.weather.temp || ""; font.pixelSize: 34; opacity: 0.72 }
     }
     Song {
-      x: 84; y: 924; width: tower.width - 168; height: 450
+      x: 84; y: 896; width: tower.width - 168; height: 432
       wall: tower.wall
       shown: tower.solo
       holds: tower.alone
