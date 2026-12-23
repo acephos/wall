@@ -1,0 +1,179 @@
+/// What the chats are doing, from T3's own database, which this only ever reads.
+namespace feed
+
+const SHOWN: u64 = 4 // chats the wall has room for
+
+struct Chats {
+    path: str
+    db: u64 = 0
+    inode: i64 = 0
+    active: u64 = 0
+    steps: u64 = 0
+    today: u64 = 0
+    last: u64 = 0
+    runs: str = "" // the chats at work when the two below were counted
+    counted: i64 = 0
+    count: i64 = 0
+    done: str = ""
+    used: i64 = 0
+}
+
+fn Chats.query(c: Chats, sql: str) -> u64 needs { C } {
+    let q = Word {}
+    if C.sql_prepare(c.db, sql, sql.len().to_i32(), mut q, 0) != 0 { return 0 }
+    q.v
+}
+
+fn Chats.open(mut c: Chats) -> bool needs { C } {
+    let inode = which(c.path)
+    if c.db != 0 {
+        if inode == c.inode { return true }
+        c.shut() // another file has taken its place
+    }
+    c.inode = inode
+    let db = Word {}
+    let bad = C.sql_open(z(c.path), mut db, 0x8001, 0) != 0 // read only, one thread
+    c.db = db.v
+    if bad { c.shut(); return false }
+    C.sql_wait(c.db, 1000)
+    let small = c.query("pragma cache_size = -256")
+    C.sql_step(small)
+    C.sql_finalize(small)
+    c.active = c.query("select r.run_id, r.requested_at, t.title, exists(select 1 from orchestration_v2_projection_runtime_requests q where q.thread_id = r.thread_id and q.resolved_at is null and q.status = 'pending') as needs_owner from orchestration_v2_projection_runs r join orchestration_v2_projection_threads t using (thread_id) where r.completed_at is null and r.status in ('running', 'starting', 'waiting') and t.deleted_at is null order by needs_owner desc, r.requested_at desc")
+    c.steps = c.query("select type, json_extract(payload_json, '$.description') from orchestration_v2_projection_turn_items where run_id = ? order by ordinal desc limit 24")
+    c.today = c.query("select count(*) from orchestration_v2_projection_runs where requested_at >= ?")
+    c.last = c.query("select t.title from orchestration_v2_projection_runs r join orchestration_v2_projection_threads t using (thread_id) where r.completed_at is not null and t.deleted_at is null order by r.completed_at desc limit 1")
+    if c.active == 0 || c.steps == 0 || c.today == 0 || c.last == 0 { c.shut(); return false }
+    true
+}
+
+fn Chats.shut(mut c: Chats) needs { C } {
+    if c.db == 0 { return }
+    C.sql_finalize(c.active)
+    C.sql_finalize(c.steps)
+    C.sql_finalize(c.today)
+    C.sql_finalize(c.last)
+    C.sql_close(c.db)
+    c.db = 0
+    c.active = 0
+    c.steps = 0
+    c.today = 0
+    c.last = 0
+}
+
+fn column(q: u64, i: i32) -> str needs { C } {
+    if C.sql_text(q, i) is .Some(s) { return s.to_str() ?? "" }
+    ""
+}
+
+fn bind(q: u64, value: str) needs { C } {
+    C.sql_reset(q)
+    C.sql_bind(q, 1, value, value.len().to_i32(), -1)
+    ()
+}
+
+/// When this day began here, written the way T3 writes times.
+fn day_start(now: i64) -> str needs { C } {
+    let d = Day {}
+    C.local(Word { v: (now / 1000).to_u64() }, mut d)
+    d.sec = 0
+    d.min = 0
+    d.hour = 0
+    d.summer = -1
+    let at = C.mktime(mut d)
+    C.utc(Word { v: at.to_u64() }, mut d)
+    let s = ""
+    s.push_i64((d.year + 1900).to_i64())
+    two(mut s, "-", d.month + 1)
+    two(mut s, "-", d.day)
+    two(mut s, "T", d.hour)
+    two(mut s, ":", d.min)
+    two(mut s, ":", d.sec)
+    s
+}
+
+fn two(mut s: str, before: str, n: i32) {
+    s.push(before)
+    if n < 10 { s.push("0") }
+    s.push_i64(n.to_i64())
+}
+
+struct Run { id: str, since: str, title: str, waiting: bool }
+
+/// The JSON for the wall, or nothing when the database cannot be read now.
+fn Chats.read(mut c: Chats, now: i64) -> Option<str> needs { C } {
+    if !c.open() { return .None }
+    c.used = now
+    let runs: Vec<Run> = []
+    let total: i64 = 0
+    let ids = ""
+    C.sql_reset(c.active)
+    loop {
+        let r = C.sql_step(c.active)
+        if r == 101 { break }
+        if r != 100 { c.shut(); return .None }
+        total += 1
+        let id = column(c.active, 0)
+        ids.push(id)
+        if runs.len() < SHOWN {
+            runs.push(Run { id, since: column(c.active, 1), title: clean(column(c.active, 2), 34), waiting: C.sql_int(c.active, 3) != 0 })
+        }
+    }
+    C.sql_reset(c.active)
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_str("{\"active\":[")
+    for i in 0..runs.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_byte('{')
+        text(mut out, "title", runs[i].title)
+        text(mut out, "started", runs[i].since)
+        flag(mut out, "waiting", runs[i].waiting)
+        key(mut out, "steps")
+        out.push_byte('[')
+        if !c.write_steps(mut out, runs[i].id) { c.shut(); return .None }
+        out.push_str("]}")
+    }
+    out.push_byte(']')
+    // These two change only when a chat starts or ends
+    if ids != c.runs || now - c.counted > 60000 || now < c.counted {
+        bind(c.today, day_start(now))
+        if C.sql_step(c.today) != 100 { c.shut(); return .None }
+        c.count = C.sql_int(c.today, 0)
+        C.sql_reset(c.today)
+        let r = C.sql_step(c.last)
+        if r != 100 && r != 101 { c.shut(); return .None }
+        c.done = if r == 100 { clean(column(c.last, 0), 60) } else { "" }
+        C.sql_reset(c.last)
+        c.runs = ids
+        c.counted = now
+    }
+    num(mut out, "total", total)
+    text(mut out, "last", c.done)
+    num(mut out, "today", c.count)
+    out.push_byte('}')
+    .Some(out.to_str() ?? "")
+}
+
+/// A run's newest steps in plain words, never the raw command.
+fn Chats.write_steps(mut c: Chats, mut out: std.bytes.Bytes, run: str) -> bool needs { C } {
+    bind(c.steps, run)
+    let seen: Vec<str> = []
+    while seen.len() < 5 {
+        let r = C.sql_step(c.steps)
+        if r == 101 { break }
+        if r != 100 { return false }
+        let kind = column(c.steps, 0)
+        // "Thinking" only says something while it is the current step
+        if kind == "reasoning" && !seen.is_empty() { continue }
+        let told = clean(column(c.steps, 1), 90)
+        if told.is_empty() {
+            told = if kind == "reasoning" { "Thinking" } else if kind == "web_search" { "Searching the web" } else if kind == "file_change" { "Editing files" } else { "" }
+        }
+        if told.is_empty() || seen.contains(told) { continue }
+        if !seen.is_empty() { out.push_byte(',') }
+        quote(mut out, told)
+        seen.push(told)
+    }
+    C.sql_reset(c.steps)
+    true
+}

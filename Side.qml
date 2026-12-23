@@ -198,6 +198,7 @@ Item {
       wall: side.wall; active: side.active
       anchors.verticalCenter: parent.verticalCenter
       x: side.wall.tallLayout && !side.joined && !side.duet ? 420 : 0
+      most: parent.width - x - told.width - 60
     }
     Label {
       visible: !side.duet && !work.shown
@@ -207,6 +208,7 @@ Item {
       font.pixelSize: 44; font.weight: Font.Medium
     }
     Row {
+      id: told
       anchors { right: parent.right; verticalCenter: parent.verticalCenter }
       spacing: 16
       Label {

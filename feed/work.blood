@@ -1,0 +1,69 @@
+/// Builds, tests and sounds that run here, from the file their queue keeps (see docs/how-it-works.md).
+namespace feed
+
+struct Job { rank: i64, began: i64, pid: i64, json: str }
+
+/// What the owner may hear and wonder about is named before any build, and at once.
+fn rank(kind: str) -> i64 {
+    if kind == "unknown" { 0 } else if kind == "playing" { 1 } else if kind == "testing" { 2 } else { 9 }
+}
+
+/// Running, and not merely waiting to be cleared away.
+fn alive(pid: i64) -> bool needs { std.sys.Fs } {
+    let stat = file("/proc/$pid/stat")
+    !stat.is_empty() && !stat.contains(") Z ")
+}
+
+fn sooner(mut next: i64, at: i64) { if next == 0 || at < next { next = at } }
+
+/// The JSON for the wall, in `next` when it changes by itself (0: it does not), and in `pids` who works for it.
+fn read_work(told: str, now: i64, mut next: i64, mut pids: Vec<i64>) -> str needs { std.sys.Fs } {
+    next = 0
+    pids.clear()
+    let jobs: Vec<Job> = []
+    let ended = "null"
+    try {
+        let all = std.json.Cursor.new(told)
+        let list = all.field("jobs")?
+        while list.next_elem()? is .Some(j) {
+            let kind = j.str_or("kind", "")?
+            let began = j.f64_or("began", 0.0)?.to_i64()
+            let r = rank(kind)
+            let pid = j.i64_or("pid", 0)?
+            if !alive(pid) { continue }
+            if r == 9 && now - began <= 2500 { sooner(mut next, began + 2501); continue }
+            let o = std.bytes.Bytes.with_capacity(160)
+            o.push_byte('{')
+            text(mut o, "name", clean(j.str_or("name", "")?, 28))
+            text(mut o, "kind", kind)
+            num(mut o, "began", began)
+            num(mut o, "expect", j.f64_or("expect", 0.0)?.to_i64())
+            text(mut o, "by", clean(j.str_or("by", "")?, 28))
+            o.push_byte('}')
+            jobs.push(Job { rank: r, began, pid, json: o.to_str() ?? "{}" })
+        }
+        if all.get_field("ended")? is .Some(e) && e.kind()? is .Object {
+            let began = e.field("began")?.as_f64()?.to_i64()
+            let at = e.field("at")?.as_f64()?.to_i64()
+            if at - began >= 10000 && now - at <= 60000 { // short ones come and go unseen
+                sooner(mut next, at + 60001)
+                let o = std.bytes.Bytes.with_capacity(96)
+                o.push_byte('{')
+                text(mut o, "name", clean(e.str_or("name", "")?, 28))
+                num(mut o, "at", at)
+                flag(mut o, "ok", e.bool_or("ok", false)?)
+                o.push_byte('}')
+                ended = o.to_str() ?? "null"
+            }
+        }
+    } catch { _ => () }
+    jobs.sort_by({ (a: Job, b: Job) -> Ordering => if a.rank == b.rank { a.began.cmp(b.began) } else { a.rank.cmp(b.rank) } })
+    let out = "{\"jobs\":["
+    for i in 0..std.num.min(jobs.len(), 4) {
+        if i > 0 { out.push(",") }
+        out.push(jobs[i].json)
+        pids.push(jobs[i].pid)
+    }
+    out.push("],\"ended\":$ended}")
+    out
+}

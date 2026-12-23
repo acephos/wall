@@ -49,6 +49,12 @@ few ms. `ear.c` also finds where the song is: players tell it about once a
 second, so what counts is the moment it changes. If a speaker is later than it
 says, `wall sync MS` in `wall.json` moves effects and lyrics together.
 
+What the wall knows of the computer comes from one small program, `feed/`, written in Blood: a JSON line whenever
+something changes. It sleeps until the kernel tells it that T3's database, the job file, the note or the wallpaper
+changed, so those show within milliseconds; only the sensors are asked, every 8 s. It reads the database through the
+system's SQLite, read-only. `feed/build.sh` tests and builds it, `feed/try.py` tries it on a pretend home folder.
+Without it, or after three failures, the wall runs `feed.py`, which gives the same lines but looks every 2 s.
+
 Builds, tests and renders fill the line across both screens (`JobLine.qml`, words in
 `JobText.qml`). Whatever runs them writes `$XDG_RUNTIME_DIR/duo/now.json`, times in ms:
 
@@ -58,7 +64,7 @@ Builds, tests and renders fill the line across both screens (`JobLine.qml`, word
 ```
 
 `kind` is building, testing, rendering or running, and `expect` is how long it usually takes, 0 when
-unknown: then only a light runs along the line. `feed.py` drops jobs whose `pid` is gone, and each
+unknown: then only a light runs along the line. The reader drops jobs whose `pid` is gone, and each
 wall adds the other's jobs to its own. A job that ran for 10 s or more ends with a wave over both
 screens, gold when it worked and rose when it failed; the name of a failed one stays for a minute.
 

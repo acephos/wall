@@ -1,0 +1,67 @@
+namespace feed
+
+test "clean tidies like the Python reader" {
+    assert clean("  Read **the**\n\tfile `x`  ", 90) == "Read the file x"
+    assert clean("abcdef", 6) == "abcdef"
+    assert clean("abcdefg", 6) == "abcde…"
+    assert clean("abcd efg", 6) == "abcd…"
+    assert clean("héé wörld", 5) == "héé…"
+    assert clean("héllo", 5) == "héllo"
+    assert clean("a\u{a0}b\u{2003}c", 9) == "a b c"
+    assert clean("** ` ", 9) == ""
+    assert clean("", 9) == ""
+}
+
+test "numbers" {
+    let b: Vec<u8> = std.bytes.of_str("cpu  12 -7\n")
+    let at: u64 = 3
+    assert whole(b, mut at) == .Some(12)
+    assert whole(b, mut at) == .Some(-7)
+    assert whole(b, mut at) == .None
+    let h: Vec<u8> = std.bytes.of_str("7f6e-1")
+    let i: u64 = 0
+    assert hex(h, mut i) == 0x7f6eu64
+    assert i == 4
+    assert near(60500, 1000) == 60
+    assert near(61500, 1000) == 62
+    assert near(60501, 1000) == 61
+    assert near(-1500, 1000) == -2
+}
+
+test "JSON" {
+    let o = std.bytes.Bytes.new()
+    o.push_byte('{')
+    text(mut o, "a", "x\"\\\n…")
+    num(mut o, "b", -3)
+    maybe(mut o, "c", .None)
+    flag(mut o, "d", true)
+    o.push_byte('}')
+    assert (o.to_str() ?? "") == "{\"a\":\"x\\\"\\\\\\u000a…\",\"b\":-3,\"c\":null,\"d\":true}"
+}
+
+test "work" {
+    provide { std.sys.Host } {
+        let next: i64 = 0
+        let pids: Vec<i64> = []
+        let told = "{\"jobs\":[{\"name\":\"a\",\"kind\":\"running\",\"pid\":1,\"began\":1000,\"expect\":5000},{\"name\":\"b\",\"kind\":\"testing\",\"by\":\"x\",\"pid\":1,\"began\":99000,\"expect\":0},{\"name\":\"new\",\"kind\":\"running\",\"pid\":1,\"began\":99000,\"expect\":0},{\"name\":\"dead\",\"kind\":\"running\",\"pid\":99999999,\"began\":1,\"expect\":0}],\"ended\":{\"name\":\"e\",\"began\":1000,\"at\":50000,\"ok\":true}}"
+        assert read_work(told, 100000, mut next, mut pids) == "{\"jobs\":[{\"name\":\"b\",\"kind\":\"testing\",\"began\":99000,\"expect\":0,\"by\":\"x\"},{\"name\":\"a\",\"kind\":\"running\",\"began\":1000,\"expect\":5000,\"by\":\"\"}],\"ended\":{\"name\":\"e\",\"at\":50000,\"ok\":true}}"
+        assert next == 101501
+        assert pids.len() == 2u64
+        assert read_work("{\"jobs\":[],\"ended\":null}", 1, mut next, mut pids) == "{\"jobs\":[],\"ended\":null}"
+        assert next == 0
+        assert read_work("", 1, mut next, mut pids) == "{\"jobs\":[],\"ended\":null}"
+    }
+}
+
+test "weather and speaker" {
+    assert weather("Hyderabad  ·  Temp 28°C  ·  Wind ←10km/h\u{1e}X\n") == "{\"icon\":\"X\",\"temp\":\"28°C\",\"place\":\"Hyderabad\"}"
+    assert weather("nothing\u{1e}") == "{}"
+    assert speaker("Device: a\n  model: Mouse\n  percentage: 5%\n\nDevice: b\n  model:   MS B100\n  headset\n    percentage:          70%\n") == "{\"name\":\"MS B100\",\"pct\":70}"
+    assert speaker("") == "null"
+}
+
+test "time running" {
+    assert uptime(59000) == "0m"
+    assert uptime(3 * 3600000 + 5 * 60000) == "3h 5m"
+    assert uptime(26 * 3600000) == "1d 2h"
+}

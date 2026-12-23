@@ -1,0 +1,436 @@
+/// How this computer is doing: every number comes from a file the kernel keeps, held open between looks.
+namespace feed
+
+struct Disk { name: str, kind: str, size: i64, busy: Gauge, was: i64 = -1, base: i64 = 0, used: i64 = 0, low: bool = false }
+struct Place { path: str, disk: u64, root: bool, boot: bool }
+
+struct Machine {
+    stat: Gauge
+    memory: Gauge
+    mounts: i32
+    snapshots: str
+    all: i64 = 0 // processor time since the start, and how much of it was idle
+    idle: i64 = 0
+    temp: Gauge = Gauge {}
+    fans: Vec<Gauge> = []
+    battery: Gauge = Gauge {}
+    apple: Gauge = Gauge {} // the built-in graphics' temperature on a Mac
+    amd: Vec<Amd> = []
+    nvidia: str = ""
+    card: Card = Card {}
+    disks: Vec<Disk> = []
+    places: Vec<Place> = []
+    looked: i64 = 0
+    speaker: str = "null"
+    backup: Option<i64> = .None
+    update: i64 = 0
+}
+
+struct Amd { busy: Gauge, temp: Gauge, built_in: bool }
+
+/// NVIDIA's own library, loaded only where such a card is.
+@derive(Copy) struct Card { tried: bool = false, device: u64 = 0, load: u64 = 0, warmth: u64 = 0 }
+
+fn file(path: str) -> str needs { std.sys.Fs } { (std.sys.Fs.read_text(path) ?? "").trim().clone() }
+fn there(path: str) -> bool needs { C } { written(path) != 0 }
+fn count(path: str) -> i64 needs { std.sys.Fs } { std.num.parse_i64(file(path)) ?? 0 }
+
+fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let found = std.sys.Fs.list(dir) ?? []
+    for e in found { out.push(e.name.clone()) }
+    out.sort()
+    out
+}
+
+fn base(path: str) -> str {
+    let b: [u8] = path
+    let i = b.len()
+    while i > 0 && b[i - 1] != '/' { i -= 1 }
+    path[i..path.len()].clone()
+}
+
+fn Machine.new(home: str) -> Machine needs { C } {
+    Machine {
+        stat: Gauge.open("/proc/stat")
+        memory: Gauge.open("/proc/meminfo")
+        mounts: C.open(z("/proc/self/mounts"), READ)
+        snapshots: "$home/Storage/backups/home/snapshots"
+    }
+}
+
+/// Finds the sensors. Their numbers can change when a driver is loaded again.
+fn Machine.find_sensors(mut m: Machine) needs { C, std.sys.Fs } {
+    for g in m.fans { g.shut() }
+    for a in m.amd { a.busy.shut(); a.temp.shut() }
+    m.temp.shut()
+    m.battery.shut()
+    m.apple.shut()
+    m.fans = []
+    m.amd = []
+    m.temp = Gauge {}
+    m.battery = Gauge {}
+    m.apple = Gauge {}
+    m.nvidia = ""
+    for h in names("/sys/class/hwmon") {
+        let dir = "/sys/class/hwmon/$h"
+        let chip = file("$dir/name")
+        if chip == "coretemp" || chip == "k10temp" { m.temp = Gauge.open("$dir/temp1_input") }
+        if chip == "applesmc" || chip == "acer" {
+            for i in 1..=2u64 {
+                let g = Gauge.open("$dir/fan${i}_input")
+                if g.fd >= 0 { m.fans.push(g) }
+            }
+        }
+        if chip == "applesmc" {
+            for n in names(dir) {
+                if n.starts_with("temp") && n.ends_with("_label") && file("$dir/$n") == "TCGC" {
+                    m.apple = Gauge.open("$dir/${n.replace("_label", "_input")}")
+                    break
+                }
+            }
+        }
+    }
+    for n in names("/sys/class/power_supply") {
+        if n.starts_with("BAT") && m.battery.fd < 0 { m.battery = Gauge.open("/sys/class/power_supply/$n/capacity") }
+    }
+    for n in names("/sys/class/drm") {
+        if !n.starts_with("card") || n.contains("-") { continue }
+        let dir = "/sys/class/drm/$n/device"
+        if there("$dir/gpu_busy_percent") {
+            let a = Amd { busy: Gauge.open("$dir/gpu_busy_percent"), temp: Gauge {}, built_in: true }
+            for h in names("$dir/hwmon") {
+                a.temp = Gauge.open("$dir/hwmon/$h/temp1_input")
+                a.built_in = !there("$dir/hwmon/$h/fan1_input")
+            }
+            m.amd.push(a)
+        }
+        if m.nvidia.is_empty() && file("$dir/vendor") == "0x10de" { m.nvidia = "$dir/power/runtime_status" }
+    }
+}
+
+/// Finds the disks, the system's first, and what of them is in use here.
+fn Machine.find_disks(mut m: Machine) needs { C, std.sys.Fs } {
+    let old = std.mem.take(mut m.disks)
+    m.places = []
+    for n in names("/sys/block") {
+        if !there("/sys/block/$n/device") { continue }
+        let size = count("/sys/block/$n/size") * 512
+        if size == 0 { continue }
+        let kind = if real("/sys/block/$n").contains("/usb") { "usb" } else if count("/sys/block/$n/queue/rotational") != 0 { "hdd" } else { "ssd" }
+        let d = Disk { name: n.clone(), kind, size, busy: Gauge.open("/sys/block/$n/stat") }
+        for o in old { if o.name == n { d.was = o.was } }
+        m.disks.push(d)
+    }
+    for o in old { o.busy.shut() }
+    let seen: Vec<str> = []
+    let parts: Vec<str> = []
+    for line in file("/proc/mounts").lines() {
+        let w = line.split(" ")
+        if w.len() < 3 || !w[0].starts_with("/dev/") || w[2] == "squashfs" || seen.contains(w[0]) { continue }
+        seen.push(w[0].clone())
+        let part = base(real(w[0]))
+        parts.push(part.clone())
+        loop { // what an unlocked disk lies on
+            let under = names("/sys/block/$part/slaves")
+            if under.is_empty() { break }
+            part = under[0].clone()
+        }
+        let disk = m.disk_of(part)
+        if disk is .Some(i) { m.places.push(Place { path: w[1].replace("\\040", " "), disk: i, root: w[1] == "/", boot: w[1] == "/boot" }) }
+    }
+    // What lies beside Linux, such as Windows, is measured by a small service of ours at the start
+    let beside = file("/run/disk-space.json")
+    try {
+        let c = std.json.Cursor.new(beside)
+        while c.next_field()? is .Some(f) {
+            let part = f.key_str()?
+            if parts.contains(part) { continue }
+            let bytes = f.value.field("used")?.as_i64()?
+            if m.disk_of(part) is .Some(i) { m.disks[i].base += bytes }
+        }
+    } catch { _ => () }
+}
+
+fn Machine.disk_of(m: Machine, part: str) -> Option<u64> needs { C } {
+    for i in 0..m.disks.len() {
+        if m.disks[i].name == part || there("/sys/block/${m.disks[i].name}/$part") { return .Some(i) }
+    }
+    .None
+}
+
+/// How busy the processor was since the last look, in percent.
+fn Machine.processor(mut m: Machine) -> i64 needs { C } {
+    let buf: [u8; 256] = [0; 256]
+    let n = C.pread(m.stat.fd, mut buf, 0)
+    if n <= 4 { return 0 }
+    let line = buf[0..n.to_u64()]
+    let at: u64 = 3
+    let all: i64 = 0
+    let idle: i64 = 0
+    for i in 0..7u64 {
+        let v = whole(line, mut at) ?? 0
+        all += v
+        if i == 3 || i == 4 { idle += v }
+    }
+    let d_all = all - m.all
+    let d_idle = idle - m.idle
+    let first = m.all == 0
+    m.all = all
+    m.idle = idle
+    if first { // nothing to compare with yet: what the last minute was like
+        let load = Gauge.open("/proc/loadavg")
+        let n = C.pread(load.fd, mut buf, 0)
+        load.shut()
+        let at: u64 = 0
+        let whole_part = whole(buf[0..std.num.max(n, 0).to_u64()], mut at) ?? 0
+        at += 1
+        let hundredths = whole(buf[0..std.num.max(n, 0).to_u64()], mut at) ?? 0
+        return std.num.min(100, near(whole_part * 100 + hundredths, std.num.max(1, C.sysconf(84))))
+    }
+    if d_all <= 0 { return 0 }
+    std.num.clamp(near((d_all - d_idle) * 100, d_all), 0, 100)
+}
+
+/// Memory free for programs, in tenths of a GB.
+fn Machine.free(m: Machine) -> i64 needs { C } {
+    let buf: [u8; 256] = [0; 256]
+    let n = C.pread(m.memory.fd, mut buf, 0)
+    let b = buf[0..std.num.max(n, 0).to_u64()]
+    let want: Vec<u8> = std.bytes.of_str("MemAvailable:")
+    for i in 0..b.len() {
+        if i + 13 > b.len() { break }
+        if b[i] == 'M' && b[i..i + 13] == want.view_of() {
+            let at = i + 13
+            return near((whole(b, mut at) ?? 0) * 10, 1048576)
+        }
+    }
+    0
+}
+
+fn Machine.look_at_disks(mut m: Machine, now: i64) -> bool needs { C } {
+    let same = true
+    let passed = now - m.looked
+    for d in mut m.disks {
+        d.used = d.base
+        d.low = false
+    }
+    let seen: u64 = 0
+    for i in 0..m.places.len() {
+        let s = Space { w: [0; 16] }
+        if C.statvfs(z(m.places[i].path), mut s) != 0 { continue }
+        let disk = m.places[i].disk
+        m.disks[disk].used += ((s.w[2] - s.w[3]) * s.w[1]).to_i64()
+        if !m.places[i].boot && s.w[4] * s.w[1] < 10000000000 { m.disks[disk].low = true }
+        seen += 1
+    }
+    m.looked = now
+    same && passed > 0
+}
+
+fn Machine.write_disks(mut m: Machine, mut out: std.bytes.Bytes, now: i64) -> bool needs { C } {
+    let before = m.looked
+    let good = true
+    m.look_at_disks(now)
+    key(mut out, "disks")
+    out.push_byte('[')
+    for turn in 0..2u64 { // the system's disk first
+        for i in 0..m.disks.len() {
+            let first = m.has_root(i)
+            if first != (turn == 0) { continue }
+            let ms = m.disks[i].spent()
+            if ms < 0 { good = false; continue }
+            if out.view_of()[out.len() - 1] == '}' { out.push_byte(',') }
+            out.push_byte('{')
+            text(mut out, "kind", m.disks[i].kind)
+            num(mut out, "used", near(m.disks[i].used, 1000000000))
+            num(mut out, "size", near(m.disks[i].size, 1000000000))
+            flag(mut out, "low", m.disks[i].low)
+            let was = m.disks[i].was
+            maybe(mut out, "busy", if was < 0 || now <= before || before == 0 { .None } else { .Some(std.num.min(100, near((ms - was) * 100, now - before))) })
+            out.push_byte('}')
+            m.disks[i].was = ms
+        }
+    }
+    out.push_byte(']')
+    good
+}
+
+fn Machine.has_root(m: Machine, disk: u64) -> bool {
+    for p in m.places { if p.root && p.disk == disk { return true } }
+    false
+}
+
+/// Milliseconds this disk has spent working since the start, or -1 when it is gone.
+fn Disk.spent(d: Disk) -> i64 needs { C } {
+    let buf: [u8; 256] = [0; 256]
+    let n = C.pread(d.busy.fd, mut buf, 0)
+    if n <= 0 { return -1 }
+    let at: u64 = 0
+    for _ in 0..9u64 { whole(buf[0..n.to_u64()], mut at); () }
+    whole(buf[0..n.to_u64()], mut at) ?? -1
+}
+
+fn put_gpu(mut out: std.bytes.Bytes, kind: str, busy: i64, temp: Option<i64>) {
+    if out.view_of()[out.len() - 1] == '}' { out.push_byte(',') }
+    out.push_byte('{')
+    text(mut out, "kind", kind)
+    num(mut out, "busy", busy)
+    maybe(mut out, "temp", temp)
+    out.push_byte('}')
+}
+
+fn degrees(g: Gauge) -> Option<i64> needs { C } {
+    match g.read() {
+        .Some(t) => .Some(near(t, 1000)),
+        .None => .None,
+    }
+}
+
+/// The graphics chips, the one in the processor first: how busy, in percent, and how warm.
+fn Machine.write_gpus(mut m: Machine, mut out: std.bytes.Bytes) needs { C, Loaded, std.sys.Fs, std.Unsafe } {
+    key(mut out, "gpus")
+    out.push_byte('[')
+    let inside = false
+    // Intel: measured by omace-gpu.service, as reading it takes privileges
+    if ms(0) - written("/run/omace-gpu/busy") < 30000 {
+        let g = Gauge.open("/run/omace-gpu/busy")
+        if g.read() is .Some(busy) { put_gpu(mut out, "igpu", busy, degrees(m.apple)); inside = true }
+        g.shut()
+    }
+    let beside = false
+    for want in 0..2u64 {
+        for a in m.amd {
+            if a.built_in != (want == 0) || (a.built_in && inside) || (!a.built_in && beside) { continue }
+            if a.busy.read() is .Some(busy) {
+                put_gpu(mut out, if a.built_in { "igpu" } else { "dgpu" }, busy, degrees(a.temp))
+                if a.built_in { inside = true } else { beside = true }
+            }
+        }
+    }
+    if !m.nvidia.is_empty() && !beside {
+        if m.card.device == 0 && file(m.nvidia) == "suspended" { // asking would wake it
+            put_gpu(mut out, "dgpu", 0, .None)
+        } else {
+            if !m.card.tried { m.card = find_card() }
+            if m.card.device != 0 {
+                let load = Word {}
+                let warmth = Word {}
+                if Loaded.call_out(m.card.load, m.card.device, mut load) == 0 && Loaded.call_kind(m.card.warmth, m.card.device, 0, mut warmth) == 0 {
+                    put_gpu(mut out, "dgpu", (load.v & 0xFFFFFFFF).to_i64(), .Some((warmth.v & 0xFFFFFFFF).to_i64()))
+                }
+            }
+        }
+    }
+    out.push_byte(']')
+}
+
+fn find_card() -> Card needs { C, Loaded, std.sys.Fs, std.Unsafe } {
+    let card = Card { tried: true }
+    let lib = C.dlopen(z("libnvidia-ml.so.1"), 1)
+    if lib == 0 { return card }
+    let start = C.dlsym(lib, z("nvmlInit_v2"))
+    let find = C.dlsym(lib, z("nvmlDeviceGetHandleByIndex_v2"))
+    card.load = C.dlsym(lib, z("nvmlDeviceGetUtilizationRates"))
+    card.warmth = C.dlsym(lib, z("nvmlDeviceGetTemperature"))
+    if start == 0 || find == 0 || card.load == 0 || card.warmth == 0 { return card }
+    let device = Word {}
+    if Loaded.call0(start) == 0 && Loaded.call_index(find, 0, mut device) == 0 { card.device = device.v }
+    rest_card()
+    card
+}
+
+/// NVIDIA's library fills 20 MB with zeros for a room full of cards. Pages that hold nothing but zeros go back to the
+/// kernel, which hands out the same zeros should they ever be needed.
+fn rest_card() needs { C, std.sys.Fs, std.Unsafe } {
+    let was = false
+    for l in file("/proc/self/maps").lines() {
+        if was && l.contains(" rw-p ") && l.contains(" 00:00 0") { // the empty space right behind the library
+            let b: [u8] = l
+            let at: u64 = 0
+            let page = hex(b, mut at)
+            at += 1
+            let end = hex(b, mut at)
+            let run = page // where the empty pages before this one begin
+            while page < end {
+                let words = std.ffi.Ptr.from_raw<u64>(page)
+                let i: u64 = 0
+                while i < 512 && words.read_at(i) == 0 { i += 1 }
+                if i < 512 {
+                    if page > run { C.madvise(run, page - run, 4); () } // MADV_DONTNEED
+                    run = page + 4096
+                }
+                page += 4096
+            }
+            if end > run { C.madvise(run, end - run, 4); () }
+        }
+        was = l.contains("/libnvidia-ml.so")
+    }
+}
+
+fn uptime(up: i64) -> str {
+    let min = up / 60000
+    let days = min / 1440
+    let hours = min / 60 % 24
+    if days > 0 { "${days}d ${hours}h" } else if hours > 0 { "${hours}h ${min % 60}m" } else { "${min}m" }
+}
+
+/// When the computer updates itself next: Monday, Wednesday or Friday at 14:00.
+fn next_update(now: i64) -> i64 needs { C } {
+    for ahead in 0..8i32 {
+        let d = Day {}
+        C.local(Word { v: (now / 1000).to_u64() }, mut d)
+        d.day += ahead
+        d.hour = 14
+        d.min = 0
+        d.sec = 0
+        d.summer = -1
+        let at = C.mktime(mut d) * 1000 // also works out the day of the week
+        if at > now && (d.weekday == 1 || d.weekday == 3 || d.weekday == 5) { return at }
+    }
+    0
+}
+
+/// What changes rarely, looked at once a minute.
+fn Machine.look_around(mut m: Machine, now: i64) needs { C, std.sys.Fs } {
+    if m.temp.fd < 0 || m.fans.is_empty() { m.find_sensors() }
+    m.find_disks()
+    m.update = next_update(now)
+    let last: i64 = 0
+    for n in names(m.snapshots) { last = std.num.max(last, written("${m.snapshots}/$n")) }
+    m.backup = if last > 0 { .Some(last) } else { .None }
+}
+
+fn Machine.read(mut m: Machine, now: i64) -> str needs { C, Loaded, std.sys.Fs, std.Unsafe } {
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_byte('{')
+    num(mut out, "cpu", m.processor())
+    let temp = degrees(m.temp)
+    let lost = temp is .None && m.temp.fd >= 0
+    maybe(mut out, "temp", temp)
+    key(mut out, "fans")
+    out.push_byte('[')
+    for i in 0..m.fans.len() {
+        if m.fans[i].read() is .Some(rpm) {
+            if i > 0 { out.push_byte(',') }
+            out.push_i64(near(rpm, 50) * 50)
+        } else { lost = true }
+    }
+    out.push_byte(']')
+    let free = m.free()
+    key(mut out, "free")
+    out.push_i64(free / 10)
+    out.push_byte('.')
+    out.push_i64(free % 10)
+    if !m.write_disks(mut out, ms(1)) { lost = true }
+    m.write_gpus(mut out)
+    text(mut out, "uptime", uptime(ms(7)))
+    maybe(mut out, "battery", m.battery.read())
+    key(mut out, "speaker")
+    out.push_str(m.speaker)
+    maybe(mut out, "backup", m.backup)
+    num(mut out, "update", m.update)
+    out.push_byte('}')
+    if lost { m.find_sensors(); m.find_disks() }
+    out.to_str() ?? "{}"
+}

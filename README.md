@@ -76,7 +76,8 @@ The link is not encrypted by itself and accepts only the address in `peer`. Keep
 
 ## How it is made
 
-QML and GLSL on [Quickshell](https://quickshell.org), a little C to listen, Python for the link and the lyrics. The lake was
+QML and GLSL on [Quickshell](https://quickshell.org), a little C to listen, [Blood](https://github.com/anomalyco/blood) for what the wall knows of the
+computer (`feed/`, with `feed.py` where that is not built), Python for the link and the lyrics. The lake was
 modelled in Blender and is lit live by the shaders. [How it works](docs/how-it-works.md) goes through all of it.
 
 ## Credits

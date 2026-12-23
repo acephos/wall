@@ -576,18 +576,28 @@ Item {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   SystemClock { id: clock; precision: SystemClock.Minutes }
 
+  // The reader in feed/, or feed.py where that is not built or has given up three times
   Process {
     id: feedProcess
+    property int failures: 0
+    property real began: 0
     running: root.shown
-    command: ["python3", "-I", decodeURIComponent(String(Qt.resolvedUrl("feed.py")).replace("file://", ""))]
+    command: ["sh", "-c", '[ "$1" -lt 3 ] && [ -x "$0/feed/feed" ] && exec "$0/feed/feed"; exec python3 -I "$0/feed.py"',
+      decodeURIComponent(String(Qt.resolvedUrl(".")).replace("file://", "")).replace(/\/$/, ""), String(failures)]
     stdout: SplitParser {
       onRead: function(line) {
         try { root.feed = JSON.parse(line) } catch (error) { console.warn("wall: bad feed line") }
       }
     }
-    onExited: if (root.shown) retry.start()
+    onStarted: began = Date.now()
+    onExited: function(code) {
+      if (!root.shown) return
+      failures = failures < 3 && Date.now() - began > 600000 ? 1 : failures + 1
+      console.warn("wall: the reader ended with " + code + ", failure " + failures)
+      retry.start()
+    }
   }
-  Timer { id: retry; interval: 10000; onTriggered: if (root.shown) feedProcess.running = true }
+  Timer { id: retry; interval: feedProcess.failures > 3 ? 10000 : 1000; onTriggered: if (root.shown) feedProcess.running = true }
 
   function day(ms) {
     if (!ms) return strings.t("unknown")

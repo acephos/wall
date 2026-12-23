@@ -6,6 +6,7 @@ Row {
   property var wall: null
   property bool active: true
   property real room: 0 // where it is narrow: how wide it may be
+  property real most: 0 // where there is room for all of it: how wide it may be before the name is cut
   readonly property var job: wall.job
   readonly property bool shown: job !== null || wall.failed !== ""
   property int ran: 0
@@ -31,7 +32,8 @@ Row {
     text: work.job ? work.wall.said(work.job) : work.wall.t("failed").arg(work.wall.failed)
     color: work.job && work.job.kind !== "unknown" ? work.wall.brightInk : work.wall.alert
     font.pixelSize: 44; font.weight: Font.Medium; opacity: 1
-    width: work.room > 0 ? Math.min(implicitWidth, work.room - (took.visible ? took.implicitWidth + work.spacing : 0)) : implicitWidth
+    readonly property real limit: work.room || work.most
+    width: limit > 0 ? Math.min(implicitWidth, limit - (took.visible ? took.implicitWidth + work.spacing : 0) - (others.visible ? others.implicitWidth + work.spacing : 0)) : implicitWidth
     elide: Text.ElideRight
   }
   Words {
@@ -41,6 +43,7 @@ Row {
     font.features: ({ "tnum": 1 })
   }
   Words {
+    id: others
     visible: work.room === 0 && work.wall.jobs.length > 1
     text: work.wall.tn("more", work.wall.jobs.length - 1)
   }
