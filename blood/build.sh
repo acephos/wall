@@ -3,6 +3,7 @@
 set -e
 cd "$(dirname "$(realpath "$0")")"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
+mkdir -p ../bin
 "$blood" test
 "$blood" build --release --opt s -o ../bin/wall.new
 strip ../bin/wall.new
