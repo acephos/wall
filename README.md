@@ -95,7 +95,7 @@ Changes to the file count at once. From a terminal: `wall look ribbons`, `wall s
 
 ## How it is made
 
-All in [Blood](https://github.com/anomalyco/blood), without any unsafe code, and the drawings in GLSL. Two programs, 1.7 MB together:
+All in [Blood](https://github.com/anomalyco/blood), without any unsafe code, and the drawings in GLSL. Two programs, 1.5 MB together:
 
 - `paint` is the wall. It speaks Wayland itself and draws every look straight on the graphics chip.
 - `wall` is its helper: it hears the music, finds the lyrics, reads the computer and keeps the two walls in touch. It needs nothing but libc.
