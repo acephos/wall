@@ -1,4 +1,5 @@
-// Shared uniform block and helpers for the 5 dual-monitor stage shaders.
+// Shared by the four looks that are one drawing. Each is made in two or three steps: its soft light for every
+// fourth point (LOOK-soft.frag), what only changes along the line of it (LOOK-lines.frag), and all of it (LOOK.frag).
 // World units: 3.6 units/mm.
 //   omace (tall):  x in [0, 1080],    y in [0, 1920]
 //   bezel gap:     x in [1080, 1134]  (54 units)
@@ -38,6 +39,7 @@ uniform sampler2D cover;
 
 const float PI = 3.14159265;
 const float TAU = 6.28318531;
+const float RIM = 8.0; // what is worked out for every fourth point goes this far beyond the screen
 
 float band(int i) {
     i = clamp(i, 0, 7);

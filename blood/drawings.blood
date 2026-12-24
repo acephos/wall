@@ -592,168 +592,183 @@ there = vec4(here(0), here(1), here(2), here(3));
 }
 "#
 
-const CLOCKWORK_FRAG: str = r#"in vec2 qt_TexCoord0;
+const CLOCKWORK_FRAG: str = r#"in vec2 p;
+in vec2 near_;
+flat in vec3 brass;
+flat in vec3 goldHi;
+flat in vec3 jewel;
+flat in vec3 accent;
+flat in vec4 swing;
+flat in vec4 angles;
+flat in vec2 fork;
+flat in vec4 planet[5];
 out vec4 fragColor;
-float gearSDF(vec2 q, float rPitch, float rInner, float teeth, float angle) {
-float r = length(q);
-float a = atan(q.y, q.x) - angle;
+uniform sampler2D soft, light;
+const vec3 STEEL = vec3(0.60, 0.68, 0.78);
+const vec2 PIVOT = vec2(715.0, 130.0);
+const float ROD = 740.0;
+const vec2 G0 = vec2(715.0, 295.0);
+const vec2 G1 = vec2(885.0, 420.0);
+const vec2 G2 = vec2(1107.0, 560.0);
+const vec2 G3 = vec2(1345.0, 650.0);
+const vec2 SUN = vec2(2240.0, 650.0);
+void drawGear(inout vec3 col, vec2 q, float rPitch, float rInner, float teeth, float angle, vec3 metal, float pulse) {
+float r = dot(q, q), far = rPitch + 12.0;
+if (r > far * far) return;
+r = sqrt(r);
+float ang = atan(q.y, q.x), a = ang - angle;
 float toothH = clamp(rPitch * 0.095, 7.0, 14.0);
-float tooth = smoothstep(-0.32, 0.32, cos(a * teeth)) * toothH;
-float outer = r - (rPitch - toothH * 0.45 + tooth);
+float outer = r - (rPitch - toothH * 0.45 + smoothstep(-0.32, 0.32, cos(a * teeth)) * toothH);
 float rim = max(outer, rInner - r);
 float spoke = max(abs(sin(a * 2.5)) * r - 7.5, max(r - rInner - 4.0, rInner * 0.34 - r));
-float hub = r - rInner * 0.38;
-float arbor = rInner * 0.14 - r;
-return max(min(min(rim, spoke), hub), arbor);
+float d = max(min(min(rim, spoke), r - rInner * 0.38), rInner * 0.14 - r);
+if (d > 3.8) return;
+float brushed = 0.56 + 0.36 * cos(ang * 2.0 - 0.85) + 0.08 * sin(r * 0.6);
+col = mix(col, metal * brushed + goldHi * (0.14 * pulse), smoothstep(2.4, -1.4, d) * 0.94);
+col += goldHi * smoothstep(3.8, 0.0, abs(d)) * (0.26 + 0.55 * pulse + 0.45 * snap);
 }
-void drawGear(inout vec3 col, vec2 p, vec2 c, float rPitch, float rInner, float teeth, float angle, vec3 metal, vec3 hiCol, float pulse) {
-vec2 q = p - c;
-if (length(q) > rPitch + 28.0) return;
-float d = gearSDF(q, rPitch, rInner, teeth, angle);
-float fill = smoothstep(2.4, -1.4, d);
-float rimHi = smoothstep(3.8, 0.0, abs(d));
-if (fill > 0.001) {
-float ang = atan(q.y, q.x);
-float brushed = 0.56 + 0.36 * cos(ang * 2.0 - 0.85) + 0.08 * sin(length(q) * 0.6);
-col = mix(col, metal * brushed + hiCol * (0.14 * pulse), fill * 0.94);
-}
-col += hiCol * rimHi * (0.26 + 0.55 * pulse + 0.45 * snap);
-}
+float leg(vec2 a, vec2 to) { return length(a - to * clamp(dot(a, to) / dot(to, to), 0.0, 1.0)); }
 void main() {
-vec2 p = off + qt_TexCoord0 * size;
-vec3 defaultBrass = vec3(0.86, 0.68, 0.36);
-vec3 coverAcc = sampleCoverAccent(defaultBrass);
-vec3 brass = mix(defaultBrass, mix(defaultBrass, coverAcc, 0.55), tint * 0.72);
-vec3 steel = vec3(0.60, 0.68, 0.78);
-vec3 goldHi = mix(vec3(1.0, 0.93, 0.76), coverAcc * 0.5 + vec3(0.6), 0.35 * tint);
-vec3 alertCol = vec3(1.0, 0.22, 0.18);
+vec4 ground = texture(soft, near_);
+vec3 col = vec3(0.024, 0.022, 0.021) + ground.rgb;
+float train = swing.z;
+vec2 gr = abs(fract(p / 128.0 - 0.5) - 0.5) * (128.0 / dFdx(p.x));
+col += vec3(0.014, 0.011, 0.007) * (1.0 - min(min(gr.x, gr.y), 1.0));
+vec2 a = p - PIVOT, q;
+if (side < 0.5) {
+if (a.y > 700.0 && abs(a.x) < 200.0) {
+float d = abs(length(a) - ROD);
+if (d < 3.5) {
+float arcA = atan(a.x, a.y);
+col += brass * smoothstep(3.5, 0.0, d) * smoothstep(0.26, 0.20, abs(arcA)) * (0.14 + 0.24 * smoothstep(0.80, 0.96, cos(arcA * 60.0)));
+}
+}
+float along = dot(a, swing.xy);
+q = a - swing.xy * clamp(along, 0.0, ROD);
+float d = dot(q, q);
+if (d < 43.0) {
+d = sqrt(d);
+col = mix(col, brass * 0.68, smoothstep(6.5, 1.8, d) * 0.90);
+col += goldHi * smoothstep(2.2, 0.0, abs(d - 1.5)) * (0.35 + 0.45 * train);
+}
+q = a - swing.xy * ROD;
+d = dot(q, q);
+if (d < 51000.0) {
+d = sqrt(d);
+if (d < 77.0) {
+float bevel = 0.52 + 0.48 * clamp(dot(normalize(vec3(q / 74.0, 0.65)), normalize(vec3(-0.42, -0.58, 0.70))), 0.0, 1.0);
+float lathe = 0.90 + 0.10 * cos(d * 0.55);
+col = mix(col, brass * bevel * lathe, smoothstep(76.0, 71.0, d));
+col += goldHi * (smoothstep(3.5, 0.0, abs(d - 73.0)) * 0.55 + smoothstep(18.0, 5.0, d) * (0.45 + 0.65 * kick));
+}
+col += jewel * exp(-d * 0.036) * (0.42 + 0.85 * kick + 0.45 * low.x);
+}
+drawGear(col, p - G0, 96.0, 68.0, 20.0, angles.x, brass * 0.92, train);
+drawGear(col, p - G1, 112.0, 80.0, 24.0, angles.y, STEEL * 0.86, train * 0.9);
+} else {
+float y = abs(p.y - SUN.y);
+if (y < 190.0) {
+if (y < 8.0) {
+float d = length(vec2(p.x - clamp(p.x, G3.x, SUN.x), y));
+col = mix(col, STEEL * 0.68, smoothstep(8.0, 2.5, d) * 0.90);
+col += goldHi * smoothstep(2.8, 0.0, abs(d - 2.0)) * 0.45;
+}
+for (int i = 0; i < 2; i++) if (waves[i] >= 0.0 && waves[i] < 1.3) {
+float d = length((p - vec2(mix(G3.x, SUN.x, clamp(waves[i] / 0.85, 0.0, 1.0)), SUN.y)) * vec2(0.28, 1.6));
+col += goldHi * exp(-d * 0.025) * smoothstep(1.3, 0.15, waves[i]) * 0.85;
+}
+}
+}
+drawGear(col, p - G2, 148.0, 108.0, 28.0, angles.z, brass, train);
+if (side > 0.5) drawGear(col, p - G3, 104.0, 72.0, 20.0, angles.w, STEEL * 0.90, train * 0.95);
+else if (dot(a, a) < 15000.0) {
+q = vec2(fork.x * a.x - fork.y * a.y, fork.y * a.x + fork.x * a.y);
+q.x = abs(q.x);
+float pallet = leg(q - vec2(68.0, 64.0), vec2(-12.0, 22.0));
+col = mix(col, STEEL * 0.92, smoothstep(6.5, 2.0, min(leg(q, vec2(68.0, 64.0)), pallet)) * 0.95);
+col += jewel * smoothstep(7.0, 2.0, pallet) * (0.65 + 0.55 * snap);
+float d = length(a);
+col = mix(col, brass, smoothstep(22.0, 17.0, d));
+col += goldHi * smoothstep(8.0, 3.0, d);
+}
+q = p - mix(G2, G3, 148.0 / (148.0 + 104.0));
+float mesh_ = dot(q, q);
+if (mesh_ < 82000.0) col += goldHi * exp(-sqrt(mesh_) * 0.028) * (0.14 + 0.95 * snap + 0.45 * kick);
+if (side > 0.5) {
+vec2 o = p - SUN;
+drawGear(col, o, 110.0, 76.0, 24.0, swing.w, brass * 0.9, train);
+float er = length(vec2(o.x, o.y * 2.05));
+float radii[5] = float[5](210.0, 345.0, 495.0, 665.0, 845.0);
+for (int i = 0; i < 5; i++) {
+vec4 at = planet[i];
+vec3 trackCol = mix(brass, STEEL, float(i) * 0.20);
+float d = abs(er - radii[i]);
+if (d < 3.6) col += trackCol * smoothstep(3.6, 0.0, d) * (0.24 + 0.55 * at.w + 0.28 * voice);
+q = o - at.xy * clamp(dot(o, at.xy), 52.0, at.z);
+d = dot(q, q);
+if (d < 10.3) col += trackCol * smoothstep(3.2, 0.6, sqrt(d)) * (0.28 + 0.25 * at.w);
+q = o - at.xy * at.z;
+d = dot(q, q);
+if (d < 38000.0) {
+d = sqrt(d);
+float pr = 14.0 + float(i == 2) * 7.0 + 4.0 * at.w;
+vec3 pCol = mix(mix(goldHi, vec3(0.46, 0.80, 1.0), float(i) / 4.0), accent, 0.52 * tint);
+col += pCol * exp(-d * 0.042) * (0.42 + 1.05 * at.w + 0.45 * kick);
+if (d < pr + 3.0) {
+float shade = 0.45 + 0.55 * clamp(dot(normalize(vec3(q / pr, 0.7)), normalize(vec3(-0.4, -0.5, 0.75))), 0.0, 1.0);
+col = mix(col, pCol * (0.7 + 0.5 * shade), smoothstep(pr, pr - 3.0, d));
+}
+}
+}
+col += texture(light, near_).rgb;
+col = mix(col, goldHi, smoothstep(42.0, 32.0, length(o)));
+}
+col = mix(vec3(0.020, 0.018, 0.017), col, ground.a);
+fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * qt_Opacity;
+}
+"#
+
+const CLOCKWORK_SOFT_FRAG: str = r#"in vec2 p;
+flat in vec3 brass;
+flat in vec3 goldHi;
+layout(location = 0) out vec4 soft;
+layout(location = 1) out vec4 light;
+void main() {
+soft = vec4(sampleCoverGlow(p), textVeil(p));
+light = vec4(mix(brass, goldHi, 0.52) * exp(-length(p - vec2(2240.0, 650.0)) * 0.0085) * (0.48 + 0.68 * low.x + 0.82 * kick + 0.52 * voice), 1.0);
+}
+"#
+
+const CLOCKWORK_VERT: str = r#"flat out vec3 brass;
+flat out vec3 goldHi;
+flat out vec3 jewel;
+flat out vec3 accent;
+flat out vec4 swing;
+flat out vec4 angles;
+flat out vec2 fork;
+flat out vec4 planet[5];
+void told() {
+vec3 defaultBrass = vec3(0.86, 0.68, 0.36), alertCol = vec3(1.0, 0.22, 0.18);
+accent = sampleCoverAccent(defaultBrass);
+brass = mix(defaultBrass, mix(defaultBrass, accent, 0.55), tint * 0.72);
 brass = mix(brass, mix(brass, alertCol, 0.68), alarm);
-vec3 col = vec3(0.024, 0.022, 0.021) + sampleCoverGlow(p);
-vec2 gr = abs(fract(p / 128.0 - 0.5) - 0.5) / fwidth(p / 128.0);
-float grid = 1.0 - min(min(gr.x, gr.y), 1.0);
-col += vec3(0.14, 0.11, 0.07) * grid * 0.10;
-float omega = PI * 0.5;
-float swingAmp = 0.135 + 0.052 * smoothstep(0.0, 1.0, loud * 1.15);
-float theta = swingAmp * sin(t * omega);
-float phi = t * 0.5235987 + 0.038 * sin(t * PI);
-float trainEnergy = 0.12 + 0.35 * loud;
-float shaftPulseAt = -1.0;
-for (int i = 0; i < 3; i++) {
-float age = waves[i];
-if (age >= 0.0 && age < 1.8) {
-float fade = smoothstep(1.8, 0.05, age);
-trainEnergy += 0.55 * fade * exp(-age * 2.2);
-if (shaftPulseAt < 0.0) shaftPulseAt = age;
-}
-}
-vec2 pivot = vec2(715.0, 130.0);
-vec3 jewelCol = mix(vec3(1.0, 0.56, 0.20), coverAcc, 0.55 * tint);
-jewelCol = mix(jewelCol, alertCol, alarm * 0.8);
-if (side < 0.5) {
-float rodLen = 740.0;
-vec2 bob = pivot + vec2(sin(theta), cos(theta)) * rodLen;
-float arcR = length(p - pivot);
-float arcA = atan(p.x - pivot.x, p.y - pivot.y);
-float arcLine = smoothstep(3.5, 0.0, abs(arcR - rodLen)) * smoothstep(0.26, 0.20, abs(arcA));
-float ticks = smoothstep(0.80, 0.96, cos(arcA * 60.0));
-col += brass * arcLine * (0.14 + 0.24 * ticks);
-float dRod = sdSegment(p, pivot, bob);
-col = mix(col, brass * 0.68, smoothstep(6.5, 1.8, dRod) * 0.90);
-col += goldHi * smoothstep(2.2, 0.0, abs(dRod - 1.5)) * (0.35 + 0.45 * trainEnergy);
-float dBob = length(p - bob);
-float bobDisk = smoothstep(76.0, 71.0, dBob);
-if (bobDisk > 0.001) {
-vec2 n = (p - bob) / 74.0;
-float bevel = 0.52 + 0.48 * clamp(dot(normalize(vec3(n, 0.65)), normalize(vec3(-0.42, -0.58, 0.70))), 0.0, 1.0);
-float lathe = 0.90 + 0.10 * cos(dBob * 0.55);
-col = mix(col, brass * bevel * lathe, bobDisk);
-}
-col += goldHi * smoothstep(3.5, 0.0, abs(dBob - 73.0)) * 0.55;
-col += jewelCol * exp(-dBob * 0.036) * (0.42 + 0.85 * kick + 0.45 * low.x);
-col += goldHi * smoothstep(18.0, 5.0, dBob) * (0.45 + 0.65 * kick);
-}
-vec2 g0 = vec2(715.0, 295.0);
-vec2 g1 = vec2(885.0, 420.0);
-vec2 g2 = vec2(1107.0, 560.0);
-vec2 g3 = vec2(1345.0, 650.0);
-vec2 sun = vec2(2240.0, 650.0);
-if (side > 0.5) {
-float dShaft = sdSegment(p, g3, sun);
-float shaftBody = smoothstep(8.0, 2.5, dShaft);
-col = mix(col, steel * 0.68, shaftBody * 0.90);
-col += goldHi * smoothstep(2.8, 0.0, abs(dShaft - 2.0)) * 0.45;
-for (int i = 0; i < 2; i++) {
-float age = waves[i];
-if (age >= 0.0 && age < 1.3) {
-float px = mix(g3.x, sun.x, clamp(age / 0.85, 0.0, 1.0));
-float dp = length((p - vec2(px, sun.y)) * vec2(0.28, 1.6));
-col += goldHi * exp(-dp * 0.025) * smoothstep(1.3, 0.15, age) * 0.85;
-}
-}
-}
-float a0 = phi;
-float a1 = -phi * (20.0 / 24.0) + 0.13;
-float a2 = phi * (20.0 / 28.0) + 0.06;
-float a3 = -phi * (20.0 / 20.0) + 0.16;
-float a4 = phi * (20.0 / 24.0);
-if (side < 0.5) {
-drawGear(col, p, g0, 96.0, 68.0, 20.0, a0, brass * 0.92, goldHi, trainEnergy);
-drawGear(col, p, g1, 112.0, 80.0, 24.0, a1, steel * 0.86, goldHi, trainEnergy * 0.9);
-}
-drawGear(col, p, g2, 148.0, 108.0, 28.0, a2, brass, goldHi, trainEnergy);
-if (side > 0.5) drawGear(col, p, g3, 104.0, 72.0, 20.0, a3, steel * 0.90, goldHi, trainEnergy * 0.95);
-if (side < 0.5) {
-vec2 ap = rot2(-theta * 1.15) * (p - pivot);
-float forkL = sdSegment(ap, vec2(0.0, 0.0), vec2(-68.0, 64.0));
-float forkR = sdSegment(ap, vec2(0.0, 0.0), vec2(68.0, 64.0));
-float palletL = sdSegment(ap, vec2(-68.0, 64.0), vec2(-56.0, 86.0));
-float palletR = sdSegment(ap, vec2(68.0, 64.0), vec2(56.0, 86.0));
-float dAnchor = min(min(forkL, forkR), min(palletL, palletR));
-col = mix(col, steel * 0.92, smoothstep(6.5, 2.0, dAnchor) * 0.95);
-col += jewelCol * smoothstep(7.0, 2.0, min(palletL, palletR)) * (0.65 + 0.55 * snap);
-float dPiv = length(p - pivot);
-col = mix(col, brass, smoothstep(22.0, 17.0, dPiv));
-col += goldHi * smoothstep(8.0, 3.0, dPiv);
-}
-float dMesh = length(p - mix(g2, g3, 148.0 / (148.0 + 104.0)));
-col += goldHi * exp(-dMesh * 0.028) * (0.14 + 0.95 * snap + 0.45 * kick);
-if (side > 0.5) {
-vec2 oq = p - sun;
-vec2 oqTilt = vec2(oq.x, oq.y * 2.05);
-float er = length(oqTilt);
-drawGear(col, p, sun, 110.0, 76.0, 24.0, a4, brass * 0.9, goldHi, trainEnergy);
+goldHi = mix(vec3(1.0, 0.93, 0.76), accent * 0.5 + vec3(0.6), 0.35 * tint);
+jewel = mix(mix(vec3(1.0, 0.56, 0.20), accent, 0.55 * tint), alertCol, alarm * 0.8);
+float theta = (0.135 + 0.052 * smoothstep(0.0, 1.0, loud * 1.15)) * sin(mod(t, 4.0) * PI * 0.5);
+float phi = t * 0.5235987 + 0.038 * sin(mod(t, 2.0) * PI);
+float train = 0.12 + 0.35 * loud;
+for (int i = 0; i < 3; i++) if (waves[i] >= 0.0 && waves[i] < 1.8) train += 0.55 * smoothstep(1.8, 0.05, waves[i]) * exp(-waves[i] * 2.2);
+swing = vec4(sin(theta), cos(theta), train, mod(phi * (20.0 / 24.0), TAU));
+angles = mod(vec4(phi, -phi * (20.0 / 24.0) + 0.13, phi * (20.0 / 28.0) + 0.06, -phi + 0.16), TAU);
+fork = vec2(cos(theta * 1.15), sin(theta * 1.15));
 float radii[5] = float[5](210.0, 345.0, 495.0, 665.0, 845.0);
 float ratios[5] = float[5](1.0, -0.625, 0.375, -0.25, 0.15);
 float offsets[5] = float[5](0.4, 2.1, 4.0, 1.2, 5.1);
 for (int i = 0; i < 5; i++) {
-float b = band(i + 1);
-float R = radii[i];
-float track = smoothstep(3.6, 0.0, abs(er - R));
-vec3 trackCol = mix(brass, steel, float(i) * 0.20);
-col += trackCol * track * (0.24 + 0.55 * b + 0.28 * voice);
-float ang = phi * ratios[i] + offsets[i];
-vec2 planetPos = sun + vec2(cos(ang) * R, sin(ang) * R / 2.05);
-vec2 hubEdge = sun + normalize(planetPos - sun) * 52.0;
-float dArm = sdSegment(p, hubEdge, planetPos);
-col += trackCol * smoothstep(3.2, 0.6, dArm) * (0.28 + 0.25 * b);
-float pr = 14.0 + float(i == 2) * 7.0 + 4.0 * b;
-float dp = length(p - planetPos);
-vec3 pCol = mix(mix(goldHi, vec3(0.46, 0.80, 1.0), float(i) / 4.0), coverAcc, 0.52 * tint);
-col += pCol * exp(-dp * 0.042) * (0.42 + 1.05 * b + 0.45 * kick);
-if (dp < pr + 3.0) {
-vec2 pn = (p - planetPos) / pr;
-float shade = 0.45 + 0.55 * clamp(dot(normalize(vec3(pn, 0.7)), normalize(vec3(-0.4, -0.5, 0.75))), 0.0, 1.0);
-col = mix(col, pCol * (0.7 + 0.5 * shade), smoothstep(pr, pr - 3.0, dp));
+float a = mod(phi * ratios[i] + offsets[i], TAU);
+vec2 at = vec2(cos(a), sin(a) / 2.05) * radii[i];
+planet[i] = vec4(normalize(at), length(at), band(i + 1));
 }
-}
-float rSun = length(oq);
-float sunGlow = exp(-rSun * 0.0085) * (0.48 + 0.68 * low.x + 0.82 * kick + 0.52 * voice);
-col += mix(brass, goldHi, 0.52) * sunGlow;
-col = mix(col, goldHi, smoothstep(42.0, 32.0, rSun));
-}
-col = mix(vec3(0.020, 0.018, 0.017), col, textVeil(p));
-col += dither(gl_FragCoord.xy);
-fragColor = vec4(col, 1.0) * qt_Opacity;
 }
 "#
 
@@ -1729,8 +1744,14 @@ fragColor = vec4(col, 1.0) * qt_Opacity;
 }
 "#
 
-const PRISM_FRAG: str = r#"in vec2 qt_TexCoord0;
+const PRISM_FRAG: str = r#"in vec2 p;
+in vec2 near_;
+flat in vec4 lean;
+flat in vec3 beamCol;
+flat in vec4 rayAt[2];
+flat in vec4 rayWide[2];
 out vec4 fragColor;
+uniform sampler2D soft, light;
 float sdEquilateralTriangle(vec2 p, float r) {
 const float k = 1.7320508;
 p.x = abs(p.x) - r;
@@ -1739,87 +1760,95 @@ if (p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
 p.x -= clamp(p.x, -2.0 * r, 0.0);
 return -length(p) * sign(p.y);
 }
+void main() {
+vec4 ground = texture(soft, near_), air = texture(light, near_);
+vec2 bench = abs(fract(p / 160.0 - 0.5) - 0.5) * (160.0 / dFdx(p.x));
+vec3 col = vec3(0.016, 0.018, 0.026) + ground.rgb + air.rgb + vec3(0.008, 0.011, 0.018) * (1.0 - min(min(bench.x, bench.y), 1.0));
+vec2 fp = p - PRISM;
+float dx = abs(p.x - BEAM);
+if (dx < 111.0 && fp.y < 50.0) {
+col += beamCol * (smoothstep(10.0 + 7.0 * kick, 0.0, dx) * smoothstep(40.0, -30.0, fp.y) * 1.35);
+float lens = length(vec2(dx, (abs(p.y - 415.0) - 105.0) * 3.2));
+col += vec3(0.45, 0.78, 1.0) * (smoothstep(5.5, 0.0, abs(lens - 105.0)) * (0.55 + 0.55 * snap) + smoothstep(105.0, 95.0, lens) * 0.07);
+col += vec3(0.72, 0.88, 1.0) * smoothstep(6.0, 1.0, sdSegment(p, vec2(BEAM - 42.0, PRISM.y - 42.0), vec2(BEAM + 42.0, PRISM.y + 42.0))) * 0.95;
+}
+if (abs(fp.y) < 20.0) col += beamCol * (smoothstep(12.0 + 8.0 * kick, 0.0, length(vec2(p.x - clamp(p.x, BEAM, PRISM.x), fp.y))) * 1.2);
+if (fp.x > -20.0) {
+float ang = atan(fp.y, fp.x) - lean.z, part = parted(fp.x);
+for (int i = 0; i < 8; i++) {
+float da = abs(ang - rayAt[i / 4][i % 4] - (i < 4 ? -part : part)) / rayWide[i / 4][i % 4];
+if (da < 3.0) col += rayColor(i, sampleCoverTint(p)) * exp(-da * da) * 0.85 * shimmer(i, length(fp)) * smoothstep(-20.0, 120.0, fp.x) * strength(i, air.a);
+}
+}
+if (dot(fp, fp) < 66000.0) {
+vec2 pq = vec2(lean.x * fp.x + lean.y * fp.y, lean.x * fp.y - lean.y * fp.x);
+float dPrism = sdEquilateralTriangle(pq, 215.0);
+float inside = smoothstep(2.0, -4.0, dPrism);
+if (inside > 0.001) {
+vec3 glass = mix(vec3(0.08, 0.12, 0.20), vec3(0.26, 0.34, 0.48), smoothstep(0.0, 1.0, (pq.x + 180.0) / 360.0));
+vec3 innerSpec = mix(vec3(0.95, 0.98, 1.0), spectrumColor(fract(0.5 + fp.y / 360.0)), smoothstep(-140.0, 140.0, fp.x));
+col = mix(col, glass + innerSpec * (0.28 + 0.35 * loud + 0.4 * kick), inside * 0.86);
+}
+col += vec3(0.82, 0.92, 1.0) * (smoothstep(7.0, 0.0, abs(dPrism)) * (0.85 + 0.5 * snap) + smoothstep(5.0, 0.0, abs(dPrism + 28.0)) * inside * 0.45);
+}
+col = mix(vec3(0.012, 0.014, 0.020), col, ground.a);
+fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * qt_Opacity;
+}
+"#
+
+const PRISM_GLSL: str = r#"const vec2 PRISM = vec2(1070.0, 740.0);
+const float BEAM = 820.0;
 vec3 spectrumColor(float u) {
 vec3 c = 0.55 + 0.45 * cos(TAU * (u * 0.82 + vec3(0.00, 0.14, 0.34)));
 return pow(max(c, 0.0), vec3(1.15));
 }
+vec3 rayColor(int i, vec3 artTint) {
+vec3 c = spectrumColor((float(i) + 0.5) / 8.0);
+return mix(mix(c, c * artTint * 1.25, 0.35 * tint), vec3(1.0, 0.22, 0.16), alarm * 0.78);
+}
+float shimmer(int i, float dist) { return 0.78 + 0.22 * sin(dist * 0.018 - t * (3.2 + float(i) * 0.45) + float(i)); }
+float strength(int i, float pulse) { return 0.42 + 1.15 * band(i) + 0.55 * voice + 0.75 * pulse; }
+float parted(float x) { return sung * 0.09 * smoothstep(120.0, 900.0, x); }
+"#
+
+const PRISM_SOFT_FRAG: str = r#"in vec2 p;
+flat in vec4 lean;
+flat in vec3 beamCol;
+flat in vec4 rayAt[2];
+layout(location = 0) out vec4 soft;
+layout(location = 1) out vec4 light;
 void main() {
-vec2 p = off + qt_TexCoord0 * size;
-vec3 col = vec3(0.016, 0.018, 0.026) + sampleCoverGlow(p);
-vec3 artTint = sampleCoverTint(p);
-vec2 bench = abs(fract(p / 160.0 - 0.5) - 0.5) / fwidth(p / 160.0);
-float ret = 1.0 - min(min(bench.x, bench.y), 1.0);
-col += vec3(0.08, 0.11, 0.18) * ret * 0.10;
-vec2 prismC = vec2(1070.0, 740.0);
-float prismTilt = 0.06 * sin(t * 0.45) + 0.14 * claps.x + 0.08 * drum.x;
-float beamX = 820.0;
-float inShaft = smoothstep(prismC.y + 40.0, prismC.y - 30.0, p.y);
-float dxBeam = abs(p.x - beamX);
-float beamCore = smoothstep(10.0 + 7.0 * kick, 0.0, dxBeam) * inShaft;
-float beamHalo = exp(-dxBeam * 0.018) * (0.28 + 0.42 * loud + 0.65 * kick) * inShaft;
-float scanY = mod(t * (260.0 + 280.0 * energy), prismC.y);
-float scanPulse = exp(-abs(p.y - scanY) * 0.016) * exp(-dxBeam * 0.012) * (0.25 + 0.85 * energy);
-vec3 beamCol = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.35, 0.28), alarm * 0.75);
-col += beamCol * (beamCore * 1.35 + beamHalo * 0.65 + scanPulse * 0.75);
-for (int i = 0; i < 2; i++) {
-vec2 lc = vec2(beamX, i == 0 ? 310.0 : 520.0);
-vec2 lq = (p - lc) * vec2(1.0, 3.2);
-float lr = length(lq);
-float lensRim = smoothstep(5.5, 0.0, abs(lr - 105.0));
-float lensBody = smoothstep(105.0, 95.0, lr);
-col += vec3(0.45, 0.78, 1.0) * (lensRim * (0.55 + 0.55 * snap) + lensBody * 0.07);
-}
-float dEntry = sdSegment(p, vec2(beamX, prismC.y), prismC);
-col += beamCol * (smoothstep(12.0 + 8.0 * kick, 0.0, dEntry) * 1.2 + exp(-dEntry * 0.022) * (0.35 + 0.5 * kick));
-float dMir = sdSegment(p, vec2(beamX - 42.0, prismC.y - 42.0), vec2(beamX + 42.0, prismC.y + 42.0));
-col += vec3(0.72, 0.88, 1.0) * smoothstep(6.0, 1.0, dMir) * 0.95;
-vec2 fp = p - prismC;
-if (fp.x > -40.0) {
-float dist = length(fp);
-float ang = atan(fp.y, fp.x) - prismTilt * 0.45;
-float spread = 0.46 + 0.16 * song + 0.12 * kick;
-float u = (ang / spread) * 0.5 + 0.5;
-vec3 fan = vec3(0.0);
-for (int i = 0; i < 8; i++) {
-float fi = (float(i) + 0.5) / 8.0;
-float rayAng = (fi - 0.5) * spread * 1.75;
-float lyricPart = sung * 0.09 * sign(fi - 0.5) * smoothstep(120.0, 900.0, fp.x);
-float da = abs(ang - (rayAng + lyricPart));
-float b = band(i);
-float width = 0.011 + 0.014 * b + 0.008 * kick;
-float rayCore = exp(-pow(da / width, 2.0));
-float rayMist = exp(-da * 14.0) * 0.28;
-float caustic = 0.78 + 0.22 * sin(dist * 0.018 - t * (3.2 + float(i) * 0.45) + float(i));
+soft = vec4(sampleCoverGlow(p), textVeil(p));
+float dx = abs(p.x - BEAM), d = sdSegment(p, vec2(BEAM, PRISM.y), PRISM);
+float halo = exp(-dx * 0.018) * (0.28 + 0.42 * loud + 0.65 * kick) * smoothstep(PRISM.y + 40.0, PRISM.y - 30.0, p.y);
+float scan = exp(-abs(p.y - mod(t * (260.0 + 280.0 * energy), PRISM.y)) * 0.016 - dx * 0.012) * (0.25 + 0.85 * energy);
+vec3 col = beamCol * (halo * 0.65 + scan * 0.75 + exp(-d * 0.022) * (0.35 + 0.5 * kick));
 float pulse = 0.0;
-for (int w = 0; w < 2; w++) {
-if (waves[w] >= 0.0 && waves[w] < 1.8) {
-pulse += exp(-abs(dist - waves[w] * 1450.0) * 0.008) * smoothstep(1.8, 0.1, waves[w]);
+vec2 fp = p - PRISM;
+if (fp.x > -40.0) {
+float dist = length(fp), ang = atan(fp.y, fp.x) - lean.z, part = parted(fp.x);
+for (int w = 0; w < 2; w++) if (waves[w] >= 0.0 && waves[w] < 1.8) pulse += exp(-abs(dist - waves[w] * 1450.0) * 0.008) * smoothstep(1.8, 0.1, waves[w]);
+vec3 artTint = sampleCoverTint(p), fan = vec3(0.0);
+for (int i = 0; i < 8; i++) fan += rayColor(i, artTint) * exp(-abs(ang - rayAt[i / 4][i % 4] - (i < 4 ? -part : part)) * 14.0) * 0.28 * shimmer(i, dist) * strength(i, pulse);
+float floor_ = vnoise(vec2(dist * 0.004 - t * 0.35, ang * 9.0)) * smoothstep(-20.0, 140.0, fp.x) * smoothstep(0.62, 0.15, abs(ang));
+col += fan * smoothstep(-20.0, 120.0, fp.x) + spectrumColor(clamp(ang / lean.w * 0.5 + 0.5, 0.0, 1.0)) * floor_ * (0.09 + 0.16 * snap);
 }
+light = vec4(col, pulse);
 }
-vec3 rc = mix(spectrumColor(fi), spectrumColor(fi) * artTint * 1.25, 0.35 * tint);
-rc = mix(rc, vec3(1.0, 0.22, 0.16), alarm * 0.78);
-float env = smoothstep(-20.0, 120.0, fp.x) * (0.42 + 1.15 * b + 0.55 * voice + 0.75 * pulse);
-fan += rc * (rayCore * 0.85 + rayMist) * caustic * env;
+"#
+
+const PRISM_VERT: str = r#"flat out vec4 lean;
+flat out vec3 beamCol;
+flat out vec4 rayAt[2];
+flat out vec4 rayWide[2];
+void told() {
+float a = 0.06 * sin(t * 0.45) + 0.14 * claps.x + 0.08 * drum.x, spread = 0.46 + 0.16 * song + 0.12 * kick;
+lean = vec4(cos(a - 0.523598), sin(a - 0.523598), a * 0.45, spread);
+beamCol = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.35, 0.28), alarm * 0.75);
+for (int i = 0; i < 8; i++) {
+rayAt[i / 4][i % 4] = ((float(i) + 0.5) / 8.0 - 0.5) * spread * 1.75;
+rayWide[i / 4][i % 4] = 0.011 + 0.014 * band(i) + 0.008 * kick;
 }
-float nCaustic = vnoise(vec2(dist * 0.004 - t * 0.35, ang * 9.0));
-float envFan = smoothstep(-20.0, 140.0, fp.x) * smoothstep(0.62, 0.15, abs(ang));
-col += fan + spectrumColor(clamp(u, 0.0, 1.0)) * nCaustic * envFan * (0.09 + 0.16 * snap);
-}
-vec2 pq = rot2(prismTilt - 0.523598) * (p - prismC);
-float dPrism = sdEquilateralTriangle(pq, 215.0);
-float inside = smoothstep(2.0, -4.0, dPrism);
-float edge = smoothstep(7.0, 0.0, abs(dPrism));
-float innerFacet = smoothstep(5.0, 0.0, abs(dPrism + 28.0)) * inside;
-if (inside > 0.001) {
-vec3 glass = mix(vec3(0.08, 0.12, 0.20), vec3(0.26, 0.34, 0.48), smoothstep(0.0, 1.0, (pq.x + 180.0) / 360.0));
-float disp = smoothstep(-140.0, 140.0, p.x - prismC.x);
-vec3 innerSpec = mix(vec3(0.95, 0.98, 1.0), spectrumColor(fract(0.5 + (p.y - prismC.y) / 360.0)), disp);
-col = mix(col, glass + innerSpec * (0.28 + 0.35 * loud + 0.4 * kick), inside * 0.86);
-}
-col += vec3(0.82, 0.92, 1.0) * (edge * (0.85 + 0.5 * snap) + innerFacet * 0.45);
-col = mix(vec3(0.012, 0.014, 0.020), col, textVeil(p));
-col += dither(gl_FragCoord.xy);
-fragColor = vec4(col, 1.0) * qt_Opacity;
 }
 "#
 
@@ -2209,6 +2238,7 @@ vec4 vivid;
 uniform sampler2D cover;
 const float PI = 3.14159265;
 const float TAU = 6.28318531;
+const float RIM = 8.0;
 float band(int i) {
 i = clamp(i, 0, 7);
 return i < 4 ? low[i] : high[i - 4];
@@ -2284,178 +2314,245 @@ return (fract(52.9829189 * fract(dot(frag, vec2(0.06711056, 0.00583715)))) - 0.5
 }
 "#
 
-const SYNAPSE_FRAG: str = r#"in vec2 qt_TexCoord0;
+const STAGE_VERT: str = r#"out vec2 p;
+out vec2 near_;
+out vec2 uv;
+void main() {
+uv = qt_MultiTexCoord0;
+near_ = (uv * size + RIM) / (size + 2.0 * RIM);
+#ifdef OWN
+gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+p = off - RIM + uv * (size + 2.0 * RIM);
+#else
+gl_Position = qt_Matrix * qt_Vertex;
+p = off + uv * size;
+#endif
+told();
+}
+"#
+
+const SYNAPSE_FRAG: str = r#"in vec2 p;
+in vec2 near_;
 out vec4 fragColor;
+uniform sampler2D soft, light, lie;
+void main() {
+vec4 ground = texture(soft, near_);
+vec3 col = vec3(0.020, 0.016, 0.032) + ground.rgb + texture(light, near_).rgb;
+if (side < 0.5) {
+if (abs(p.x - 810.0) < 145.0 && p.y < 1300.0) {
+float pulse = impulse(p.y);
+col += vec3(0.95, 0.92, 1.0) * smoothstep(9.0 + 5.0 * pulse, 0.5, abs(p.x - spineAt(p.y))) * 0.95 * smoothstep(1300.0, 1180.0, p.y);
+float n = clamp(floor((p.y - 59.0) / 82.0), 0.0, 13.0), y = 100.0 + n * 82.0;
+if (abs(p.y - y) < 17.0) {
+float b = band(int(n) % 8);
+float vr = length((p - vec2(810.0 + 22.0 * sin(y * 0.0045 + t * 0.55), y)) / vec2(58.0 + 26.0 * sin(n * 0.45) + 22.0 * b + 18.0 * pulse, 14.0));
+vec3 artTint = sampleCoverTint(p);
+col += mix(violetOf(artTint), cyanOf(artTint), n / 14.0) * (smoothstep(1.0, 0.72, vr) * (0.14 + 0.35 * b + 0.4 * pulse) + smoothstep(0.18, 0.0, abs(vr - 1.0)) * (0.55 + 0.65 * snap));
+}
+}
+float d = abs(p.y - 775.0);
+if (d < 10.0 && p.x > 760.0) {
+vec3 artTint = sampleCoverTint(p);
+col += mix(violetOf(artTint), cyanOf(artTint), 0.5) * smoothstep(10.0, 1.0, length(vec2(p.x - clamp(p.x, spineAt(p.y), GANGLION.x), d)));
+}
+} else {
+for (int i = 0; i < 6; i++) {
+ivec2 at = ivec2(int(gl_FragCoord.x), i);
+vec4 l = texelFetch(lie, at, 0);
+float d = abs(p.y - l.x);
+if (d < l.z) {
+float core = smoothstep(l.z, 0.4, d);
+col += branchOf(i, sampleCoverTint(p)) * core * (0.75 + 0.7 * l.y) + vec3(1.0, 0.97, 1.0) * core * l.y * 0.95;
+}
+l = texelFetch(lie, at + ivec2(0, 6), 0);
+if (abs(l.x) < l.z) col += WHITE * smoothstep(l.z, l.z * 0.3, length(vec2(l.x, p.y - l.y))) * l.w;
+}
+}
+vec2 g = p - GANGLION;
+if (dot(g, g) < 3700.0) col += WHITE * smoothstep(42.0 + 18.0 * kick, 12.0, length(g)) * 0.95;
+col = mix(vec3(0.016, 0.013, 0.025), col, ground.a);
+fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * qt_Opacity;
+}
+"#
+
+const SYNAPSE_GLSL: str = r#"const vec2 GANGLION = vec2(1095.0, 775.0);
+const vec3 WHITE = vec3(1.0, 0.96, 1.0);
+vec3 violetOf(vec3 artTint) { return mix(mix(vec3(0.62, 0.36, 1.0), vec3(0.72, 0.45, 1.0) * artTint, 0.48 * tint), vec3(1.0, 0.16, 0.24), alarm * 0.82); }
+vec3 cyanOf(vec3 artTint) { return mix(mix(vec3(0.24, 0.88, 0.98), vec3(0.35, 0.92, 1.0) * artTint, 0.42 * tint), vec3(1.0, 0.42, 0.32), alarm * 0.8); }
+vec3 branchOf(int i, vec3 artTint) {
+vec3 c = mix(mix(violetOf(artTint), cyanOf(artTint), float(i) / 5.0), mix(vec3(1.0, 0.30, 0.68), artTint, 0.45 * tint), 0.35 * sin(float(i) * 1.4 + t * 0.2) + 0.25);
+return mix(c, vec3(1.0, 0.16, 0.24), alarm * 0.8);
+}
+float spineAt(float y) { return 810.0 + 22.0 * sin(y * 0.0045 + t * 0.55) + 14.0 * drum.x * sin(y * 0.009); }
+float impulse(float y) {
+float a = 0.0;
+for (int w = 0; w < 3; w++) if (waves[w] >= 0.0 && waves[w] < 1.8) a += exp(-abs(y - 1220.0 + waves[w] * 920.0) * 0.0085) * smoothstep(1.8, 0.05, waves[w]);
+return a;
+}
 float axonY(float xNorm, int idx) {
 float fi = float(idx);
 float spread = (fi - 2.5) * 165.0;
 float wave1 = sin(xNorm * (4.2 + fi * 0.65) - t * (0.45 + fi * 0.08) + fi * 1.3) * (38.0 + 28.0 * band(idx + 1));
 float wave2 = cos(xNorm * 8.5 + t * 0.9 + fi * 2.1) * (10.0 + 18.0 * drum[idx % 4]);
 float lyricGap = sung * 52.0 * sign(fi - 2.5) * smoothstep(0.08, 0.45, xNorm);
-return 775.0 + spread * smoothstep(0.0, 0.55, xNorm) + (wave1 + wave2) * smoothstep(0.0, 0.25, xNorm) + lyricGap;
+return GANGLION.y + spread * smoothstep(0.0, 0.55, xNorm) + (wave1 + wave2) * smoothstep(0.0, 0.25, xNorm) + lyricGap;
 }
-void main() {
-vec2 p = off + qt_TexCoord0 * size;
-vec3 col = vec3(0.020, 0.016, 0.032) + sampleCoverGlow(p);
-vec3 artTint = sampleCoverTint(p);
-vec3 violet = mix(vec3(0.62, 0.36, 1.0), vec3(0.72, 0.45, 1.0) * artTint, 0.48 * tint);
-vec3 cyan = mix(vec3(0.24, 0.88, 0.98), vec3(0.35, 0.92, 1.0) * artTint, 0.42 * tint);
-vec3 magenta = mix(vec3(1.0, 0.30, 0.68), artTint, 0.45 * tint);
-vec3 alertCol = vec3(1.0, 0.16, 0.24);
-violet = mix(violet, alertCol, alarm * 0.82);
-cyan = mix(cyan, vec3(1.0, 0.42, 0.32), alarm * 0.8);
-float spineX = 810.0 + 22.0 * sin(p.y * 0.0045 + t * 0.55) + 14.0 * drum.x * sin(p.y * 0.009);
-float dCord = abs(p.x - spineX);
-float inSpine = smoothstep(1300.0, 1180.0, p.y);
-float spinePulse = 0.0;
-for (int w = 0; w < 3; w++) {
-if (waves[w] >= 0.0 && waves[w] < 1.8) {
-float pulseY = 1220.0 - waves[w] * 920.0;
-spinePulse += exp(-abs(p.y - pulseY) * 0.0085) * smoothstep(1.8, 0.05, waves[w]);
+float fired(float xNorm, int i) {
+float a = 0.0;
+for (int w = 0; w < 3; w++) if (waves[w] >= 0.0 && waves[w] < 2.2) a += exp(-abs(xNorm - waves[w] * (0.78 + 0.14 * mod(float(i), 3.0))) * 14.0) * smoothstep(2.2, 0.08, waves[w]);
+return a;
 }
-}
-col += violet * exp(-dCord * 0.024) * (0.38 + 0.85 * spinePulse + 0.45 * loud) * inSpine;
-col += vec3(0.95, 0.92, 1.0) * smoothstep(9.0 + 5.0 * spinePulse, 0.5, dCord) * 0.95 * inSpine;
-int i = int(clamp(floor((p.y - 59.0) / 82.0), 0.0, 13.0));
-float vy = 100.0 + float(i) * 82.0;
-if (abs(p.y - vy) < 17.0) {
-float vx = 810.0 + 22.0 * sin(vy * 0.0045 + t * 0.55);
-float b = band(i % 8);
-float halfW = 58.0 + 26.0 * sin(float(i) * 0.45) + 22.0 * b + 18.0 * spinePulse;
-vec2 vq = (p - vec2(vx, vy)) / vec2(halfW, 14.0);
-float vr = length(vq);
-float rim = smoothstep(0.18, 0.0, abs(vr - 1.0));
-float body = smoothstep(1.0, 0.72, vr);
-vec3 vCol = mix(violet, cyan, float(i) / 14.0);
-col += vCol * (body * (0.14 + 0.35 * b + 0.4 * spinePulse) + rim * (0.55 + 0.65 * snap));
-}
-vec2 ganglion = vec2(1095.0, 775.0);
-float dTrunk = sdSegment(p, vec2(spineX, 775.0), ganglion);
-col += mix(violet, cyan, 0.5) * (exp(-dTrunk * 0.022) * (0.5 + 0.8 * voice + 0.7 * kick) + smoothstep(10.0, 1.0, dTrunk));
-float dGang = length(p - ganglion);
-float gangPulse = 0.65 + 1.15 * voice + 0.95 * kick + 0.4 * loud;
-col += mix(violet, vec3(0.96, 0.92, 1.0), 0.45) * exp(-dGang * 0.009) * gangPulse * 0.75;
-col += vec3(1.0, 0.96, 1.0) * smoothstep(42.0 + 18.0 * kick, 12.0, dGang) * 0.95;
-if (p.x > 1107.0) {
-float xNorm = clamp((p.x - ganglion.x) / 2180.0, 0.0, 1.0);
-for (int i = 0; i < 6; i++) {
-float fi = float(i);
-float ay = axonY(xNorm, i);
-float da = abs(p.y - ay);
-float b = band(i + 1);
-float threadLit = step(fi / 6.0, energy + 0.34);
-vec3 branchCol = mix(mix(violet, cyan, fi / 5.0), magenta, 0.35 * sin(fi * 1.4 + t * 0.2) + 0.25);
-branchCol = mix(branchCol, alertCol, alarm * 0.8);
-float fire = 0.0;
-for (int w = 0; w < 3; w++) {
-if (waves[w] >= 0.0 && waves[w] < 2.2) {
-float px = waves[w] * (0.78 + 0.14 * mod(fi, 3.0));
-fire += exp(-abs(xNorm - px) * 14.0) * smoothstep(2.2, 0.08, waves[w]);
-}
-}
-float agentPulse = exp(-abs(xNorm - fract(t * (0.18 + fi * 0.05) + fi * 0.31)) * 12.0) * (0.25 + 0.75 * energy) * threadLit;
-float core = smoothstep(3.6 + 2.5 * b + 3.0 * fire, 0.4, da);
-float halo = exp(-da * 0.045) * (0.22 + 0.55 * b + 0.95 * fire + 0.45 * agentPulse);
-col += branchCol * (core * (0.75 + 0.7 * fire) + halo * 0.65);
-col += vec3(1.0, 0.97, 1.0) * core * fire * 0.95;
-for (int n = 1; n <= 3; n++) {
-float nx = 0.22 * float(n) + 0.07 * sin(fi * 2.3 + float(n) * 1.7);
-vec2 nodePos = vec2(ganglion.x + nx * 2180.0, axonY(nx, i));
-float dn = length(p - nodePos);
-float nodeFire = 0.0;
-for (int w = 0; w < 2; w++) {
-if (waves[w] >= 0.0 && waves[w] < 2.2) {
-nodeFire += exp(-abs(nx - waves[w] * (0.78 + 0.14 * mod(fi, 3.0))) * 16.0);
-}
-}
-float rNode = 10.0 + 8.0 * b + 12.0 * nodeFire;
-col += branchCol * exp(-dn * 0.032) * (0.35 + 1.15 * nodeFire + 0.65 * snap * b);
-col += vec3(1.0, 0.96, 1.0) * smoothstep(rNode, rNode * 0.3, dn) * (0.65 + 0.55 * nodeFire);
-}
-}
-}
-col = mix(vec3(0.016, 0.013, 0.025), col, textVeil(p));
-col += dither(gl_FragCoord.xy);
-fragColor = vec4(col, 1.0) * qt_Opacity;
+float nodeAt(int i, int n) { return 0.22 * float(n) + 0.07 * sin(float(i) * 2.3 + float(n) * 1.7); }
+float nodeFire(float x, int i) {
+float a = 0.0;
+for (int w = 0; w < 2; w++) if (waves[w] >= 0.0 && waves[w] < 2.2) a += exp(-abs(x - waves[w] * (0.78 + 0.14 * mod(float(i), 3.0))) * 16.0);
+return a;
 }
 "#
 
-const TECTONIC_FRAG: str = r#"in vec2 qt_TexCoord0;
+const SYNAPSE_LINES_FRAG: str = r#"in vec2 uv;
+out vec4 lie;
+void main() {
+float x = (off.x + uv.x * size.x - GANGLION.x) / 2180.0;
+int i = int(gl_FragCoord.y);
+if (i < 6) {
+float fire = fired(clamp(x, 0.0, 1.0), i);
+lie = vec4(axonY(clamp(x, 0.0, 1.0), i), fire, 3.6 + 2.5 * band(i + 1) + 3.0 * fire, 1.0);
+} else {
+i -= 6;
+float nx = nodeAt(i, 1);
+for (int n = 2; n <= 3; n++) if (abs(x - nodeAt(i, n)) < abs(x - nx)) nx = nodeAt(i, n);
+float fire = nodeFire(nx, i);
+lie = vec4((x - nx) * 2180.0, axonY(nx, i), 10.0 + 8.0 * band(i + 1) + 12.0 * fire, 0.65 + 0.55 * fire);
+}
+}
+"#
+
+const SYNAPSE_SOFT_FRAG: str = r#"in vec2 p;
+layout(location = 0) out vec4 soft;
+layout(location = 1) out vec4 light;
+void main() {
+soft = vec4(sampleCoverGlow(p), textVeil(p));
+vec3 artTint = sampleCoverTint(p), violet = violetOf(artTint), cyan = cyanOf(artTint);
+float x = spineAt(p.y);
+vec3 col = violet * exp(-abs(p.x - x) * 0.024) * (0.38 + 0.85 * impulse(p.y) + 0.45 * loud) * smoothstep(1300.0, 1180.0, p.y);
+col += mix(violet, cyan, 0.5) * exp(-sdSegment(p, vec2(x, 775.0), GANGLION) * 0.022) * (0.5 + 0.8 * voice + 0.7 * kick);
+col += mix(violet, vec3(0.96, 0.92, 1.0), 0.45) * exp(-length(p - GANGLION) * 0.009) * (0.65 + 1.15 * voice + 0.95 * kick + 0.4 * loud) * 0.75;
+if (side > 0.5) {
+float xNorm = clamp((p.x - GANGLION.x) / 2180.0, 0.0, 1.0);
+for (int i = 0; i < 6; i++) {
+float fi = float(i), b = band(i + 1);
+float agent = exp(-abs(xNorm - fract(t * (0.18 + fi * 0.05) + fi * 0.31)) * 12.0) * (0.25 + 0.75 * energy) * step(fi / 6.0, energy + 0.34);
+float glow = exp(-abs(p.y - axonY(xNorm, i)) * 0.045) * (0.22 + 0.55 * b + 0.95 * fired(xNorm, i) + 0.45 * agent) * 0.65;
+for (int n = 1; n <= 3; n++) {
+float nx = nodeAt(i, n);
+glow += exp(-length(p - vec2(GANGLION.x + nx * 2180.0, axonY(nx, i))) * 0.032) * (0.35 + 1.15 * nodeFire(nx, i) + 0.65 * snap * b);
+}
+col += branchOf(i, artTint) * glow;
+}
+}
+light = vec4(col, 1.0);
+}
+"#
+
+const TECTONIC_FRAG: str = r#"in vec2 p;
+in vec2 near_;
 out vec4 fragColor;
-float ridgeHeight(float xNorm, float rowNorm, float timeScroll) {
+uniform sampler2D soft, light, lie;
+void main() {
+vec4 ground = texture(soft, near_);
+vec3 air = texture(light, near_).rgb;
+vec2 gr = abs(fract(p / 140.0 - 0.5) - 0.5) * (140.0 / dFdx(p.x));
+vec3 col = vec3(0.025, 0.021, 0.023) + ground.rgb + vec3(0.0168, 0.0108, 0.0096) * (1.0 - min(min(gr.x, gr.y), 1.0));
+if (side < 0.5) {
+if (p.y < 1260.0) {
+float x = texelFetch(lie, ivec2(int(gl_FragCoord.y), 0), 0).x, d = abs(p.x - x), glow = 0.0, bright = 0.0;
+float there = smoothstep(1260.0, 1140.0, p.y);
+if (d < 370.0) {
+glow = exp(-d * 0.022) * (0.45 + 0.85 * kick + 0.45 * loud) * there;
+bright = smoothstep(8.0 + 5.0 * kick, 0.5, d) * 1.15 * there;
+}
+float y = p.y - 820.0;
+if (abs(y) < 320.0) {
+d = length(vec2(max(x - p.x, 0.0), y));
+glow += exp(-d * 0.025) * (0.55 + 0.9 * kick);
+bright += smoothstep(7.0 + 4.0 * kick, 0.5, d) * 1.1;
+}
+col += magmaOf(air) * glow + amberOf(air) * bright;
+}
+} else {
+col += air;
+vec3 artTint = sampleCoverTint(p), magma = magmaOf(artTint), amber = amberOf(artTint);
+float d = length(vec2(max(p.x - 1260.0, 0.0), p.y - 820.0));
+if (d < 11.0) col += amber * smoothstep(7.0 + 4.0 * kick, 0.5, d) * 1.1;
+if (p.y < lineY + 40.0) {
+vec3 seen = vec3(0.0);
+float through = 1.0;
+for (int i = 17; i >= 0; i--) {
+vec4 at = texelFetch(lie, ivec2(int(gl_FragCoord.x), i), 0);
+float dy = p.y - at.x;
+if (dy <= -12.0) continue;
+float fi = float(i) / 17.0, body = smoothstep(-2.0, 2.5, dy);
+vec3 slope = mix(vec3(0.022, 0.018, 0.020), vec3(0.065, 0.032, 0.028), exp(-max(dy, 0.0) * 0.035) * fi) * body;
+if (abs(dy) < 80.0) {
+float crest = smoothstep(2.6 + 1.6 * fi + 1.5 * kick, 0.0, abs(dy)), glow = exp(-abs(dy) * 0.09) * (0.22 + 0.55 * fi);
+slope += (mix(magma * 0.72, amber * 1.25, at.y) * (crest * 1.15 + glow * 0.45) + vec3(1.0, 0.95, 0.85) * at.z * crest * 1.4) * at.w;
+}
+seen += through * slope;
+through *= 1.0 - body;
+if (through <= 0.0) break;
+}
+col = seen + through * col;
+}
+}
+col = mix(vec3(0.020, 0.017, 0.019), col, ground.a);
+fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * qt_Opacity;
+}
+"#
+
+const TECTONIC_GLSL: str = r#"vec3 magmaOf(vec3 artTint) { return mix(mix(vec3(1.0, 0.42, 0.16), vec3(1.0, 0.54, 0.28) * artTint, 0.42 * tint), vec3(1.0, 0.16, 0.18), alarm * 0.85); }
+vec3 amberOf(vec3 artTint) { return mix(mix(vec3(1.0, 0.82, 0.48), artTint, 0.35 * tint), vec3(1.0, 0.45, 0.42), alarm * 0.8); }
+float riftAt(float y) {
+float seg = sin(y * 0.028 - t * 6.5) * (16.0 + 72.0 * low.x + 85.0 * kick)
++ sin(y * 0.075 + t * 11.0) * (8.0 + 46.0 * low.z + 55.0 * voice)
++ (vnoise(vec2(y * 0.045, t * 4.5)) - 0.5) * (24.0 + 95.0 * snap);
+return 815.0 + seg * (0.35 + 0.85 * exp(-pow((y - 780.0) / 360.0, 2.0))) * (0.28 + 0.72 * song + 0.4 * energy);
+}
+"#
+
+const TECTONIC_LINES_FRAG: str = r#"in vec2 uv;
+out vec4 lie;
+void main() {
+if (side < 0.5) { lie = vec4(riftAt(off.y + (1.0 - uv.x) * size.y), 0.0, 0.0, 1.0); return; }
+float x = off.x + uv.x * size.x, n = floor(gl_FragCoord.y), row = n / 17.0;
+float xNorm = clamp((x - 1150.0) / 2080.0, 0.0, 1.0), scroll = t * (0.55 + 0.65 * song);
 float center = exp(-pow((xNorm - 0.5) * 2.55, 2.0));
-float sidePeak = 0.45 * exp(-pow((xNorm - 0.22) * 4.5, 2.0)) + 0.45 * exp(-pow((xNorm - 0.78) * 4.5, 2.0));
-float env = center + sidePeak;
-float n1 = fbm3(vec2(xNorm * 6.5 - timeScroll * 0.42, rowNorm * 3.8 + timeScroll * 0.14));
-float n2 = vnoise(vec2(xNorm * 16.0 - timeScroll * 1.1, rowNorm * 9.0));
+float env = center + 0.45 * exp(-pow((xNorm - 0.22) * 4.5, 2.0)) + 0.45 * exp(-pow((xNorm - 0.78) * 4.5, 2.0));
+float n1 = fbm3(vec2(xNorm * 6.5 - scroll * 0.42, row * 3.8 + scroll * 0.14));
+float n2 = vnoise(vec2(xNorm * 16.0 - scroll * 1.1, row * 9.0));
 float at = xNorm * 7.0;
 float b = mix(band(int(at)), band(int(at) + 1), smoothstep(0.0, 1.0, fract(at)));
 float quake = 0.0;
-for (int w = 0; w < 2; w++) {
-if (waves[w] >= 0.0 && waves[w] < 2.0) {
-float waveX = waves[w] * 0.65;
-quake += exp(-abs(xNorm - waveX) * 10.0) * smoothstep(2.0, 0.05, waves[w]);
-}
-}
+for (int w = 0; w < 2; w++) if (waves[w] >= 0.0 && waves[w] < 2.0) quake += exp(-abs(xNorm - waves[w] * 0.65) * 10.0) * smoothstep(2.0, 0.05, waves[w]);
 float h = (38.0 + 135.0 * n1 + 38.0 * n2 * (0.4 + snap)) * env;
 h *= 0.58 + 0.85 * b + 0.65 * kick * center + 0.55 * voice * exp(-pow((xNorm - 0.5) * 4.0, 2.0)) + 0.65 * quake;
-return h;
-}
-void main() {
-vec2 p = off + qt_TexCoord0 * size;
-vec3 col = vec3(0.025, 0.021, 0.023) + sampleCoverGlow(p);
-vec3 artTint = sampleCoverTint(p);
-vec3 magma = mix(vec3(1.0, 0.42, 0.16), vec3(1.0, 0.54, 0.28) * artTint, 0.42 * tint);
-vec3 amber = mix(vec3(1.0, 0.82, 0.48), artTint, 0.35 * tint);
-vec3 alertCol = vec3(1.0, 0.16, 0.18);
-magma = mix(magma, alertCol, alarm * 0.85);
-amber = mix(amber, vec3(1.0, 0.45, 0.42), alarm * 0.8);
-vec2 gr = abs(fract(p / 140.0 - 0.5) - 0.5) / fwidth(p / 140.0);
-float grid = 1.0 - min(min(gr.x, gr.y), 1.0);
-col += vec3(0.14, 0.09, 0.08) * grid * 0.12;
-float riftBaseX = 815.0;
-float yNorm = clamp(p.y / 1220.0, 0.0, 1.0);
-float seg = sin(p.y * 0.028 - t * 6.5) * (16.0 + 72.0 * low.x + 85.0 * kick)
-+ sin(p.y * 0.075 + t * 11.0) * (8.0 + 46.0 * low.z + 55.0 * voice)
-+ (vnoise(vec2(p.y * 0.045, t * 4.5)) - 0.5) * (24.0 + 95.0 * snap);
-float focus = 0.35 + 0.85 * exp(-pow((p.y - 780.0) / 360.0, 2.0));
-float riftX = riftBaseX + seg * focus * (0.28 + 0.72 * song + 0.4 * energy);
-float dRift = abs(p.x - riftX);
-float inRiftY = smoothstep(1260.0, 1140.0, p.y);
-col += magma * exp(-dRift * 0.022) * (0.45 + 0.85 * kick + 0.45 * loud) * inRiftY;
-col += amber * smoothstep(8.0 + 5.0 * kick, 0.5, dRift) * 1.15 * inRiftY;
-float dBridge = sdSegment(p, vec2(riftX, 820.0), vec2(1260.0, 820.0));
-col += magma * exp(-dBridge * 0.025) * (0.55 + 0.9 * kick);
-col += amber * smoothstep(7.0 + 4.0 * kick, 0.5, dBridge) * 1.1;
-if (p.x > 1107.0 && p.y < lineY + 40.0) {
-float xNorm = clamp((p.x - 1150.0) / 2080.0, 0.0, 1.0);
-float edgeFade = smoothstep(0.0, 0.06, xNorm) * smoothstep(1.0, 0.94, xNorm);
-float timeScroll = t * (0.55 + 0.65 * song);
-vec3 terrain = col;
-for (int i = 0; i < 18; i++) {
-float fi = float(i) / 17.0;
-float baseY = 470.0 + fi * 645.0;
-float h = ridgeHeight(xNorm, fi, timeScroll);
-float ridgeY = baseY - h;
-float dy = p.y - ridgeY;
-if (dy > -12.0) {
-float body = smoothstep(-2.0, 2.5, dy);
-vec3 slopeFill = mix(vec3(0.022, 0.018, 0.020), vec3(0.065, 0.032, 0.028), exp(-max(dy, 0.0) * 0.035) * fi);
-terrain = mix(terrain, slopeFill, body);
-float lineW = 2.6 + 1.6 * fi + 1.5 * kick;
-float crest = smoothstep(lineW, 0.0, abs(dy));
-float glow = exp(-abs(dy) * 0.09) * (0.22 + 0.55 * fi);
 float heat = clamp(h / 180.0, 0.0, 1.0);
-vec3 lineCol = mix(magma * 0.72, amber * 1.25, heat);
-float spark = smoothstep(0.75, 0.98, vnoise(vec2(p.x * 0.04, t * 18.0 + float(i)))) * snap * heat;
-terrain += (lineCol * (crest * 1.15 + glow * 0.45) + vec3(1.0, 0.95, 0.85) * spark * crest * 1.4) * edgeFade;
+float spark = smoothstep(0.75, 0.98, vnoise(vec2(x * 0.04, t * 18.0 + n))) * snap * heat;
+lie = vec4(470.0 + row * 645.0 - h, heat, spark, smoothstep(0.0, 0.06, xNorm) * smoothstep(1.0, 0.94, xNorm));
 }
-}
-col = terrain;
-}
-col = mix(vec3(0.020, 0.017, 0.019), col, textVeil(p));
-col += dither(gl_FragCoord.xy);
-fragColor = vec4(col, 1.0) * qt_Opacity;
+"#
+
+const TECTONIC_SOFT_FRAG: str = r#"in vec2 p;
+layout(location = 0) out vec4 soft;
+layout(location = 1) out vec4 light;
+void main() {
+soft = vec4(sampleCoverGlow(p), textVeil(p));
+vec3 artTint = sampleCoverTint(p);
+if (side > 0.5) {
+float x = riftAt(p.y);
+light = vec4(magmaOf(artTint) * (exp(-abs(p.x - x) * 0.022) * (0.45 + 0.85 * kick + 0.45 * loud) * smoothstep(1260.0, 1140.0, p.y)
++ exp(-sdSegment(p, vec2(x, 820.0), vec2(1260.0, 820.0)) * 0.025) * (0.55 + 0.9 * kick)), 1.0);
+} else light = vec4(artTint, 1.0);
 }
 "#
 
