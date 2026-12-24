@@ -32,9 +32,10 @@ fn compiled(kind: u32, text: str) -> u32 needs { G, C } {
 }
 fn joined(v: str, f: str) -> u32 needs { G, C } {
     let p = G.program()
-    G.attach(p, compiled(0x8B31, v))
-    G.attach(p, compiled(0x8B30, f))
+    let parts = [compiled(0x8B31, v), compiled(0x8B30, f)]
+    for s in parts { G.attach(p, s) }
     G.link(p)
+    for s in parts { G.detach(p, s); G.drop_shader(s) } // they are in the program now
     let ok = Int {}
     G.program_state(p, 0x8B82, mut ok)
     if ok.v == 0 { warn("a drawing does not fit together") }

@@ -73,7 +73,25 @@ fn Hand.hear(mut h: Hand, now: f64) -> Vec<str> needs { C } {
     }
     lines
 }
-fn Hand.tell(h: Hand, line: str) needs { C } { if h.ear >= 0 { put(h.ear, "$line\n") } }
+/// Tells it a line. One that takes nothing for half a second hangs: it is ended, and starts again, but the wall goes on.
+fn Hand.tell(h: Hand, line: str) needs { C } {
+    if h.ear < 0 { return }
+    let all = "$line\n"
+    let b: [u8] = all
+    let on = Fds { at: [Fd {}; 12] }
+    on.at[0].fd = h.ear
+    on.at[0].events = 4
+    let at: u64 = 0
+    while at < b.len() {
+        let n = C.poll(mut on, 1, 500)
+        if n < 0 { continue }
+        if n == 0 { warn("wall: ${h.words[1]} hangs"); C.kill(h.pid, KILL); return }
+        if (on.at[0].got & 8) != 0 { return } // it is gone
+        n = C.write(h.ear, b[at..std.num.min(b.len(), at + 4096)]).to_i32() // so much fits whenever there is room
+        if n <= 0 { return }
+        at += n.to_u64()
+    }
+}
 
 /// The desktop's own two sockets: what happens, and what we may ask.
 struct Hypr { fd: i32, ask: str, got: std.bytes.Bytes }
