@@ -2,7 +2,6 @@
 // for omace's chip to run at full width. Each says what it has in it: LAKE if it
 // lies below the horizon, LAND if there is some (on the lake, a shore), FALL.
 in vec2 at;
-in vec3 sheet0, sheet1, sheet2, sheet3, sheet4; // apart, so that each is there only while it is drawn
 in float air;
 in vec2 swell;
 out vec4 fragColor;
@@ -14,26 +13,13 @@ uniform sampler2D litBelow;  // the same land seen from below the water, for its
 uniform sampler2D toneBelow;
 uniform sampler2D flow;   // the fall: covering, and seconds on the way
 uniform sampler2D words; // what is sung: light in the sky
+uniform sampler2D aurora;
 uniform sampler2D bed;   // meters off the middle, how hard it lands, its light
 
 const vec4 SHEET = vec4(110.0, 220.0, 520.0, 750.0); // as AREA in model/water.py
 
 const float GLOW = 0.8; // how strong the light of the lake and the fall is, all of it
-vec3 curtains(vec2 p) { // aurora.glsl has hung them
-    // Light wells up and dies in them, nowhere the same from foot to top
-    float x = p.x * 0.00055, y = p.y, g = 0.6 * texture(grain, vec2(x - t * 0.0013, y * 0.0011 + t * 0.0022)).r + 0.4 * texture(grain, vec2(x * 3.1 + t * 0.0021, y * 0.0019 + t * 0.0040)).g;
-    g = smoothstep(0.22, 0.78, g);
-    // Each a soft bright hem, and above it rays that fade far up into the other color. What they share is worked out once:
-    // how much there is of the hem's color, of their own and of the other
-    vec3 much = vec3(0.0);
-    float a = 1.45 - 0.9 * g;
-    #define SHEET_(size, s) { float over = s.x - y, up = over / size, high = over * s.z * a, k = smoothstep(0.10, 1.7, high), rise = smoothstep(-28.0, 24.0, up) * s.y, tall = rise * exp(-max(high, 0.0) * 1.2); much += vec3(rise * exp(-max(up, 0.0) / 34.0), tall - tall * k, tall * k); }
-    SHEET_(1.45, sheet0) SHEET_(1.05, sheet1) SHEET_(0.76, sheet2) SHEET_(0.54, sheet3) SHEET_(0.38, sheet4)
-    much *= vec3((0.16 + 0.40 * g) * more, vec2((0.08 + 0.25 * g) * most));
-    float b = (y - 300.0) / 300.0;
-    vec3 c = core * much.x + clear * much.y + tops * much.z + airy * (air * exp(-b * b)); // the air around them glows too
-    return c / (1.0 + 0.30 * max(c.r, max(c.g, c.b)));
-}
+vec3 curtains(vec2 p) { return texture(aurora, vec2(p.x - off.x + SIDE, p.y - SKY.x) / vec2(size.x + 2.0 * SIDE, SKY.y)).rgb; } // aurora.frag has hung them
 vec3 plain(vec2 p) {
     float e = clamp((HY - p.y) / HY, 0.0, 1.0);
     float west = exp(-pow((p.x - 2250.0) / 1500.0, 2.0)); // the last of the day, behind the far shore

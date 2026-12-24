@@ -40,6 +40,7 @@ layout(std140) uniform buf {
     vec4 drops1;
     vec4 drops2;
     vec4 area;     // what this part covers: left, top, right, bottom
+    vec4 rays;     // the first ray of the aurora and how many units they span; how large one point of its picture is
     vec2 off;      // this screen's place in the world, and its size
     vec2 size;
     float loud;
@@ -57,6 +58,9 @@ float bandAt(float x) {
     return mix(a < 4 ? low[a] : high[a - 4], b < 4 ? low[b] : high[b - 4], g);
 }
 vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
+// The picture of the aurora: where it begins and ends. The lake shows more of the sky than the screen does
+const vec2 SKY = vec2(-210.0, 1090.0);
+const float SIDE = 40.0, RAYS = 1024.0;
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0); // around the fall and its spray
 // Where a fish leaps: how far away (meters) and which way it goes, from where over both walls
 float leapX(float where) { return floor(where); }
