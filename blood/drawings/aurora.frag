@@ -1,4 +1,5 @@
-// The aurora, for the sky and for the lake that shows it again: a picture of its own at half size, as it is soft all over.
+// The aurora, for the sky and for the lake that shows it again: a picture of its own at half size, as it is soft all over;
+// and the mist over the fall, where that stands before the land.
 out vec4 fragColor;
 uniform sampler2D grain, ray_;
 vec3 curtains(vec2 p) {
@@ -19,4 +20,7 @@ vec3 curtains(vec2 p) {
     vec3 c = core * much.x + clear * much.y + tops * much.z + airy * (s3.w * exp(-b * b)); // the air around them glows too
     return c / (1.0 + 0.30 * max(c.r, max(c.g, c.b)));
 }
-void main() { fragColor = vec4(curtains(vec2(off.x - SIDE, SKY.x) + gl_FragCoord.xy * rays.zw), 1.0); }
+void main() {
+    vec2 p = vec2(off.x - SIDE, SKY.x) + gl_FragCoord.xy * rays.zw;
+    fragColor = vec4(curtains(p), p.y < 680.0 ? 0.0 : mist(p, grain));
+}

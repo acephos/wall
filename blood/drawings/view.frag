@@ -3,6 +3,11 @@
 // far, so nothing it shows is that narrow. EDGE is the part of it before the shores, put away for a moment as its surface
 // and the light under that; BANK is those shores, which take it from there.
 in vec2 at;
+#ifdef EDGE // the chip has no room for one more here
+#define haze airAt(at.x)
+#else
+in vec3 haze;
+#endif
 uniform sampler2D ray_;
 #ifdef EDGE
 layout(location = 0) out vec4 fragColor;
@@ -19,30 +24,14 @@ uniform sampler2D litBelow;  // the same land seen from below the water, for its
 uniform sampler2D toneBelow;
 uniform sampler2D flow;   // the fall: covering, and seconds on the way
 uniform sampler2D words; // what is sung: light in the sky
-uniform sampler2D aurora;
+uniform sampler2D aurora, thin; // thin: the night behind them, with thin cloud
 uniform sampler2D bed;   // meters off the middle, how hard it lands, its light
 
 const vec4 SHEET = vec4(110.0, 220.0, 520.0, 750.0); // as AREA in model/water.py
 
 const float GLOW = 0.8; // how strong the light of the lake and the fall is, all of it
-vec3 curtains(vec2 p) { return texture(aurora, vec2(p.x - off.x + SIDE, p.y - SKY.x) / vec2(size.x + 2.0 * SIDE, SKY.y)).rgb; } // aurora.frag has hung them
-vec3 plain(vec2 p) {
-    float e = clamp((HY - p.y) / HY, 0.0, 1.0);
-    float west = exp(-pow((p.x - 2250.0) / 1500.0, 2.0)); // the last of the day, behind the far shore
-    vec3 c = mix(vec3(0.0085, 0.0150, 0.0280), vec3(0.0009, 0.0018, 0.0052), smoothstep(0.0, 0.75, e));
-    c += west * exp(-e * 8.5) * vec3(0.034, 0.018, 0.015) + west * exp(-e * 4.2) * vec3(0.006, 0.007, 0.016);
-    return c;
-}
-vec3 sky(vec2 p) {
-    float e = clamp((HY - p.y) / HY, 0.0, 1.0);
-    vec3 c = plain(p);
-    // The Milky Way, and thin cloud low over the land
-    float b = (p.y - 330.0 + 0.22 * (p.x - 1500.0)) / 190.0, n = texture(grain, p * vec2(0.00062, 0.00078) + 0.2).r, m = texture(grain, p * vec2(0.0023, 0.0026)).b;
-    c += exp(-b * b) * smoothstep(0.30, 0.85, 0.55 * n + 0.45 * m) * vec3(0.0060, 0.0064, 0.0092);
-    float veil = smoothstep(0.46, 0.86, 0.6 * texture(grain, vec2(p.x * 0.00028 - t * 0.0006, p.y * 0.0017)).g + 0.4 * m) * smoothstep(0.02, 0.22, e) * smoothstep(0.78, 0.35, e);
-    c += veil * (vec3(0.0022, 0.0030, 0.0046) + veils.rgb);
-    return c;
-}
+vec2 above(vec2 p) { return vec2(p.x - off.x + SIDE, p.y - SKY.x) / vec2(size.x + 2.0 * SIDE, SKY.y); } // aurora.frag has hung them
+vec3 curtains(vec2 p) { return texture(aurora, above(p)).rgb; }
 vec3 written(vec2 p) {
     vec2 q = (p - board.xy) / board.zw;
     if (sung <= 0.0 || level < 0.5) return vec3(0.0);
@@ -52,8 +41,6 @@ vec3 written(vec2 p) {
     vec4 a = texture(words, q), b = textureLod(words, q, 3.6), c = textureLod(words, q, 5.2);
     return e.x * e.y * sung * (a.rgb * a.rgb * tone * 0.74 + (b.rgb * 0.07 + c.rgb * 0.10) * (hue * 0.8 + 0.08) * (0.6 + 0.9 * voice));
 }
-vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.14, 0.17, 0.20) + hazeLeft.rgb * smoothstep(2200.0, 300.0, p.x) + hazeRight.rgb * smoothstep(900.0, 2900.0, p.x); }
-
 vec3 land(vec4 l, vec4 c, vec2 p) {
     vec3 v = l.rgb / max(l.a, 0.004); v *= v;
     // Deep night: a thin moon, and the aurora, which may brighten with the music but never turns it to day
@@ -61,7 +48,7 @@ vec3 land(vec4 l, vec4 c, vec2 p) {
     light = light * light / (light + mix(0.012, 0.06, level)) * mix(1.15, 0.85, level); // what is barely lit falls into shadow; only what the light finds shows. The cliff on the tall wall faces away from the light, so its shadows are gentler
     float clear = c.a;
     vec3 k = c.rgb / max(clear, 0.004);
-    return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
+    return mix(haze, light * k * 0.95, smoothstep(0.0, 1.0, clear));
 }
 
 // Mist lies on the far water where it meets the far shore, in two banks: a far one hugging the shore in
@@ -82,10 +69,11 @@ vec3 bank_(vec3 col, vec2 p, vec3 far, float dy, float rise, float sink, float s
     return mix(col, mist, min((1.0 - exp(-dense * thick * lay)) * whole, most)); // thin: the far shore always shows through
 }
 vec3 misted(vec3 col, vec2 p, float clear, float there) {
-    float dy = p.y - (level > 0.5 ? 792.0 : 866.0), whole = mix(1.0, smoothstep(0.96, 0.87, clear), there);
-    vec3 far = haze(p);
-    col = bank_(col, p, far, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
-    return bank_(col, p, far * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
+    float dy = p.y - (level > 0.5 ? 792.0 : 866.0);
+    if (dy < -101.0 || dy > 206.0) return col; // neither reaches so far
+    float whole = mix(1.0, smoothstep(0.96, 0.87, clear), there);
+    col = bank_(col, p, haze, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
+    return bank_(col, p, haze * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
 }
 
 // A ring that runs out over the lake from one place: how the water tips there
@@ -95,9 +83,6 @@ vec3 misted(vec3 col, vec2 p, float clear, float there) {
 void main() {
     vec2 p = at, uv = (p - box.xy) / box.zw;
     vec3 col, deeper = vec3(0.0);
-#if !defined(FALL) && defined(LAND)
-    if (level < 0.5 && p.x > PATCH.x && p.x < PATCH.z && p.y > PATCH.y && p.y < PATCH.w) discard;
-#endif
 
 #ifdef LAND
     // Trees lean with the wind, and swing as the drums strike them
@@ -116,18 +101,21 @@ void main() {
     vec4 l = vec4(0.0);
 #endif
 
+#ifdef BANK
+    vec2 bankPlace = (gl_FragCoord.xy - vec2(0.0, bankAt.z)) * bankAt.xy;
+    vec4 below = texture(under, bankPlace);
+#endif
     if (l.a < 0.996) {
 #ifdef BANK
-        vec2 b = (gl_FragCoord.xy - vec2(0.0, bankAt.z)) * bankAt.xy;
-        col = texture(bank, b).rgb;
-        deeper = texture(under, b).rgb;
+        col = texture(bank, bankPlace).rgb;
+        deeper = below.rgb;
 #elif !defined(LAKE)
         {
             float s = f.b; s *= s;
-            float blink = 0.75 + 0.5 * texture(grain, p * 0.013 + vec2(t * 0.011, t * 0.007)).b;
+            if (s > 0.0) s *= 0.75 + 0.5 * textureLod(grain, p * 0.013 + vec2(t * 0.011, t * 0.007), 2.7).b; // stars blink
             vec3 a = curtains(p);
             if (level > 0.5 && sung > 0.0) a *= 1.0 - 0.20 * sung * smoothstep(620.0, 480.0, p.y) * smoothstep(1250.0, 1650.0, p.x) * smoothstep(3180.0, 2780.0, p.x);
-            col = sky(p) + a + s * blink * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1.6 * max(a.r, max(a.g, a.b))));
+            col = texture(thin, above(p)).rgb + a + s * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1.6 * max(a.r, max(a.g, a.b))));
         }
 #else
         {
@@ -142,10 +130,17 @@ void main() {
             n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * 0.7;
             // Always, from the fall
             vec2 q = w - PLUNGE; float r = length(q) + 0.1;
+#ifdef EDGE
             float near = exp(-r / 34.0);
+#else
+            const float near = 0.0; // the open lake begins some 220 m from the fall: neither its boil nor the drums' rings come so far
+#endif
             float air = textureLod(ray_, vec2((CX + (p.x - CX) * 5600.0 / (2.0 * HY - p.y + 5200.0) - rays.x) / rays.y, 0.875), 0.0).w; // what the curtains over there spread into it
             // Swells run out from under the fall, always. The drums send light, no waves
-            n += q / r * (0.016 * exp(-r / 60.0) * sin(r * 0.62 - swell1) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - swell2) * smoothstep(9.0, 3.0, foot));
+#ifdef EDGE
+            n += q / r * 0.016 * exp(-r / 60.0) * sin(r * 0.62 - swell1) * smoothstep(4.0, 1.0, foot);
+#endif
+            n += q / r * (0.013 * exp(-r / 130.0) * sin(r * 0.26 - swell2) * smoothstep(9.0, 3.0, foot));
             vec2 calm = n;
             float spread = exp(-r / 170.0) * smoothstep(0.0, 6.0, r) * smoothstep(420.0, 300.0, r); // how much of the fall's push is left here
             float ang = 0.0;
@@ -187,8 +182,10 @@ void main() {
             float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
             spark = smoothstep(0.34, 0.62, spark) * far;
             float pulse = 0.0; // every drum sends a ring of light out over the lake from under the fall
+#ifdef EDGE
             #define PULSE(i) { float x = (r - pulses[i].x) * pulses[i].y; pulse += exp(-x * x) * pulses[i].z; }
             if (song > 0.0) { PULSE(0) PULSE(1) PULSE(2) PULSE(3) }
+#endif
             float through = (1.0 - mirror) * 1.35; // light from under the surface gets out where it is not reflected
             float own = 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass);
             vec3 glow = (mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2)) * own + vec3(0.35, 0.48, 0.55) * (thread * thread * (0.08 + 0.4 * bass))
@@ -255,7 +252,7 @@ void main() {
     // so a pattern in time runs down it as fast as the water does.
     vec2 q = (p - SHEET.xy) / SHEET.zw;
     if (level < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
-        ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz));
+        ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz) + 0.02); // not on the border of two
         vec4 a = texelFetch(flow, ip, 0), c = texelFetch(bed, ip, 0);
         if (a.r > 0.004) {
             float s = (a.g * 255.0 * 256.0 + a.b * 255.0) / 65535.0 * 64.0 - t, o = (c.r - 0.5) * 64.0;
@@ -277,6 +274,8 @@ void main() {
             col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
         }
     }
+#endif
+#if defined(FALL) && defined(BANK)
     { // White water churns where the fall meets the lake: a band of lather that boils and breaks
         vec2 fo = (p - vec2(300.0, 932.0)) / vec2(120.0, 8.0);
         float band = exp(-fo.x * fo.x * 1.5) * exp(-fo.y * fo.y);
@@ -286,19 +285,17 @@ void main() {
             col = mix(col, vec3(0.16, 0.18, 0.20) * (0.6 + 0.8 * b1) + hue * (0.10 + lathers), clamp(churn, 0.0, 0.9));
         }
     }
-    { // Mist boils up where the fall lands: thick low over the water, rolling up and drifting off with the air,
-      // lit from below by the lake's light. It stands about 250 m off: what is nearer hides it.
-        vec2 m0 = (p - vec2(330.0, 930.0)) / vec2(230.0, 260.0); float nearWater = exp(-max(m0.y, 0.0) * 6.0);
-        float pile = exp(-m0.x * m0.x * 2.2) * smoothstep(-0.95, -0.05, m0.y) * (m0.y > 0.0 ? exp(-m0.y * 9.0) : 1.0);
-        vec2 rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p); pile *= rim.x * rim.y;
-        if (pile > 0.002) {
-            vec2 roll = vec2(p.x * 0.0042 - t * 0.010, p.y * 0.0050 + t * 0.045);
-            vec2 warp = texture(grain, roll * 0.6 + vec2(t * 0.004, 0.0)).rg - 0.5;
-            float d1 = texture(grain, roll + warp * 0.35).b, d2 = texture(grain, roll * 2.3 + warp * 0.6 + vec2(0.4, t * 0.03)).g;
-            float dense = smoothstep(0.30, 0.85, 0.62 * d1 + 0.38 * d2) * pile * (0.70 + 0.35 * push);
-            float hidden = l.a * smoothstep(0.944, 0.957, tn.a); // trees and rock nearer than the plunge
-            dense *= 1.0 - hidden;
-            vec3 air_ = vec3(0.030, 0.038, 0.048)  + hue * (0.06 + 0.10 * nearWater) + hue2 * 0.015;
+#endif
+#ifdef LAND
+    { // The mist where the fall lands (scene.glsl)
+#ifdef BANK
+        float dense = below.a;
+#else
+        float dense = level < 0.5 && p.y > 680.0 && p.x < PATCH.z ? textureLod(aurora, above(p), 0.0).a : 0.0;
+#endif
+        if (dense > 0.002) {
+            dense *= 1.0 - l.a * smoothstep(0.944, 0.957, tn.a); // trees and rock nearer than the plunge
+            vec3 air_ = vec3(0.030, 0.038, 0.048) + hue * (0.06 + 0.10 * exp(-max((p.y - 930.0) / 260.0, 0.0) * 6.0)) + hue2 * 0.015;
             col = mix(col, air_, clamp(dense * 0.95, 0.0, 0.85));
         }
     }
@@ -306,18 +303,24 @@ void main() {
 
 #ifdef EDGE
     fragColor = vec4(misted(col, p, 1.0, 0.0), 1.0);
-    fragUnder = vec4(deeper, 1.0);
+    fragUnder = vec4(deeper, mist(p, grain));
 #else
     // What is sung stands in the air over the lake
 #if !defined(LAKE) && !defined(BANK)
     col += written(p);
 #endif
+#if defined(LAKE) || defined(BANK)
     col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
     col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.45 * smoothstep(1170.0, 1290.0, p.y)); // not dimmed as much behind what is written
-    col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
+#else
+    col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y); // quieter behind what is written there
+#endif
 
     col = 1.0 - exp(-col * 2.3);
     col = pow(col, vec3(1.0 / 2.2));
+#ifdef BANK
+    col = mix(col, DUSK, dusked(dusk.x - gl_FragCoord.y * dusk.y));
+#endif
 #ifdef LAND // pool.frag does this for the open lake
     col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 #endif

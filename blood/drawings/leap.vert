@@ -17,5 +17,6 @@ void main() {
     at += (d * side.y * len + vec2(-d.y, d.x) * side.x * w) * (show > 0.0 ? open : 0.0);
     vec3 neon_ = neons[set / 2].rgb;
     ink = vec4(mix(vec3(0.60, 0.72, 0.88), neon_ * 1.3, 0.75 * song), show * (1.0 + 0.6 * song));
+    float dark = dusked((at.y - 1176.0) / (off.y + size.y - 1176.0)); ink.rgb = mix(ink.rgb, DUSK * 0.35, dark); // 0.35: how much of what is behind it a drop hides (spray.frag)
     across = side; gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }

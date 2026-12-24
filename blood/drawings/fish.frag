@@ -13,7 +13,7 @@ void main() {
         if (normal.w < 0.0) discard;
         float d_ = dot(n, vec3(0.0, -1.0, 0.1)); if (finned < 0.5 && d_ < 0.0) discard;
         float f_ = abs(d_), g = pow(1.0 - f_, 1.4) * smoothstep(0.0, 0.40, f_);
-        fragColor = vec4(neon.rgb * g * 1.5 * -neon.w, 0.0) * qt_Opacity; return; // added to what is behind it
+        fragColor = vec4(neon.rgb * g * 1.5 * -neon.w * (1.0 - dusked(dusk.x - gl_FragCoord.y * dusk.y)), 0.0) * qt_Opacity; return; // added to what is behind it
     }
     vec3 eye = air ? vec3(0.0, -1.0, 0.1) : vec3(0.0, -0.72, 0.69);
     float facing = dot(n, eye);
@@ -48,5 +48,5 @@ void main() {
     }
     if (air) c *= mix(1.0, 0.5, smoothstep(50.0, 320.0, spot.y)); // far out, the night air dims it
     c = pow(1.0 - exp(-c * 2.3), vec3(1.0 / 2.2));
-    fragColor = vec4(c * a, a) * qt_Opacity;
+    fragColor = vec4(mix(c, DUSK, dusked(dusk.x - gl_FragCoord.y * dusk.y)) * a, a) * qt_Opacity;
 }

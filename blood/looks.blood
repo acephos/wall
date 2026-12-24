@@ -48,9 +48,14 @@ const LINES: u64 = 44
 const YARNS: u64 = 46 // of the painting: the threads between the hands, and the light of the fingertips
 const TOUCH: u64 = 47
 const SPARKS: u64 = 48
-const MANY: u64 = 49
+const WAVE: u64 = 49 // the line's wave, worked out along it
+const GLOAM: u64 = 50
+const MANY: u64 = 51
 
 fn recipe(i: u64) -> (str, str) {
+    if i == LINE { return (BOX, "$LINE_GLSL$LINE_FRAG") }
+    if i == GLOAM { return ("$NET$FULL", "$SCENE_GLSL$NIGHT_FRAG") }
+    if i == WAVE { return (BOX, "$LINE_GLSL$WAVE_FRAG") }
     if i == YARNS { return ("$NET$WORLD_GLSL$THREAD_VERT", "$WORLD_GLSL$THREAD_FRAG") }
     if i == SPARKS { return ("$NET$WORLD_GLSL$SPARK_VERT", "$WORLD_GLSL$SPARK_FRAG") }
     if i == TOUCH { return ("$NET#define MODE_JOINED\n#define OWN\n$WORLD_GLSL$WORLD_VERT", "$WORLD_GLSL$TOUCH_FRAG") }
@@ -61,7 +66,6 @@ fn recipe(i: u64) -> (str, str) {
         let what = if i < LINE { all } else if i < LINES { soft } else if k == 2 { TECTONIC_LINES_FRAG } else { SYNAPSE_LINES_FRAG }
         return ("$NET${if i < LINE { "" } else { "#define OWN\n" }}$STAGE_GLSL$told$STAGE_VERT", "$STAGE_GLSL$ours$what")
     }
-    if i == LINE { return (BOX, LINE_FRAG) }
     if i <= MOUTH || i == COAST {
         let what = if i == LAKE { "#define LAKE\n" } else if i == COAST { "#define LAKE\n#define EDGE\n" } else { "#define LAND\n${if i == SHORE || i == MOUTH { "#define BANK\n" } else { "" }}${if i == FALL || i == MOUTH { "#define FALL\n" } else { "" }}" }
         return ("$NET$SCENE_GLSL$SCENE_VERT", "$SCENE_GLSL$what$VIEW_FRAG")
@@ -81,7 +85,7 @@ fn recipe(i: u64) -> (str, str) {
         return ("$NET$what$WORLD_GLSL$WORLD_VERT", "$what$WORLD_GLSL$WORLD_FRAG")
     }
     if i == ARCADE { return (BOX, "$ARCADE_GLSL$ARCADE_FRAG") }
-    if i == POOL { return (BOX, POOL_FRAG) }
+    if i == POOL { return ("$NET$SCENE_GLSL$SCENE_VERT", "$SCENE_GLSL$POOL_FRAG") }
     if i == RAYS { return ("$NET$FULL", "$SCENE_GLSL$AURORA_GLSL$RAYS_FRAG") }
     if i == AURORA { return ("$NET$FULL", "$SCENE_GLSL$AURORA_FRAG") }
     (BOX, "${if i == TURNING { "#define TURN\n" } else { "" }}$ARCADE_GLSL$PORTAL_FRAG")
@@ -145,6 +149,8 @@ struct Stage {
     glare: Option<Canvas> = .None
     chords: Option<Canvas> = .None
     soft: Option<Canvas> = .None   // and the first four looks
+    night: Option<Canvas> = .None  // the sky behind the aurora
+    wavy: Option<Canvas> = .None  // the wave of the line between the walls
     lie: Option<Canvas> = .None
     dots: Option<Canvas> = .None   // the wall for games
     plain: u32 = 0              // and the wall before it
@@ -165,7 +171,7 @@ fn new_stage() -> Stage needs { G } {
     Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
 }
 
-const WHERE: [(str, i32); 32] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26), ("feel", 27), ("lit_", 28), ("cells", 29), ("glare", 30), ("lies", 31), ("shines", 32), ("soft", 33), ("light", 34), ("light_", 34), ("lie", 35)]
+const WHERE: [(str, i32); 34] = [("thin", 40), ("wave", 39), ("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26), ("feel", 27), ("lit_", 28), ("cells", 29), ("glare", 30), ("lies", 31), ("shines", 32), ("soft", 33), ("light", 34), ("light_", 34), ("lie", 35)]
 /// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
 fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
     if s.progs[i].p != 0 { return s.progs[i] }
@@ -365,10 +371,24 @@ fn Stage.piece(mut s: Stage, i: u64, area: u64, q: Quad) needs { G, C } {
     s.v[area + 1] = q.y
     s.v[area + 2] = q.z
     s.v[area + 3] = q.w
-    s.net(i, 1, 1)
+    s.net(i, if i == LAND || i == SHORE { 6 } else if i == FALL || i == MOUTH { 2 } else { 1 }, 1) // the haze changes along it
+}
+/// The same, but for some parts of it, one below the other.
+fn Stage.around(mut s: Stage, i: u64, area: u64, q: Quad, but: [Quad]) needs { G, C } {
+    let y = q.y
+    for b in but {
+        if b.y > y { s.piece(i, area, Quad { y, w: b.y, ..q }) }
+        s.piece(i, area, Quad { x: q.x, y: b.y, z: b.x, w: b.w })
+        s.piece(i, area, Quad { x: b.z, y: b.y, z: q.z, w: b.w })
+        y = b.w
+    }
+    if y < q.w { s.piece(i, area, Quad { y, ..q }) }
 }
 /// What is drawn next goes into one of our own pictures, which is a part of a whole of `h` rows, `low` of them below it.
 fn Stage.into(s: Stage, c: Option<Canvas>, low: i32, h: i32) needs { G } { if c is .Some(c) { G.bind_frame(0x8D40, c.frame); G.viewport(0, -low, c.w, h) } }
+/// Where the fall is, and where it meets the lake.
+const WATER: [Quad; 2] = [Quad { x: 208.0, y: 218.0, z: 442.0, w: 594.0 }, Quad { x: 154.0, y: 594.0, z: 572.0, w: 880.0 }]
+const LATHER: [Quad; 1] = [Quad { x: 64.0, y: 880.0, z: 590.0, w: 954.0 }]
 /// The mountain and its lake.
 fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs { G, C } {
     let wide = n.at.x > 0.0
@@ -418,7 +438,7 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     let (l0, r0) = (n.at.x - 1647.0, n.at.x + n.at.w - 1647.0) // wide enough for the highest and the lowest row
     let first = 1647.0 + std.f32.min(l0 * 1.13, l0 * 0.91) - 50.0
     let sky_w = (n.at.w / 2.0).to_i32()
-    let sky_h: i32 = 545
+    let sky_h: i32 = 546
     quad(mut s.v, Quad { x: first, y: 1647.0 + std.f32.max(r0 * 1.13, r0 * 0.91) + 50.0 - first, z: (n.at.w + 80.0) / sky_w.to_f32(), w: 1090.0 / sky_h.to_f32() })
     let shore: f32 = if wide { 1202.0 } else { 1094.0 } // no land below this
     let u = s.size.1.to_f32() / n.at.h
@@ -428,6 +448,9 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     one(mut s.v, [n.at.x, n.at.y, n.at.w, n.at.h, o.loud, o.energy.value(now)])
     for q in caught.leapt { quad(mut s.v, q) }
     for q in caught.neons { quad(mut s.v, q) }
+    // It is darker under the small text, and lighter there while the bed glows to a song
+    let rows = s.size.1.to_f32() * (1.0 - (LINE_Y - n.at.y) / n.at.h)
+    quad(mut s.v, Quad { x: 1.0, y: 1.0 / rows, z: if wide { 0.4 } else { 0.3 }, w: (1.0 - n.dim) * (1.0 - 0.45 * n.song) })
     G.disable(0x0BE2)
     let (w, h) = s.size
     let end = n.at.x + n.at.w
@@ -435,11 +458,14 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     std.mem.swap(mut hole, mut s.hole)
     // First what the sky and the lake show of the aurora
     if s.rays is .None { s.rays = .Some(new_canvas(23, 0x881A, 1024, 4, 1, 0x2601)) }
-    if s.aurora is .None { s.aurora = .Some(new_canvas(24, 0x8C3A, sky_w, sky_h, 1, 0x2601)) }
+    if s.aurora is .None { s.aurora = .Some(new_canvas(24, 0x881A, sky_w, sky_h, 1, 0x2601)) }
+    if s.night is .None { s.night = .Some(new_canvas(40, 0x881A, sky_w / 2, sky_h / 2, 1, 0x2601)) }
     s.into(s.rays, 0, 4)
     s.net(RAYS, 1, 1)
     s.into(s.aurora, 0, sky_h)
     s.net(AURORA, 1, 1)
+    s.into(s.night, 0, sky_h / 2)
+    s.net(GLOAM, 1, 1)
     // The lake, half as wide: before the shores, and the open water below them (pool.frag), of which a little lies under those
     let pool = h - ((shore - 4.0 - n.at.y) / n.at.h * h.to_f32()).to_i32() // so many rows
     if s.pool is .None { s.pool = .Some(new_canvas(22, 0x8059, (w + 1) / 2, pool, 1, 0x2601)) }
@@ -449,15 +475,15 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     s.into(s.pool, 0, h)
     s.piece(LAKE, area, Quad { x: n.at.x, y: shore - 6.0, z: end, w: 1920.0 })
     canvas_end((w, h))
-    let top = (h - pool).to_f32() / h.to_f32()
-    s.box(POOL, 0.0, top, 1.0, 1.0 - top, 1.0)
+    s.piece(POOL, area, Quad { x: n.at.x, y: n.at.y + (h - pool).to_f32() / h.to_f32() * n.at.h, z: end, w: n.at.y + n.at.h })
+    let some: u64 = if wide { 0 } else { 2 }
     if !wide {
-        s.piece(FALL, area, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 })
-        s.piece(MOUTH, area, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore })
+        for q in WATER { s.piece(FALL, area, q) }
+        s.piece(MOUTH, area, LATHER[0])
     }
-    s.piece(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore })
+    s.around(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, LATHER[0..some / 2])
     std.mem.swap(mut hole, mut s.hole) // the cover stands before the land only
-    s.piece(LAND, area, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 })
+    s.around(LAND, area, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 }, WATER[0..some])
     G.enable(0x0BE2)
     G.blend(1, 0x0303)
     if !wide { s.net(SPRAY, 1, 4 * 780 - 1) } // four rows to a drop
@@ -599,6 +625,21 @@ fn Stage.painting(mut s: Stage, n: Scenery, o: World, now: f64) needs { G, C } {
 
 /// The line of light between the walls, in the manner of the look; with a song it is how far that has come.
 fn Stage.line(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues, there: f32) needs { G, C } {
+    s.strung(look, n, o, now, h, there)
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    s.box(LINE, 0.0, (LINE_Y - 56.0 - n.at.y) / n.at.h, 1.0, 112.0 / n.at.h, 1.0)
+}
+/// Its wave, which only changes along it, worked out before anything is drawn on the screen.
+fn Stage.wave(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues) needs { G, C } {
+    if s.wavy is .None { s.wavy = .Some(new_canvas(39, 0x881A, s.size.0, 2, 1, 0x2600)) }
+    s.strung(look, n, o, now, h, 1.0)
+    G.disable(0x0BE2)
+    s.into(s.wavy, 0, 2)
+    s.box(WAVE, 0.0, 0.0, 1.0, 1.0, 1.0)
+    canvas_end(s.size)
+}
+fn Stage.strung(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues, there: f32) {
     let style: f32 = if look == "clockwork" { 1.0 } else if look == "prism" { 2.0 } else if look == "mercury" { 3.0 } else if look == "tectonic" { 4.0 } else if look == "synapse" { 5.0 } else { 0.0 }
     let wide = n.at.x > 0.0
     let whole = 3210.0f32
@@ -613,9 +654,6 @@ fn Stage.line(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues, 
         if !crossing { 0.0 } else if o.right { 1.0 } else { -1.0 }, if crossing { std.f32.max(0.0, 1.0 - (pulse - node).abs() / 260.0) } else { 0.0 }, style, o.t, o.kick, o.snap, o.voice, o.loud])
     for q in [o.low, o.high, o.strings[0], o.strings[1], o.strings[2], o.waves, o.claps, Quad { x: h.ink.r, y: h.ink.g, z: h.ink.b, w: 1.0 }, Quad { x: h.accent.r, y: h.accent.g, z: h.accent.b, w: 1.0 }, n.vivid2] { quad(mut s.v, q) }
     one(mut s.v, [n.tint, 0.0, 0.0, 0.0])
-    G.enable(0x0BE2)
-    G.blend(1, 0x0303)
-    s.box(LINE, 0.0, (LINE_Y - 56.0 - n.at.y) / n.at.h, 1.0, 112.0 / n.at.h, 1.0)
 }
 
 /// The time on the wall of eyes: drawn once as a picture, then only lit and swayed.

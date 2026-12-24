@@ -7,6 +7,10 @@ fn Drawn.same(a: Drawn, b: Drawn) -> bool { a.at.x == b.at.x && a.at.y == b.at.y
 struct Art {
     program: u32
     places: [i32; 4]
+    round: u32                   // draws the light around it, once for each cover
+    corners: [i32; 3]
+    halo: Canvas
+    lit: Drawn = Drawn {}        // what that is of
     front: Frame = Frame {}      // the one that is shown
     back: Frame = Frame {}       // the next one
     light: Vec<u8>               // the wall's light now, of the one it comes from, and of the next one: 64 x 64
@@ -24,7 +28,13 @@ fn new_art(size: (i32, i32)) -> Art needs { G, C } {
     G.use_program(p)
     G.set2(G.uniform(p, c"screen"), size.0.to_f32(), size.1.to_f32())
     G.set_whole(G.uniform(p, c"src"), 4)
-    Art { program: p, places: [G.uniform(p, c"box"), G.uniform(p, c"how"), G.uniform(p, c"fit"), G.uniform(p, c"lid")], light: std.Vec.filled(16384, 0), before: std.Vec.filled(16384, 0), shown: std.Vec.filled(16384, 0) }
+    let halo = new_canvas(38, 0x881A, HALO, HALO, 1, 0x2601)
+    G.set_whole(G.uniform(p, c"halo"), 38)
+    let r = joined(ART_VERT, HALO_FRAG)
+    G.use_program(r)
+    G.set2(G.uniform(r, c"screen"), HALO.to_f32(), HALO.to_f32())
+    G.set_whole(G.uniform(r, c"src"), 4)
+    Art { round: r, corners: [G.uniform(r, c"box"), G.uniform(r, c"how"), G.uniform(r, c"fit")], halo, program: p, places: [G.uniform(p, c"box"), G.uniform(p, c"how"), G.uniform(p, c"fit"), G.uniform(p, c"lid")], light: std.Vec.filled(16384, 0), before: std.Vec.filled(16384, 0), shown: std.Vec.filled(16384, 0) }
 }
 
 /// Takes in what `wall cover` has left: "cover W H", the light, the picture.
@@ -54,6 +64,7 @@ fn Art.go(mut a: Art, at: f64) {
     std.mem.swap(mut a.front, mut a.back)
     a.before = a.light.clone()
     a.turn = at
+    a.lit = Drawn {} // its number may be used again
 }
 /// The light on its way: true when it has changed.
 fn Art.shine(mut a: Art, at: f64, lit: f32, rich: bool) -> bool {
@@ -73,6 +84,7 @@ fn Art.shine(mut a: Art, at: f64, lit: f32, rich: bool) -> bool {
 }
 
 const ART_ROOM: f32 = 72.0 // for its light
+const HALO: i32 = 128
 /// What has to be drawn again because the cover, or the light around it, has changed.
 fn Art.changed(mut a: Art, dt: f32, m: Music, at: Spot, unit: f32) -> Area {
     a.swell.to = std.f32.min(1.0, m.soft[0] * 0.8 + m.soft[1] * 0.3) * m.song
@@ -92,6 +104,25 @@ fn Art.solid(a: Art, unit: f32) -> Area {
     let (x, y) = (std.f32.ceil((s.x + in_) * unit).to_i32(), std.f32.ceil((s.y + in_) * unit).to_i32())
     Area { x, y, w: std.f32.floor((s.x + s.side - in_) * unit).to_i32() - x, h: std.f32.floor((s.y + s.side - in_) * unit).to_i32() - y }
 }
+/// The light around it, when the cover or its size has changed.
+fn Art.shed(mut a: Art, size: (i32, i32)) needs { G } {
+    let s = a.drawn.at
+    if a.front.sheet == 0 || s.there <= 0.0 || a.drawn.glow <= 0.0 || (a.lit.sheet == a.drawn.sheet && a.lit.at.side == s.side) { return }
+    a.lit = a.drawn
+    G.unit(0x84C4)
+    G.bind_texture(0x0DE1, a.front.sheet)
+    G.use_program(a.round)
+    G.disable(0x0BE2)
+    a.halo.begin()
+    let k = HALO.to_f32() / (s.side + ART_ROOM * 2.0)
+    G.set4(a.corners[0], 0.0, 0.0, HALO.to_f32(), HALO.to_f32())
+    G.set4(a.corners[1], k, s.round * k, 0.0, 0.0)
+    G.set4(a.corners[2], s.side * k, a.fits().0, a.fits().1, 0.0)
+    G.draw(5, 0, 4)
+    canvas_end(size)
+}
+/// How much of the picture's width and height its square shows.
+fn Art.fits(a: Art) -> (f32, f32) { let (w, h) = (a.front.w.to_f32(), a.front.h.to_f32()); (if w > h { h / w } else { 1.0 }, if h > w { w / h } else { 1.0 }) }
 fn Art.draw(a: Art, unit: f32, lid: Option<Ink>) needs { G } { a.put(a.drawn.at, a.drawn.glow, 0.0, unit, lid) }
 fn Art.put(a: Art, s: Spot, glow: f32, dots: f32, unit: f32, lid: Option<Ink>) needs { G } {
     if a.front.sheet == 0 || s.there <= 0.0 { return }
@@ -101,10 +132,9 @@ fn Art.put(a: Art, s: Spot, glow: f32, dots: f32, unit: f32, lid: Option<Ink>) n
     G.enable(0x0BE2)
     G.blend(1, 0x0303)
     let side = s.side * unit
-    let (w, h) = (a.front.w.to_f32(), a.front.h.to_f32())
     G.set4(a.places[0], (s.x - ART_ROOM) * unit, (s.y - ART_ROOM) * unit, side + ART_ROOM * 2.0 * unit, side + ART_ROOM * 2.0 * unit)
     G.set4(a.places[1], unit, s.round * unit, glow, s.there)
-    G.set4(a.places[2], side, if w > h { h / w } else { 1.0 }, if h > w { w / h } else { 1.0 }, dots)
+    G.set4(a.places[2], side, a.fits().0, a.fits().1, dots)
     if lid is .Some(c) { G.set4(a.places[3], c.r, c.g, c.b, 1.0) } else { G.set4(a.places[3], 0.0, 0.0, 0.0, 0.0) }
     G.draw(5, 0, 4)
 }

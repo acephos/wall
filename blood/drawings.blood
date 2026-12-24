@@ -264,11 +264,12 @@ return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)),
 
 const ART_FRAG: str = r#"#version 300 es
 precision highp float;
-uniform sampler2D src;
+uniform sampler2D src, halo;
 uniform vec4 how;
 uniform vec4 lid;
 uniform vec4 fit;
 in vec2 from;
+flat in float room;
 out vec4 color;
 const vec3 INK = vec3(0.827, 0.796, 0.722), BRIGHT = vec3(0.961, 0.937, 0.886);
 void main() {
@@ -278,23 +279,16 @@ float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius, mask = clamp(
 vec2 uv = from / fit.x * fit.yz + 0.5;
 if (fit.w > 0.0) uv = (floor(uv * fit.w) + 0.5) / fit.w;
 float far = sd / unit, spill = glow > 0.0 ? glow * exp(-max(far, 0.0) / 30.0) * (1.0 - smoothstep(16.0, 70.0, far)) * smoothstep(0.0, 6.0, far + 4.0) * (1.0 - mask) : 0.0;
-vec3 light = vec3(0.0);
-if (spill > 0.002) {
-vec2 e = clamp(uv, 0.08, 0.92);
-float wide = 0.07 + 0.0012 * max(far, 0.0);
-for (int i = 0; i < 8; i++) { float an = float(i) * 0.785398; light += textureLod(src, clamp(e + vec2(cos(an), sin(an)) * wide, 0.03, 0.97), 4.6).rgb; }
-light = (light + textureLod(src, e, 4.6).rgb) / 9.0;
-}
-light = light * light * 2.1;
-vec4 halo = vec4(light * spill, spill * 0.22) * op;
-if (mask <= 0.0) { color = halo; return; }
+vec4 around = vec4(0.0);
+if (spill > 0.002) { vec3 light = texture(halo, vec2(0.5 + from.x / room, 0.5 - from.y / room)).rgb; around = vec4(light * light * 2.1 * spill, spill * 0.22) * op; }
+if (mask <= 0.0) { color = around; return; }
 float rim = clamp(sd + 1.5, 0.0, 1.0) * mask, a = mask * op;
 vec3 c = (fit.w > 0.0 ? textureLod(src, uv, log2(float(textureSize(src, 0).x) / fit.w) - 1.0) : texture(src, uv)).rgb * (1.0 + 0.10 * glow) * a;
 float edge = (0.14 + 0.20 * glow) * rim * op * step(fit.w, 0.0);
 c = BRIGHT * edge + c * (1.0 - edge);
 a = edge + a * (1.0 - edge);
 if (lid.w > 0.0) { c += lid.rgb * (mask - a); a = mask; }
-color = vec4(c, a) + halo * (1.0 - a);
+color = vec4(c, a) + around * (1.0 - a);
 }
 "#
 
@@ -303,9 +297,11 @@ precision highp float;
 uniform vec4 box;
 uniform vec2 screen;
 out vec2 from;
+flat out float room;
 void main() {
 vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw;
 from = (c - 0.5) * box.zw;
+room = box.z;
 gl_Position = vec4(p.x / screen.x * 2.0 - 1.0, 1.0 - p.y / screen.y * 2.0, 0.0, 1.0);
 }
 "#
@@ -326,7 +322,10 @@ float b = (y - 300.0) / 300.0;
 vec3 c = core * much.x + clear * much.y + tops * much.z + airy * (s3.w * exp(-b * b));
 return c / (1.0 + 0.30 * max(c.r, max(c.g, c.b)));
 }
-void main() { fragColor = vec4(curtains(vec2(off.x - SIDE, SKY.x) + gl_FragCoord.xy * rays.zw), 1.0); }
+void main() {
+vec2 p = vec2(off.x - SIDE, SKY.x) + gl_FragCoord.xy * rays.zw;
+fragColor = vec4(curtains(p), p.y < 680.0 ? 0.0 : mist(p, grain));
+}
 "#
 
 const AURORA_GLSL: str = r#"float hash(float n) { n = fract(n * 0.1031); n *= n + 33.33; n *= n + n; return fract(n); }
@@ -1173,7 +1172,7 @@ if (neon.w < 0.0) {
 if (normal.w < 0.0) discard;
 float d_ = dot(n, vec3(0.0, -1.0, 0.1)); if (finned < 0.5 && d_ < 0.0) discard;
 float f_ = abs(d_), g = pow(1.0 - f_, 1.4) * smoothstep(0.0, 0.40, f_);
-fragColor = vec4(neon.rgb * g * 1.5 * -neon.w, 0.0) * qt_Opacity; return;
+fragColor = vec4(neon.rgb * g * 1.5 * -neon.w * (1.0 - dusked(dusk.x - gl_FragCoord.y * dusk.y)), 0.0) * qt_Opacity; return;
 }
 vec3 eye = air ? vec3(0.0, -1.0, 0.1) : vec3(0.0, -0.72, 0.69);
 float facing = dot(n, eye);
@@ -1204,7 +1203,7 @@ c = mix(c, glowing, neon.w); a = mix(a, max(a, 0.9), neon.w);
 }
 if (air) c *= mix(1.0, 0.5, smoothstep(50.0, 320.0, spot.y));
 c = pow(1.0 - exp(-c * 2.3), vec3(1.0 / 2.2));
-fragColor = vec4(c * a, a) * qt_Opacity;
+fragColor = vec4(mix(c, DUSK, dusked(dusk.x - gl_FragCoord.y * dusk.y)) * a, a) * qt_Opacity;
 }
 "#
 
@@ -1306,12 +1305,9 @@ if (kind.y > 0.0) {
 vec2 q = abs(here - size * 0.5) - size * 0.5 + kind.y;
 a *= clamp(0.5 - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0) + kind.y, 0.0, 1.0);
 }
-} else if (kind.x < 2.5) {
+} else {
 float x = here.x / size.x;
 a *= x < 0.92 ? x / 0.92 : (1.0 - x) / 0.08;
-} else {
-float y = here.y / size.y;
-a *= y < kind.y ? kind.z * y / kind.y : mix(kind.z, kind.w, (y - kind.y) / (1.0 - kind.y));
 }
 seen = vec4(color.rgb * a, a);
 }
@@ -1443,6 +1439,22 @@ gl_Position = vec4(p, 0.0, 1.0);
 }
 "#
 
+const HALO_FRAG: str = r#"#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform vec4 how, fit;
+in vec2 from;
+out vec4 color;
+void main() {
+vec2 q = abs(from) - fit.x * 0.5 + how.y;
+float far = (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - how.y) / how.x, wide = 0.07 + 0.0012 * max(far, 0.0);
+vec2 e = clamp(from / fit.x * fit.yz + 0.5, 0.08, 0.92);
+vec3 light = textureLod(src, e, 4.6).rgb;
+for (int i = 0; i < 8; i++) { float an = float(i) * 0.785398; light += textureLod(src, clamp(e + vec2(cos(an), sin(an)) * wide, 0.03, 0.97), 4.6).rgb; }
+color = vec4(light / 9.0, 1.0);
+}
+"#
+
 const HAZE_FRAG: str = r#"#version 300 es
 precision highp float;
 uniform sampler2D cover;
@@ -1488,73 +1500,19 @@ float show = a < 0.0 || a > life ? 0.0 : smoothstep(0.0, 0.04, a) * smoothstep(l
 at += (d * side.y * len + vec2(-d.y, d.x) * side.x * w) * (show > 0.0 ? open : 0.0);
 vec3 neon_ = neons[set / 2].rgb;
 ink = vec4(mix(vec3(0.60, 0.72, 0.88), neon_ * 1.3, 0.75 * song), show * (1.0 + 0.6 * song));
+float dark = dusked((at.y - 1176.0) / (off.y + size.y - 1176.0)); ink.rgb = mix(ink.rgb, DUSK * 0.35, dark);
 across = side; gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }
 "#
 
-const LINE_FRAG: str = r#"in vec2 qt_TexCoord0;
-out vec4 fragColor;
-layout(std140) uniform buf {
-mat4 qt_Matrix;
-float qt_Opacity;
-vec2 size;
-float fromX;
-float node;
-float nodeFirst;
-float linked;
-float song;
-float head;
-float pulse;
-float way;
-float near;
-float style;
-float t;
-float kick;
-float snap;
-float voice;
-float loud;
-vec4 low;
-vec4 high;
-vec4 string0;
-vec4 string1;
-vec4 string2;
-vec4 waves;
-vec4 claps;
-vec4 ink;
-vec4 accent;
-vec4 vivid;
-float tint;
-};
+const LINE_FRAG: str = r#"out vec4 fragColor;
+uniform sampler2D wave;
 const vec4 PALE = vec4(1.0, 0.965, 0.88, 1.0);
 const vec4 DARK = vec4(0.055, 0.050, 0.048, 1.0);
-const float PI = 3.14159265;
 vec4 light = vec4(0.0);
 void lay(vec4 color, float cover) {
 color *= clamp(cover, 0.0, 1.0) * qt_Opacity;
 light = color + light * (1.0 - color.a);
-}
-float ph(float k) { return mod(t * k, 6.2831853); }
-float hash11(float x) {
-return fract(sin(x * 127.1) * 43758.5453);
-}
-float acousticWave(float wx, float along, float env) {
-float s0 = (string0.x * sin(wx * 0.0042) + string0.y * sin(wx * 0.0084) + string0.z * sin(wx * 0.0126)) * 12.0;
-float s1 = (string1.x * sin(wx * 0.011 + 1.2) + string1.y * sin(wx * 0.017 - 0.7)) * 9.5;
-float s2 = (string2.x * sin(wx * 0.024 + 2.1) + string2.y * sin(wx * 0.032)) * 5.5;
-float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0055 - ph(5.2)) * 12.5;
-float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.0135 + ph(7.2)) * 8.5;
-float treb = (high.x * 0.5 + high.y * 0.7 + snap * 0.9) * sin(wx * 0.028 - ph(11.5)) * 4.0;
-float kWave = 0.0;
-float dHead = sqrt((wx - fromX - head) * (wx - fromX - head) + 900.0);
-for (int i = 0; i < 2; i++) {
-float age = waves[i];
-if (age >= 0.0 && age < 1.4) {
-float rad = age * 1250.0;
-kWave += sin((dHead - rad) * 0.034) * exp(-(dHead - rad) * (dHead - rad) * 0.00003) * smoothstep(1.4, 0.05, age) * 14.0;
-}
-}
-float anchor = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.96, along);
-return 32.0 * tanh((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env / 32.0);
 }
 void main() {
 vec2 p = vec2(qt_TexCoord0.x * size.x, (qt_TexCoord0.y - 0.5) * size.y);
@@ -1563,7 +1521,6 @@ vec4 liveAcc = vec4(mix(accent.rgb, vivid.rgb, vivid.a), 1.0);
 float first = nodeFirst > 0.5 ? node : 0.0;
 float last = nodeFirst > 0.5 ? size.x : node;
 float wx = fromX + p.x;
-float along = clamp((wx - 93.0) / 3117.0, 0.0, 1.0);
 bool inSpan = (p.x >= first && p.x <= last);
 if (style < 0.5) {
 float highY = abs(p.y);
@@ -1590,11 +1547,9 @@ fragColor = light;
 return;
 }
 bool played = song > 0.5 && p.x <= head;
-float playEnv = song > 0.5 ? (played ? 1.0 : 0.26) : 0.08;
-float yOff = inSpan ? acousticWave(wx, along, playEnv) : 0.0;
-float yOffNext = inSpan ? acousticWave(wx + 2.0, along, playEnv) : 0.0;
-float slope = (yOffNext - yOff) * 0.5, invNorm = inversesqrt(1.0 + slope * slope);
-float headY = song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0;
+vec4 told = inSpan ? texelFetch(wave, ivec2(int(gl_FragCoord.x), 0), 0) : vec4(0.0, 1.0, 0.0, 0.0);
+float yOff = told.x, invNorm = told.y;
+float headY = song > 0.5 ? texelFetch(wave, ivec2(0, 1), 0).x : 0.0;
 if (inSpan) {
 if (style < 1.5) {
 float dLine = abs(p.y - yOff) * invNorm;
@@ -1608,10 +1563,7 @@ lay(liveAcc, tick * (played ? 0.52 : 0.16));
 lay(liveAcc, glow);
 lay(mix(liveAcc, PALE, played ? 0.55 + 0.35 * voice : 0.12), core * (played ? 1.0 : 0.38));
 } else if (style < 2.5) {
-float yR = yOff * 1.18 + sin(wx * 0.013 - ph(6.0)) * (3.0 + 7.0 * low.y) * playEnv;
-float yG = yOff;
-float yB = yOff * 0.84 - sin(wx * 0.019 + ph(8.5)) * (3.0 + 7.0 * high.x) * playEnv;
-float dR = abs(p.y - yR) * invNorm, dG = abs(p.y - yG) * invNorm, dB = abs(p.y - yB) * invNorm;
+float dR = abs(p.y - told.z) * invNorm, dG = abs(p.y - yOff) * invNorm, dB = abs(p.y - told.w) * invNorm;
 vec3 c1 = mix(vec3(1.0, 0.32, 0.42), liveAcc.rgb, 0.35 * tint);
 vec3 c2 = mix(vec3(0.32, 0.96, 0.72), liveAcc.rgb, 0.45 * tint);
 vec3 c3 = mix(vec3(0.42, 0.68, 1.00), liveAcc.rgb, 0.35 * tint);
@@ -1620,8 +1572,7 @@ vec3 spec = c1 * (smoothstep(2.4, 0.5, dR) + exp(-dR * 0.18) * 0.45)
 + c3 * (smoothstep(2.4, 0.5, dB) + exp(-dB * 0.18) * 0.45);
 lay(vec4(spec, clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0)), played ? 1.0 : 0.34);
 } else if (style < 3.5) {
-float ripple = sin(wx * 0.012 - ph(3.8)) * (2.5 + 5.5 * low.y) * playEnv;
-float dy = (p.y - (yOff * 0.78 + ripple)) * invNorm;
+float dy = (p.y - told.z) * invNorm;
 float thickness = (played ? 2.8 + 1.8 * kick + 1.5 * voice : 1.5);
 float body = smoothstep(thickness + 1.4, max(0.2, thickness - 1.0), abs(dy));
 float spec = smoothstep(1.5, 0.2, abs(dy + thickness * 0.25)) * (0.55 + 0.45 * snap);
@@ -1631,16 +1582,13 @@ lay(liveAcc, aura);
 lay(mix(liveAcc, PALE, 0.35), body * (played ? 0.96 : 0.38));
 lay(vec4(1.0), spec * (played ? 0.85 : 0.20));
 } else if (style < 4.5) {
-float tremor = sin(wx * 0.085 - ph(22.0)) * sin(wx * 0.037 + ph(14.0)) * (5.0 + 14.0 * snap + 10.0 * high.y) * playEnv;
-float dy = abs(p.y - clamp(yOff * 1.10 + tremor, -34.0, 34.0)) * invNorm;
+float dy = abs(p.y - told.z) * invNorm;
 float trace = smoothstep(2.4 + 1.5 * kick, 0.4, dy);
 float heat = exp(-dy * 0.14) * (played ? 0.62 + 0.55 * kick : 0.15);
 lay(liveAcc, heat);
 lay(mix(liveAcc, PALE, clamp(abs(yOff) / 22.0 + 0.25 * voice, 0.0, 1.0)), trace * (played ? 1.0 : 0.36));
 } else {
-float braid = sin(wx * 0.015 - ph(4.2)) * (4.5 + 6.5 * voice + 4.5 * low.z) * playEnv;
-float dA = abs(p.y - (yOff * 0.78 + braid)) * invNorm;
-float dB = abs(p.y - (yOff * 0.78 - braid)) * invNorm;
+float dA = abs(p.y - told.z) * invNorm, dB = abs(p.y - told.w) * invNorm;
 float pulseRun = played ? exp(-abs(fract((wx - t * 680.0) / 420.0) - 0.5) * 14.0) * (0.45 + 0.85 * kick) : 0.0;
 vec4 strandA = mix(liveAcc, vec4(0.37, 0.95, 1.0, 1.0), 0.28);
 vec4 strandB = mix(liveAcc, vec4(1.0, 0.35, 0.72, 1.0), 0.35);
@@ -1693,10 +1641,56 @@ fragColor = light;
 }
 "#
 
+const LINE_GLSL: str = r#"in vec2 qt_TexCoord0;
+layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+vec2 size;
+float fromX;
+float node;
+float nodeFirst;
+float linked;
+float song;
+float head;
+float pulse;
+float way;
+float near;
+float style;
+float t;
+float kick;
+float snap;
+float voice;
+float loud;
+vec4 low;
+vec4 high;
+vec4 string0;
+vec4 string1;
+vec4 string2;
+vec4 waves;
+vec4 claps;
+vec4 ink;
+vec4 accent;
+vec4 vivid;
+float tint;
+};
+"#
+
+const NIGHT_FRAG: str = r#"out vec4 fragColor;
+uniform sampler2D grain;
+vec3 thin(vec2 p) {
+float e = clamp((HY - p.y) / HY, 0.0, 1.0);
+float b = (p.y - 330.0 + 0.22 * (p.x - 1500.0)) / 190.0, n = texture(grain, p * vec2(0.00062, 0.00078) + 0.2).r, m = texture(grain, p * vec2(0.0023, 0.0026)).b;
+float veil = smoothstep(0.46, 0.86, 0.6 * texture(grain, vec2(p.x * 0.00028 - t * 0.0006, p.y * 0.0017)).g + 0.4 * m) * smoothstep(0.02, 0.22, e) * smoothstep(0.78, 0.35, e);
+return exp(-b * b) * smoothstep(0.30, 0.85, 0.55 * n + 0.45 * m) * vec3(0.0060, 0.0064, 0.0092) + veil * (vec3(0.0022, 0.0030, 0.0046) + veils.rgb);
+}
+void main() { vec2 p = vec2(off.x - SIDE, SKY.x) + gl_FragCoord.xy * rays.zw * 2.0; fragColor = vec4(p.y < -8.0 ? vec3(0.0) : plain(p) + thin(p), 1.0); }
+"#
+
 const POOL_FRAG: str = r#"out vec4 fragColor;
 uniform sampler2D pool;
 void main() {
 vec3 c = texture(pool, gl_FragCoord.xy / (vec2(textureSize(pool, 0)) * vec2(2.0, 1.0))).rgb;
+c = mix(c, DUSK, dusked(dusk.x - gl_FragCoord.y * dusk.y));
 fragColor = vec4(c + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0, 1.0);
 }
 "#
@@ -2090,7 +2084,10 @@ float loud;
 float energy;
 vec4 leapt[4];
 vec4 neons[4];
+vec4 dusk;
 };
+const vec3 DUSK = vec3(4.0, 12.0, 18.0) / 255.0;
+float dusked(float x) { return x < dusk.z ? max(x, 0.0) * (0.5725 / dusk.z) * dusk.w : mix(0.5725, 0.6902, (x - dusk.z) / (1.0 - dusk.z)) * dusk.w; }
 float spin(float k) { return mod(t * k, 6.2831853); }
 const float EYE = 6.0, F = 2146.0, CX = 1647.0, HY = 880.0;
 float bandAt(float x) {
@@ -2102,12 +2099,31 @@ vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
 const vec2 SKY = vec2(-210.0, 1090.0);
 const float SIDE = 40.0, RAYS = 1024.0;
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0);
+float mist(vec2 p, sampler2D grain) {
+if (level > 0.5) return 0.0;
+vec2 m = (p - vec2(330.0, 930.0)) / vec2(230.0, 260.0), rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p);
+float pile = exp(-m.x * m.x * 2.2) * smoothstep(-0.95, -0.05, m.y) * (m.y > 0.0 ? exp(-m.y * 9.0) : 1.0) * rim.x * rim.y;
+if (pile <= 0.002) return 0.0;
+vec2 roll = vec2(p.x * 0.0042 - t * 0.010, p.y * 0.0050 + t * 0.045), warp = textureLod(grain, roll * 0.6 + vec2(t * 0.004, 0.0), 0.4).rg - 0.5;
+float d1 = textureLod(grain, roll + warp * 0.35, 1.2).b, d2 = textureLod(grain, roll * 2.3 + warp * 0.6 + vec2(0.4, t * 0.03), 2.5).g;
+return smoothstep(0.30, 0.85, 0.62 * d1 + 0.38 * d2) * pile * (0.70 + 0.35 * push);
+}
 const vec2 PLUNGE = vec2(-147.0, 250.0);
+vec3 plain(vec2 p) {
+float e = clamp((HY - p.y) / HY, 0.0, 1.0);
+float west = exp(-pow((p.x - 2250.0) / 1500.0, 2.0));
+vec3 c = mix(vec3(0.0085, 0.0150, 0.0280), vec3(0.0009, 0.0018, 0.0052), smoothstep(0.0, 0.75, e));
+c += west * exp(-e * 8.5) * vec3(0.034, 0.018, 0.015) + west * exp(-e * 4.2) * vec3(0.006, 0.007, 0.016);
+return c;
+}
+vec3 airAt(float x) { return plain(vec2(x, HY - 40.0)) * vec3(0.14, 0.17, 0.20) + hazeLeft.rgb * smoothstep(2200.0, 300.0, x) + hazeRight.rgb * smoothstep(900.0, 2900.0, x); }
 "#
 
 const SCENE_VERT: str = r#"out vec2 at;
+out vec3 haze;
 void main() {
 at = mix(area.xy, area.zw, qt_MultiTexCoord0);
+haze = airAt(at.x);
 gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }
 "#
@@ -2634,6 +2650,11 @@ light = vec4((vec3(1.0, 0.93, 0.78) * exp(-r * (1.0 / 34.0)) * 1.5 + vec3(1.0, 0
 "#
 
 const VIEW_FRAG: str = r#"in vec2 at;
+#ifdef EDGE
+#define haze airAt(at.x)
+#else
+in vec3 haze;
+#endif
 uniform sampler2D ray_;
 #ifdef EDGE
 layout(location = 0) out vec4 fragColor;
@@ -2650,27 +2671,12 @@ uniform sampler2D litBelow;
 uniform sampler2D toneBelow;
 uniform sampler2D flow;
 uniform sampler2D words;
-uniform sampler2D aurora;
+uniform sampler2D aurora, thin;
 uniform sampler2D bed;
 const vec4 SHEET = vec4(110.0, 220.0, 520.0, 750.0);
 const float GLOW = 0.8;
-vec3 curtains(vec2 p) { return texture(aurora, vec2(p.x - off.x + SIDE, p.y - SKY.x) / vec2(size.x + 2.0 * SIDE, SKY.y)).rgb; }
-vec3 plain(vec2 p) {
-float e = clamp((HY - p.y) / HY, 0.0, 1.0);
-float west = exp(-pow((p.x - 2250.0) / 1500.0, 2.0));
-vec3 c = mix(vec3(0.0085, 0.0150, 0.0280), vec3(0.0009, 0.0018, 0.0052), smoothstep(0.0, 0.75, e));
-c += west * exp(-e * 8.5) * vec3(0.034, 0.018, 0.015) + west * exp(-e * 4.2) * vec3(0.006, 0.007, 0.016);
-return c;
-}
-vec3 sky(vec2 p) {
-float e = clamp((HY - p.y) / HY, 0.0, 1.0);
-vec3 c = plain(p);
-float b = (p.y - 330.0 + 0.22 * (p.x - 1500.0)) / 190.0, n = texture(grain, p * vec2(0.00062, 0.00078) + 0.2).r, m = texture(grain, p * vec2(0.0023, 0.0026)).b;
-c += exp(-b * b) * smoothstep(0.30, 0.85, 0.55 * n + 0.45 * m) * vec3(0.0060, 0.0064, 0.0092);
-float veil = smoothstep(0.46, 0.86, 0.6 * texture(grain, vec2(p.x * 0.00028 - t * 0.0006, p.y * 0.0017)).g + 0.4 * m) * smoothstep(0.02, 0.22, e) * smoothstep(0.78, 0.35, e);
-c += veil * (vec3(0.0022, 0.0030, 0.0046) + veils.rgb);
-return c;
-}
+vec2 above(vec2 p) { return vec2(p.x - off.x + SIDE, p.y - SKY.x) / vec2(size.x + 2.0 * SIDE, SKY.y); }
+vec3 curtains(vec2 p) { return texture(aurora, above(p)).rgb; }
 vec3 written(vec2 p) {
 vec2 q = (p - board.xy) / board.zw;
 if (sung <= 0.0 || level < 0.5) return vec3(0.0);
@@ -2680,14 +2686,13 @@ vec3 tone = mix(vec3(0.80, 0.88, 1.0), hue, 0.16);
 vec4 a = texture(words, q), b = textureLod(words, q, 3.6), c = textureLod(words, q, 5.2);
 return e.x * e.y * sung * (a.rgb * a.rgb * tone * 0.74 + (b.rgb * 0.07 + c.rgb * 0.10) * (hue * 0.8 + 0.08) * (0.6 + 0.9 * voice));
 }
-vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.14, 0.17, 0.20) + hazeLeft.rgb * smoothstep(2200.0, 300.0, p.x) + hazeRight.rgb * smoothstep(900.0, 2900.0, p.x); }
 vec3 land(vec4 l, vec4 c, vec2 p) {
 vec3 v = l.rgb / max(l.a, 0.004); v *= v;
 vec3 light = v.r * (vec3(0.054, 0.069, 0.099) + landLake.rgb * exp(-max(HY - p.y, 0.0) / 38.0)) + v.g * landLeft.rgb + v.b * landRight.rgb;
 light = light * light / (light + mix(0.012, 0.06, level)) * mix(1.15, 0.85, level);
 float clear = c.a;
 vec3 k = c.rgb / max(clear, 0.004);
-return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
+return mix(haze, light * k * 0.95, smoothstep(0.0, 1.0, clear));
 }
 vec3 bank_(vec3 col, vec2 p, vec3 far, float dy, float rise, float sink, float sc, float go, vec2 from, float dense, float most, float whole) {
 float lay = dy < 0.0 ? exp(dy / rise) : exp(-dy * dy / (2.0 * sink * sink));
@@ -2702,19 +2707,17 @@ vec3 mist = far * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) + vec
 return mix(col, mist, min((1.0 - exp(-dense * thick * lay)) * whole, most));
 }
 vec3 misted(vec3 col, vec2 p, float clear, float there) {
-float dy = p.y - (level > 0.5 ? 792.0 : 866.0), whole = mix(1.0, smoothstep(0.96, 0.87, clear), there);
-vec3 far = haze(p);
-col = bank_(col, p, far, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
-return bank_(col, p, far * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
+float dy = p.y - (level > 0.5 ? 792.0 : 866.0);
+if (dy < -101.0 || dy > 206.0) return col;
+float whole = mix(1.0, smoothstep(0.96, 0.87, clear), there);
+col = bank_(col, p, haze, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
+return bank_(col, p, haze * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
 }
 #define WAKE(i, tip) { vec2 d = w - wakes[i].xy; float r2 = dot(d, d) + 1e-6, r_ = sqrt(r2), x = r_ - wakes[i].z, k_ = x * wakes[i].w; if (abs(k_) < 2.8) n += d / r_ * (exp(-k_ * k_) * cos(x * 20.268) * tip); }
 #define GLOW_(i) { vec2 d = (w - glowAt[i].xy) * glowAt[i].zw; float r2 = dot(d, d); if (r2 < 9.0) col += glowOf[i].rgb * exp(-r2); }
 void main() {
 vec2 p = at, uv = (p - box.xy) / box.zw;
 vec3 col, deeper = vec3(0.0);
-#if !defined(FALL) && defined(LAND)
-if (level < 0.5 && p.x > PATCH.x && p.x < PATCH.z && p.y > PATCH.y && p.y < PATCH.w) discard;
-#endif
 #ifdef LAND
 vec4 f = uv.y < 1.0 ? texture(life, uv) : vec4(0.0);
 float lean = 0.0;
@@ -2730,18 +2733,21 @@ vec4 l = uv.y < 1.0 ? texture(lit, us) : vec4(0.0);
 #else
 vec4 l = vec4(0.0);
 #endif
+#ifdef BANK
+vec2 bankPlace = (gl_FragCoord.xy - vec2(0.0, bankAt.z)) * bankAt.xy;
+vec4 below = texture(under, bankPlace);
+#endif
 if (l.a < 0.996) {
 #ifdef BANK
-vec2 b = (gl_FragCoord.xy - vec2(0.0, bankAt.z)) * bankAt.xy;
-col = texture(bank, b).rgb;
-deeper = texture(under, b).rgb;
+col = texture(bank, bankPlace).rgb;
+deeper = below.rgb;
 #elif !defined(LAKE)
 {
 float s = f.b; s *= s;
-float blink = 0.75 + 0.5 * texture(grain, p * 0.013 + vec2(t * 0.011, t * 0.007)).b;
+if (s > 0.0) s *= 0.75 + 0.5 * textureLod(grain, p * 0.013 + vec2(t * 0.011, t * 0.007), 2.7).b;
 vec3 a = curtains(p);
 if (level > 0.5 && sung > 0.0) a *= 1.0 - 0.20 * sung * smoothstep(620.0, 480.0, p.y) * smoothstep(1250.0, 1650.0, p.x) * smoothstep(3180.0, 2780.0, p.x);
-col = sky(p) + a + s * blink * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1.6 * max(a.r, max(a.g, a.b))));
+col = texture(thin, above(p)).rgb + a + s * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1.6 * max(a.r, max(a.g, a.b))));
 }
 #else
 {
@@ -2754,9 +2760,16 @@ n += (texture(grain, w * 0.016 + vec2(t * 0.0060, t * 0.0085)).rg - 0.5) * 0.020
 n += (texture(grain, w * 0.047 - vec2(t * 0.0130, t * 0.0090)).gr - 0.5) * 0.020 * far;
 n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * 0.7;
 vec2 q = w - PLUNGE; float r = length(q) + 0.1;
+#ifdef EDGE
 float near = exp(-r / 34.0);
+#else
+const float near = 0.0;
+#endif
 float air = textureLod(ray_, vec2((CX + (p.x - CX) * 5600.0 / (2.0 * HY - p.y + 5200.0) - rays.x) / rays.y, 0.875), 0.0).w;
-n += q / r * (0.016 * exp(-r / 60.0) * sin(r * 0.62 - swell1) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - swell2) * smoothstep(9.0, 3.0, foot));
+#ifdef EDGE
+n += q / r * 0.016 * exp(-r / 60.0) * sin(r * 0.62 - swell1) * smoothstep(4.0, 1.0, foot);
+#endif
+n += q / r * (0.013 * exp(-r / 130.0) * sin(r * 0.26 - swell2) * smoothstep(9.0, 3.0, foot));
 vec2 calm = n;
 float spread = exp(-r / 170.0) * smoothstep(0.0, 6.0, r) * smoothstep(420.0, 300.0, r);
 float ang = 0.0;
@@ -2794,8 +2807,10 @@ float bedGlow = (0.12 + 0.88 * stones) * (0.30 + 2.2 * vein) * exp(-path * 0.16)
 float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
 spark = smoothstep(0.34, 0.62, spark) * far;
 float pulse = 0.0;
+#ifdef EDGE
 #define PULSE(i) { float x = (r - pulses[i].x) * pulses[i].y; pulse += exp(-x * x) * pulses[i].z; }
 if (song > 0.0) { PULSE(0) PULSE(1) PULSE(2) PULSE(3) }
+#endif
 float through = (1.0 - mirror) * 1.35;
 float own = 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass);
 vec3 glow = (mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2)) * own + vec3(0.35, 0.48, 0.55) * (thread * thread * (0.08 + 0.4 * bass))
@@ -2850,7 +2865,7 @@ col = misted(col, p, tn.a, l.a);
 #ifdef FALL
 vec2 q = (p - SHEET.xy) / SHEET.zw;
 if (level < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
-ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz));
+ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz) + 0.02);
 vec4 a = texelFetch(flow, ip, 0), c = texelFetch(bed, ip, 0);
 if (a.r > 0.004) {
 float s = (a.g * 255.0 * 256.0 + a.b * 255.0) / 65535.0 * 64.0 - t, o = (c.r - 0.5) * 64.0;
@@ -2870,6 +2885,8 @@ vec3 white = wet.rgb * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * run) + GLOW *
 col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
 }
 }
+#endif
+#if defined(FALL) && defined(BANK)
 {
 vec2 fo = (p - vec2(300.0, 932.0)) / vec2(120.0, 8.0);
 float band = exp(-fo.x * fo.x * 1.5) * exp(-fo.y * fo.y);
@@ -2879,39 +2896,86 @@ float churn = smoothstep(0.45, 0.80, 0.6 * b1 + 0.4 * b2) * band * (1.0 - l.a * 
 col = mix(col, vec3(0.16, 0.18, 0.20) * (0.6 + 0.8 * b1) + hue * (0.10 + lathers), clamp(churn, 0.0, 0.9));
 }
 }
+#endif
+#ifdef LAND
 {
-vec2 m0 = (p - vec2(330.0, 930.0)) / vec2(230.0, 260.0); float nearWater = exp(-max(m0.y, 0.0) * 6.0);
-float pile = exp(-m0.x * m0.x * 2.2) * smoothstep(-0.95, -0.05, m0.y) * (m0.y > 0.0 ? exp(-m0.y * 9.0) : 1.0);
-vec2 rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p); pile *= rim.x * rim.y;
-if (pile > 0.002) {
-vec2 roll = vec2(p.x * 0.0042 - t * 0.010, p.y * 0.0050 + t * 0.045);
-vec2 warp = texture(grain, roll * 0.6 + vec2(t * 0.004, 0.0)).rg - 0.5;
-float d1 = texture(grain, roll + warp * 0.35).b, d2 = texture(grain, roll * 2.3 + warp * 0.6 + vec2(0.4, t * 0.03)).g;
-float dense = smoothstep(0.30, 0.85, 0.62 * d1 + 0.38 * d2) * pile * (0.70 + 0.35 * push);
-float hidden = l.a * smoothstep(0.944, 0.957, tn.a);
-dense *= 1.0 - hidden;
-vec3 air_ = vec3(0.030, 0.038, 0.048)  + hue * (0.06 + 0.10 * nearWater) + hue2 * 0.015;
+#ifdef BANK
+float dense = below.a;
+#else
+float dense = level < 0.5 && p.y > 680.0 && p.x < PATCH.z ? textureLod(aurora, above(p), 0.0).a : 0.0;
+#endif
+if (dense > 0.002) {
+dense *= 1.0 - l.a * smoothstep(0.944, 0.957, tn.a);
+vec3 air_ = vec3(0.030, 0.038, 0.048) + hue * (0.06 + 0.10 * exp(-max((p.y - 930.0) / 260.0, 0.0) * 6.0)) + hue2 * 0.015;
 col = mix(col, air_, clamp(dense * 0.95, 0.0, 0.85));
 }
 }
 #endif
 #ifdef EDGE
 fragColor = vec4(misted(col, p, 1.0, 0.0), 1.0);
-fragUnder = vec4(deeper, 1.0);
+fragUnder = vec4(deeper, mist(p, grain));
 #else
 #if !defined(LAKE) && !defined(BANK)
 col += written(p);
 #endif
+#if defined(LAKE) || defined(BANK)
 col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
 col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.45 * smoothstep(1170.0, 1290.0, p.y));
+#else
 col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
+#endif
 col = 1.0 - exp(-col * 2.3);
 col = pow(col, vec3(1.0 / 2.2));
+#ifdef BANK
+col = mix(col, DUSK, dusked(dusk.x - gl_FragCoord.y * dusk.y));
+#endif
 #ifdef LAND
 col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 #endif
 fragColor = vec4(col, 1.0) * qt_Opacity;
 #endif
+}
+"#
+
+const WAVE_FRAG: str = r#"out vec4 told;
+float ph(float k) { return mod(t * k, 6.2831853); }
+float acousticWave(float wx, float along, float env) {
+float s0 = (string0.x * sin(wx * 0.0042) + string0.y * sin(wx * 0.0084) + string0.z * sin(wx * 0.0126)) * 12.0;
+float s1 = (string1.x * sin(wx * 0.011 + 1.2) + string1.y * sin(wx * 0.017 - 0.7)) * 9.5;
+float s2 = (string2.x * sin(wx * 0.024 + 2.1) + string2.y * sin(wx * 0.032)) * 5.5;
+float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0055 - ph(5.2)) * 12.5;
+float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.0135 + ph(7.2)) * 8.5;
+float treb = (high.x * 0.5 + high.y * 0.7 + snap * 0.9) * sin(wx * 0.028 - ph(11.5)) * 4.0;
+float kWave = 0.0;
+float dHead = sqrt((wx - fromX - head) * (wx - fromX - head) + 900.0);
+for (int i = 0; i < 2; i++) {
+float age = waves[i];
+if (age >= 0.0 && age < 1.4) {
+float rad = age * 1250.0;
+kWave += sin((dHead - rad) * 0.034) * exp(-(dHead - rad) * (dHead - rad) * 0.00003) * smoothstep(1.4, 0.05, age) * 14.0;
+}
+}
+float anchor = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.96, along);
+return 32.0 * tanh((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env / 32.0);
+}
+void main() {
+float x = qt_TexCoord0.x * size.x, wx = fromX + x;
+if (gl_FragCoord.y > 1.0) { told = vec4(song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0); return; }
+float along = clamp((wx - 93.0) / 3117.0, 0.0, 1.0), env = song > 0.5 ? (x <= head ? 1.0 : 0.26) : 0.08;
+float y = acousticWave(wx, along, env), slope = (acousticWave(wx + 2.0, along, env) - y) * 0.5;
+vec2 own = vec2(0.0);
+if (style < 1.5) {
+} else if (style < 2.5) {
+own = vec2(y * 1.18 + sin(wx * 0.013 - ph(6.0)) * (3.0 + 7.0 * low.y) * env, y * 0.84 - sin(wx * 0.019 + ph(8.5)) * (3.0 + 7.0 * high.x) * env);
+} else if (style < 3.5) {
+own.x = y * 0.78 + sin(wx * 0.012 - ph(3.8)) * (2.5 + 5.5 * low.y) * env;
+} else if (style < 4.5) {
+own.x = clamp(y * 1.10 + sin(wx * 0.085 - ph(22.0)) * sin(wx * 0.037 + ph(14.0)) * (5.0 + 14.0 * snap + 10.0 * high.y) * env, -34.0, 34.0);
+} else {
+float braid = sin(wx * 0.015 - ph(4.2)) * (4.5 + 6.5 * voice + 4.5 * low.z) * env;
+own = y * 0.78 + vec2(braid, -braid);
+}
+told = vec4(y, inversesqrt(1.0 + slope * slope), own);
 }
 "#
 

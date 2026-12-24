@@ -34,7 +34,6 @@ struct Show {
     world: World
     root: str                 // where its pictures are
     look: str = ""            // the look of the last picture
-    under: Pile               // what lies between the look and the words
     over: Pile
     said: Pile                // the words of the song, for the lake
     toil: Toil = Toil {}
@@ -85,7 +84,7 @@ fn shown() -> u8 needs { G, P, C } {
     let unit = size.0.to_f32() / screen.w
     let drawing = new_drawing()
     let sheet = new_sheet(new_letters(unit, root), size)
-    let s = Show { desk, glass, screen, drawing, silk: new_silk(), music: new_music(), sheet, art: new_art(size), up: true, past: [Area {}; 4], stage: new_stage(), world: new_world(), root, under: new_pile(), over: new_pile(), said: new_pile(), arcade: new_arcade(clock(0)), games: new_pile() }
+    let s = Show { desk, glass, screen, drawing, silk: new_silk(), music: new_music(), sheet, art: new_art(size), up: true, past: [Area {}; 4], stage: new_stage(), world: new_world(), root, over: new_pile(), said: new_pile(), arcade: new_arcade(clock(0)), games: new_pile() }
     if w.main() { w.play = play_of(file(game_at)) }
     if covered { s.hide() }
 
@@ -270,7 +269,7 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
     let unit = s.sheet.unit
     let (tw, th) = s.desk.size
     let cloth = w.look == "ribbons"
-    if s.look != w.look { s.look = w.look.clone(); s.still = -1; w.fresh = true; s.stage.digits_of = ""; s.under.many = 0; s.over.many = 0; s.said.many = 0; if s.art.turn < 0.0 && s.art.next.len() > 0 { s.art.turn = at - 1000.0 } }
+    if s.look != w.look { s.look = w.look.clone(); s.still = -1; w.fresh = true; s.stage.digits_of = ""; s.over.many = 0; s.said.many = 0; if s.art.turn < 0.0 && s.art.next.len() > 0 { s.art.turn = at - 1000.0 } }
 
     let lit: f32 = if w.lit() { 1.0 } else { 0.0 }
     let across = w.has_words() && w.duet()
@@ -325,7 +324,7 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
         if !words.none() { s.sheet.lay() }
         if w.is_lake() && w.conf.side { s.write_on_lake(w) }
     }
-    if w.main() && !full { words = words.with(s.art.changed(dt, s.music, w.spot, unit)) }
+    if w.main() && !full { words = words.with(s.art.changed(dt, s.music, w.spot, unit)); s.art.shed(s.desk.size) }
     let whole = Area { x: 0, y: 0, w: tw, h: th }
     words = words.within(whole)
     s.past = [words, s.past[0], s.past[1], s.past[2]]
@@ -458,24 +457,20 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
     s.stage.bind(1, s.drawing.cover)
     s.stage.set(w, look, s.root, s.desk.size)
     let there = 1.0 - dim
-    let below: Vec<f32> = []
     s.stage.size = s.desk.size
+    let peer = side || !w.conf.peer.is_empty()
+    let lined = !eyes && look != "calm" && peer && (!music || duet)
+    if lined { s.stage.wave(look, n, s.world, at, h) }
     s.stage.hole = if side { Area {} } else { s.art.solid(u) }
     if look == "mercury" {
         s.stage.bind(15, if s.stage.said is .Some(c) { c.sheet } else { 0 })
         if s.stage.whole(w, look, s.root, s.desk.size) { s.stage.lake(n, s.world, s.art.shown, at) } else { s.paper(h.paper) }
-        // Deeper water under the small text; lighter while the bed glows to a song
-        let y = (LINE_Y - drop) * u
-        boxed(mut below, 0.0, y, s.desk.size.0.to_f32(), s.desk.size.1.to_f32() - y, ink(0x040c12), there * (1.0 - 0.45 * s.music.song), (3.0, if side { 0.4 } else { 0.3 }, 0.5725, 0.6902))
     } else if eyes { s.stage.eyes(n, s.world, at) }
     else if look == "calm" { if s.stage.sheet("together") != 0 { s.stage.painting(n, s.world, at) } else { s.paper(h.paper) } }
     else { s.stage.stage(if look == "clockwork" { CLOCKWORK } else if look == "prism" { PRISM } else if look == "tectonic" { TECTONIC } else { SYNAPSE }, n, s.world, at) }
     s.stage.hole = Area {}
-    s.under.lay(below)
-    s.under.draw(s.sheet, s.desk.size, 1.0)
     if eyes && w.eerie.there > 0.0 { let e = w.eerie; s.stage.time(mut s.sheet, e, n, s.world, at) }
     if !side { s.art.draw(u, if eyes { .Some(h.paper) } else { .None }) }
-    let peer = side || !w.conf.peer.is_empty()
     if peer && (!music || duet) && !(eyes && duet && n.sings) { s.stage.line(look, n, s.world, at, h, there) }
     s.labor(w, at, seen, h, there * if music && (duet || !side) { 0.0 } else { 1.0 })
     s.over.draw(s.sheet, s.desk.size, 1.0)
