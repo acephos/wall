@@ -13,19 +13,12 @@ flat out vec4 v_newsBurst;
 flat out vec4 v_burstBounds; // minLo2, minHi2, newsLo2, newsHi2
 #endif
 
-#if defined(MODE_JOINED)
-// Precomputed per-frame complex rotation factors for threads()
-flat out vec2 v_rotB;    // cos/sin(2.4 - 0.06*t)
-flat out vec4 v_pEven;   // cos/sin(pe0), cos/sin(dpe)
-flat out vec4 v_pOdd;    // cos/sin(po0), cos/sin(dpo)
-#elif defined(MODE_SONG)
+#if defined(MODE_SONG)
 // Precomputed span constants for strings()
 flat out vec4 v_strConst; // span, 1/span, k0, dk
 #elif defined(MODE_FULL)
 flat out float v_glowScale;
 #endif
-
-vec2 cossin(float a) { return vec2(cos(a), sin(a)); }
 
 #if defined(HAS_WAVE)
 // Squared radial bounds [lo^2, hi^2] covering active rings (exp(-9) < 1.2e-4 outside 3*width).
@@ -40,7 +33,11 @@ vec2 waveBounds2(vec4 bp, float padA, float padB) {
 
 void main() {
     qt_TexCoord0 = qt_MultiTexCoord0;
+#if defined(OWN)
+    gl_Position = vec4(qt_MultiTexCoord0 * 2.0 - 1.0, 0.0, 1.0);
+#else
     gl_Position = qt_Matrix * qt_Vertex;
+#endif
 
     float clockY = mix(915.0, 204.0, song);
 #if defined(HAS_WAVE)
@@ -80,13 +77,6 @@ void main() {
 
 #if defined(MODE_JOINED)
     v_scales = vec4(glowBeat, sparkFade, clockY, glowScale);
-    v_rotB = cossin(2.4 - t * 0.06);
-    float pe0 = -t * (1.6 + energy);
-    float dpe = 4.0 - t * 0.2;
-    v_pEven = vec4(cossin(pe0), cossin(dpe));
-    float po0 = t * (1.7 + energy) + 2.0;
-    float dpo = 4.0 + t * 0.2;
-    v_pOdd = vec4(cossin(po0), cossin(dpo));
 #elif defined(MODE_SONG)
     v_scales = vec4(0.0, 0.0, clockY, 0.0);
     float span = max(1.0, ends - from.x);

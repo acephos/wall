@@ -46,5 +46,20 @@ vec2 ringParams(float age) {
 // Every full minute a wave leaves the clock; on the hour a stronger one.
 float minuteAge() { return mod(t, 60.0); }
 float minutePower() { return mod(t, 3600.0) < 30.0 ? 1.8 : 1.0; }
+float pow18(float x) {
+    float x2 = x * x, x4 = x2 * x2, x8 = x4 * x4;
+    return x8 * x8 * x2;
+}
+// One of the seven threads between the two hands, at `x` units from between the fingertips: how high it is there, how
+// steep, and how bright the pulse on it; and how much of all seven is seen.
+vec4 thread(float x, float n) {
+    float far = min(abs(x) / (x < 0.0 ? 1050.0 : 1750.0), 1.0), open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
+    float a = far * (4.0 + 1.1 * n) - t * (0.30 + 0.05 * n) + n * 0.9;
+    float b = far * 13.0 - t * (0.75 + 0.06 * n) + n * 2.4;
+    float way = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
+    return vec4(open * (0.74 * sin(a) + 0.20 * sin(b)) - 95.0 * far, open * (0.74 * cos(a) * (4.0 + 1.1 * n) + 2.6 * cos(b)) * (1.0 / 1400.0),
+        pow18(0.5 + 0.5 * sin(x * (1.0 / 150.0) - way * t * (1.6 + 0.1 * n + energy) + n * 2.0)),
+        smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far));
+}
 // The clock stands below the painting, and above the cover during a song.
 #define CLOCK vec2(540.0, mix(915.0, 204.0, song))

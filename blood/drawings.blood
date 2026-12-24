@@ -2112,6 +2112,25 @@ gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }
 "#
 
+const SPARK_FRAG: str = r#"in vec3 v_spark;
+out vec4 fragColor;
+void main() { fragColor = vec4(vec3(1.0, 0.93, 0.78) * exp(-dot(v_spark.xy, v_spark.xy) * 0.12) * v_spark.z, 0.0) * qt_Opacity; }
+"#
+
+const SPARK_VERT: str = r#"out vec3 v_spark;
+const int ROUND = 30;
+void main() {
+int row = int(qt_MultiTexCoord0.y * float(ROUND * 42 * 4 - 1) + 0.5), k = row / 4, i = row - k * 4, a = k % ROUND;
+float gone = t * 2.6, first = ceil(-gone);
+vec2 cell = vec2(off.x > 0.0 ? a - 15 : a < 15 ? a - 29 : a - 1, first + float(k / ROUND));
+float way = (cell.x + 0.5) / 9.0, r = (cell.y + 0.5 + gone) * 30.0;
+vec2 corner = (i == 0 ? vec2(-1.0) : i == 3 ? vec2(1.0) : vec2(qt_MultiTexCoord0.x > 0.5 ? 1.0 : -1.0, i == 1 ? -1.0 : 1.0)) * 7.0;
+bool on = hash(cell) >= 0.84 - 0.1 * energy;
+v_spark = vec3(corner, exp(-r / 210.0) * 1.6 * smoothstep(0.5, 1.0, bond) * (1.0 - stops.z));
+gl_Position = on ? qt_Matrix * vec4(touch + vec2(cos(way), sin(way)) * r + corner - off, 0.0, 1.0) : vec4(-2.0, -2.0, 0.0, 1.0);
+}
+"#
+
 const SPLASH_GLSL: str = r#"const int SPLASHES = 64;
 const vec4 SPLASH[64] = vec4[64](
 vec4(293.5, 932.0, 247.9, 0.40),
@@ -2573,6 +2592,47 @@ light = vec4(magmaOf(artTint) * (exp(-abs(p.x - x) * 0.022) * (0.45 + 0.85 * kic
 }
 "#
 
+const THREAD_FRAG: str = r#"in vec4 v_thread;
+out vec4 fragColor;
+void main() {
+float w = smoothstep(2.3, 0.4, abs(v_thread.x)) * (0.26 + 0.25 * energy + 1.5 * v_thread.y) * v_thread.z * (1.0 - stops.z);
+fragColor = vec4(mix(vec3(1.0, 0.76, 0.38), vec3(1.0, 0.93, 0.78), v_thread.y) * w, 0.0) * qt_Opacity;
+}
+"#
+
+const THREAD_VERT: str = r#"out vec4 v_thread;
+const int ROWS = 132;
+void main() {
+int row = int(qt_MultiTexCoord0.y * float(7 * ROWS - 1) + 0.5), k = row / ROWS, i = row - k * ROWS;
+float x = off.x + size.x * float(clamp(i - 1, 0, ROWS - 3)) / float(ROWS - 3) - touch.x;
+vec4 l = thread(x, float(k));
+float side = i == 0 || i == ROWS - 1 || l.w <= 0.0 ? 0.0 : qt_MultiTexCoord0.x > 0.5 ? 3.0 : -3.0;
+v_thread = vec4(side, l.z, l.w, 0.0);
+gl_Position = qt_Matrix * vec4(vec2(x, l.x + side * sqrt(1.0 + l.y * l.y)) + touch - off, 0.0, 1.0);
+}
+"#
+
+const TOUCH_FRAG: str = r#"in vec2 qt_TexCoord0;
+flat in vec4 v_scales;
+layout(location = 0) out vec4 none;
+layout(location = 1) out vec4 light;
+void main() {
+vec2 d = off - 8.0 + qt_TexCoord0 * (size + 16.0) - touch;
+float r = length(d), rays = noise(vec2(atan(d.y, d.x) * 4.0 + 10.0, t * 0.9));
+rays *= rays * rays;
+none = vec4(0.0);
+vec2 glow = vec2(0.0);
+if (abs(d.y) < 480.0) for (int i = 0; i < 7; i++) {
+vec4 l = thread(d.x, float(i));
+float w = d.y - l.x;
+w = (0.03 + 0.34 * l.z) / (1.0 + w * w / (1.0 + l.y * l.y) * 0.035) * l.w;
+glow += w * vec2(1.0, l.z);
+}
+light = vec4((vec3(1.0, 0.93, 0.78) * exp(-r * (1.0 / 34.0)) * 1.5 + vec3(1.0, 0.76, 0.38) * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x
++ vec3(1.0, 0.76, 0.38) * glow.x + vec3(0.0, 0.17, 0.40) * glow.y, exp(-r * (1.0 / 260.0)) * v_scales.w);
+}
+"#
+
 const VIEW_FRAG: str = r#"in vec2 at;
 uniform sampler2D ray_;
 #ifdef EDGE
@@ -2862,11 +2922,7 @@ flat in vec4 v_minBurst;
 flat in vec4 v_newsBurst;
 flat in vec4 v_burstBounds;
 #endif
-#if defined(MODE_JOINED)
-flat in vec2 v_rotB;
-flat in vec4 v_pEven;
-flat in vec4 v_pOdd;
-#elif defined(MODE_SONG)
+#if defined(MODE_SONG)
 flat in vec4 v_strConst;
 #elif defined(MODE_FULL)
 flat in float v_glowScale;
@@ -2950,92 +3006,14 @@ vec2 sway = vec2(noise(q / 210.0 + vec2(-t * 0.55, t * 0.13)), noise(q / 180.0 +
 suv = (q + sway * 26.0 * wind - off) / size;
 }
 vec3 color = texture(together, suv).rgb;
-#if defined(MODE_JOINED)
-float gs = v_scales.w;
-#else
-float gs = v_glowScale;
+#if defined(MODE_FULL)
+if (v_glowScale > 0.0) color *= 1.0 + vec3(1.25, 0.85, 0.45) * exp(-length(q - touch) * (1.0 / 260.0)) * v_glowScale;
 #endif
-if (gs > 0.0) {
-float far = length(q - touch);
-color *= 1.0 + vec3(1.25, 0.85, 0.45) * exp(-far * (1.0 / 260.0)) * gs;
-}
 return color;
 }
-float pow18(float x) {
-float x2 = x * x;
-float x4 = x2 * x2;
-float x8 = x4 * x4;
-return x8 * x8 * x2;
-}
 #endif
 #if defined(MODE_JOINED)
-vec3 threadsFast(vec2 p) {
-vec2 d = p - touch;
-if (abs(d.y) > 480.0) return vec3(0.0);
-float far = abs(d.x) / (d.x < 0.0 ? 1050.0 : 1750.0);
-if (far > 1.0) return vec3(0.0);
-vec3 light = vec3(0.0);
-float open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
-float middle = -95.0 * far;
-if (abs(d.y - middle) < 0.94 * open + 250.0) {
-float seen = smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far);
-float a0 = far * 4.0 - t * 0.30;
-float da = far * 1.1 - t * 0.05 + 0.9;
-float b0 = far * 13.0 - t * 0.75;
-vec2 ca = vec2(cos(a0), sin(a0));
-vec2 rA = vec2(cos(da), sin(da));
-vec2 cb = vec2(cos(b0), sin(b0));
-float px = d.x * (1.0 / 150.0);
-vec2 cp = vec2(cos(px), sin(px));
-vec2 pe = cmul(cp, v_pEven.xy);
-vec2 po = cmul(cp, v_pOdd.xy);
-float eBase = 0.26 + 0.25 * energy;
-float openSlope = open * (1.0 / 1400.0);
-float kA = 4.0;
-float sumW = 0.0, sumP = 0.0;
-for (int i = 0; i < 7; i++) {
-float y = middle + open * (0.74 * ca.y + 0.20 * cb.y);
-float slope = openSlope * (0.74 * ca.x * kA + 2.6 * cb.x);
-float offDist = abs(d.y - y) * inversesqrt(1.0 + slope * slope);
-float sinP;
-if ((i & 1) == 0) {
-sinP = pe.y;
-pe = cmul(pe, v_pEven.zw);
-} else {
-sinP = po.y;
-po = cmul(po, v_pOdd.zw);
-}
-float pulse = pow18(0.5 + 0.5 * sinP);
-float w = smoothstep(2.3, 0.4, offDist) * (eBase + 1.5 * pulse)
-+ (0.03 + 0.34 * pulse) / (1.0 + offDist * offDist * 0.035);
-sumW += w;
-sumP += w * pulse;
-ca = cmul(ca, rA);
-cb = cmul(cb, v_rotB);
-kA += 1.1;
-}
-light = (GOLD * sumW + (PALE - GOLD) * sumP) * seen;
-}
-float r2 = dot(d, d);
-if (r2 < 1550.0 * 1550.0) {
-float r = sqrt(r2);
-float ang = atan(d.y, d.x);
-if (v_scales.x > 0.0 && r < 950.0) {
-float rn = noise(vec2(ang * 4.0 + 10.0, t * 0.9));
-float rays = rn * rn * rn;
-light += (PALE * exp(-r * (1.0 / 34.0)) * 1.5 + GOLD * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x;
-}
-if (v_scales.y > 0.0) {
-vec2 polar = vec2(ang * 9.0, r / 30.0 - t * 2.6);
-float h = hash(floor(polar));
-if (h >= 0.84 - 0.1 * energy) {
-vec2 f = (fract(polar) - 0.5) * vec2(r / 9.0, 30.0);
-light += PALE * exp(-dot(f, f) * 0.12) * exp(-r / 210.0) * 1.6 * v_scales.y;
-}
-}
-}
-return light;
-}
+uniform sampler2D light_;
 #endif
 #if defined(MODE_FULL)
 vec3 threads(vec2 p) {
@@ -3216,7 +3194,8 @@ vec2 q = p;
 vec2 uv = qt_TexCoord0;
 #endif
 #if defined(MODE_JOINED)
-bg = halo.w > 0.5 ? joined(q, uv) : PAPER;
+vec4 air = texture(light_, (p - off + 8.0) / (size + 16.0));
+bg = halo.w > 0.5 ? joined(q, uv) * (1.0 + vec3(1.25, 0.85, 0.45) * air.a) : PAPER;
 #elif defined(MODE_ALONE)
 bg = halo.w > 0.5 ? alone(q, uv) : PAPER;
 #else
@@ -3246,7 +3225,7 @@ bg = mix(bg, cov, coverAlpha);
 bg = clamp(bg, 0.0, 1.0);
 #endif
 #if defined(MODE_JOINED)
-light += threadsFast(p);
+light += air.rgb;
 #elif defined(MODE_ALONE)
 light += crown(p);
 #elif defined(MODE_SONG)
@@ -3311,6 +3290,19 @@ return vec2(rad, fade);
 }
 float minuteAge() { return mod(t, 60.0); }
 float minutePower() { return mod(t, 3600.0) < 30.0 ? 1.8 : 1.0; }
+float pow18(float x) {
+float x2 = x * x, x4 = x2 * x2, x8 = x4 * x4;
+return x8 * x8 * x2;
+}
+vec4 thread(float x, float n) {
+float far = min(abs(x) / (x < 0.0 ? 1050.0 : 1750.0), 1.0), open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
+float a = far * (4.0 + 1.1 * n) - t * (0.30 + 0.05 * n) + n * 0.9;
+float b = far * 13.0 - t * (0.75 + 0.06 * n) + n * 2.4;
+float way = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
+return vec4(open * (0.74 * sin(a) + 0.20 * sin(b)) - 95.0 * far, open * (0.74 * cos(a) * (4.0 + 1.1 * n) + 2.6 * cos(b)) * (1.0 / 1400.0),
+pow18(0.5 + 0.5 * sin(x * (1.0 / 150.0) - way * t * (1.6 + 0.1 * n + energy) + n * 2.0)),
+smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far));
+}
 #define CLOCK vec2(540.0, mix(915.0, 204.0, song))
 "#
 
@@ -3321,16 +3313,11 @@ flat out vec4 v_minBurst;
 flat out vec4 v_newsBurst;
 flat out vec4 v_burstBounds;
 #endif
-#if defined(MODE_JOINED)
-flat out vec2 v_rotB;
-flat out vec4 v_pEven;
-flat out vec4 v_pOdd;
-#elif defined(MODE_SONG)
+#if defined(MODE_SONG)
 flat out vec4 v_strConst;
 #elif defined(MODE_FULL)
 flat out float v_glowScale;
 #endif
-vec2 cossin(float a) { return vec2(cos(a), sin(a)); }
 #if defined(HAS_WAVE)
 vec2 waveBounds2(vec4 bp, float padA, float padB) {
 float lo = 1e9, hi = 0.0;
@@ -3342,7 +3329,11 @@ return vec2(lo * lo, hi * hi);
 #endif
 void main() {
 qt_TexCoord0 = qt_MultiTexCoord0;
+#if defined(OWN)
+gl_Position = vec4(qt_MultiTexCoord0 * 2.0 - 1.0, 0.0, 1.0);
+#else
 gl_Position = qt_Matrix * qt_Vertex;
+#endif
 float clockY = mix(915.0, 204.0, song);
 #if defined(HAS_WAVE)
 float mAge = minuteAge();
@@ -3377,13 +3368,6 @@ float sparkFade = 0.0;
 #endif
 #if defined(MODE_JOINED)
 v_scales = vec4(glowBeat, sparkFade, clockY, glowScale);
-v_rotB = cossin(2.4 - t * 0.06);
-float pe0 = -t * (1.6 + energy);
-float dpe = 4.0 - t * 0.2;
-v_pEven = vec4(cossin(pe0), cossin(dpe));
-float po0 = t * (1.7 + energy) + 2.0;
-float dpo = 4.0 + t * 0.2;
-v_pOdd = vec4(cossin(po0), cossin(dpo));
 #elif defined(MODE_SONG)
 v_scales = vec4(0.0, 0.0, clockY, 0.0);
 float span = max(1.0, ends - from.x);

@@ -45,9 +45,15 @@ const CHORDS: u64 = 35
 const SINGS: u64 = 36 // and the eyes themselves while music plays: alone, with the strings, with the great mouth, with both
 const SOFT: u64 = 40 // of the first four: their soft light, and for the last two what only changes along a line
 const LINES: u64 = 44
-const MANY: u64 = 46
+const YARNS: u64 = 46 // of the painting: the threads between the hands, and the light of the fingertips
+const TOUCH: u64 = 47
+const SPARKS: u64 = 48
+const MANY: u64 = 49
 
 fn recipe(i: u64) -> (str, str) {
+    if i == YARNS { return ("$NET$WORLD_GLSL$THREAD_VERT", "$WORLD_GLSL$THREAD_FRAG") }
+    if i == SPARKS { return ("$NET$WORLD_GLSL$SPARK_VERT", "$WORLD_GLSL$SPARK_FRAG") }
+    if i == TOUCH { return ("$NET#define MODE_JOINED\n#define OWN\n$WORLD_GLSL$WORLD_VERT", "$WORLD_GLSL$TOUCH_FRAG") }
     if i < LINE || i >= SOFT {
         let k = if i >= LINES { i - LINES + 2 } else { i % 4 }
         let (ours, all, soft) = if k == 0 { ("", CLOCKWORK_FRAG, CLOCKWORK_SOFT_FRAG) } else if k == 1 { (PRISM_GLSL, PRISM_FRAG, PRISM_SOFT_FRAG) } else if k == 2 { (TECTONIC_GLSL, TECTONIC_FRAG, TECTONIC_SOFT_FRAG) } else { (SYNAPSE_GLSL, SYNAPSE_FRAG, SYNAPSE_SOFT_FRAG) }
@@ -159,7 +165,7 @@ fn new_stage() -> Stage needs { G } {
     Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
 }
 
-const WHERE: [(str, i32); 31] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26), ("feel", 27), ("lit_", 28), ("cells", 29), ("glare", 30), ("lies", 31), ("shines", 32), ("soft", 33), ("light", 34), ("lie", 35)]
+const WHERE: [(str, i32); 32] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26), ("feel", 27), ("lit_", 28), ("cells", 29), ("glare", 30), ("lies", 31), ("shines", 32), ("soft", 33), ("light", 34), ("light_", 34), ("lie", 35)]
 /// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
 fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
     if s.progs[i].p != 0 { return s.progs[i] }
@@ -265,6 +271,13 @@ struct Scenery {
 fn Stage.bind(s: Stage, unit: u32, sheet: u32) needs { G } { G.unit(0x84C0 + unit); G.bind_texture(0x0DE1, if sheet == 0 { s.empty } else { sheet }) }
 fn Stage.has(s: Stage, name: str) -> bool { for p in s.plates { if p.name == name { return true } }; false }
 
+/// Its soft light, for every fourth point of the screen and a little beyond.
+fn Stage.soften(mut s: Stage, at: Screen, i: u64) needs { G, C } {
+    let (across, down) = ((at.w.to_i32() + 16) / 4, (at.h.to_i32() + 16) / 4)
+    if s.soft is .None { let c = new_canvas(33, 0x881A, across, down, 1, 0x2601); c.and(34, 0x881A); s.soft = .Some(c) }
+    s.into(s.soft, 0, down)
+    s.net(i, 1, 1)
+}
 /// One of the four that are a single drawing.
 fn Stage.stage(mut s: Stage, i: u64, n: Scenery, o: World, now: f64) needs { G, C } {
     s.begin(0.0, 0.0, n.at.w, n.at.h, 1.0)
@@ -276,10 +289,7 @@ fn Stage.stage(mut s: Stage, i: u64, n: Scenery, o: World, now: f64) needs { G, 
     let hole = Area {}
     std.mem.swap(mut hole, mut s.hole)
     let (w, h) = s.size
-    let (across, down) = ((n.at.w.to_i32() + 16) / 4, (n.at.h.to_i32() + 16) / 4)
-    if s.soft is .None { let c = new_canvas(33, 0x881A, across, down, 1, 0x2601); c.and(34, 0x881A); s.soft = .Some(c) }
-    s.into(s.soft, 0, down)
-    s.net(SOFT + i, 1, 1)
+    s.soften(n.at, SOFT + i)
     if i >= TECTONIC {
         let wide = n.at.x > 0.0
         if s.lie is .None { s.lie = .Some(new_canvas(35, 0x8814, if wide { w } else { h }, if wide { 18 } else { 1 }, 1, 0x2600)) }
@@ -560,7 +570,20 @@ fn Stage.painting(mut s: Stage, n: Scenery, o: World, now: f64) needs { G, C } {
     for q in [n.halo, o.low, o.high, o.news, n.shade, n.stops, n.drips] { quad(mut s.v, q) }
     let k = if n.song >= 1.0 && n.stops.w >= 1.0 { 2u64 } else if n.song <= 0.0 && n.stops.w <= 0.0 && bond >= 1.0 { 1 } else if n.song <= 0.0 && n.stops.w <= 0.0 && bond <= 0.0 { 0 } else { 3 }
     G.disable(0x0BE2)
+    if k == 1 {
+        let hole = Area {}
+        std.mem.swap(mut hole, mut s.hole)
+        s.soften(n.at, TOUCH)
+        canvas_end(s.size)
+        std.mem.swap(mut hole, mut s.hole)
+    }
     s.net(PAINT + k + if o.wave || k == 3 { 4 } else { 0 }, 1, 1)
+    if k == 1 {
+        G.enable(0x0BE2)
+        G.blend(1, 0x0303)
+        s.net(YARNS, 1, 7 * 132 - 1)
+        s.net(SPARKS, 1, 30 * 42 * 4 - 1)
+    }
     // Dust in the light
     let g = Quad { x: cells(n.at.w + 80.0, 150.0), y: cells(n.at.h + 32.0, 150.0), z: cells(n.at.w + 80.0, 95.0), w: cells(n.at.h + 32.0, 95.0) }
     let rows = 4.0 * (g.x * g.y + g.z * g.w) - 1.0
