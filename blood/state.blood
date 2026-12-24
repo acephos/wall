@@ -1,0 +1,323 @@
+/// What the wall is at this moment: put together from its news, so that both walls come to the same.
+namespace wall
+
+@derive(Copy) struct Tally { total: i64 = -1, waiting: i64 = 0, ended: i64 = 0 } // chats, those that wait, the end of a job, as they last were
+struct Wall {
+    conf: Conf
+    home: str
+    run: str
+    news: News = News {}
+    far: Far = Far {}
+    me: Player = Player {}
+    look: str
+    play: Play = Play {}  // on the other computer
+    next: str = ""        // the look that comes, and when, by this computer's clock
+    turn: f64 = 0.0
+    bonded: bool = false  // together with the other wall; it may stumble for a moment
+    apart: f64 = 0.0
+    skew: f64 = 0.0       // how far the main wall's clock is ahead of ours
+    // The song, on the main wall
+    hold: bool = false    // it has only stopped for a moment, maybe
+    held: f64 = 0.0
+    loading: bool = false
+    played: str = ""
+    began: f64 = 0.0      // when it would have begun
+    paused: f64 = 0.0     // where it stopped
+    told: f64 = 0.0       // when we last heard when it began
+    told_far: f64 = 0.0   // what the other wall was told of that
+    delay: f64 = 140.0    // from the player to the room
+    heard: f64 = 0.0      // the side wall: when the song began, by the last beat, and when that came
+    heard_at: f64 = 0.0
+    // Its words
+    verse: Verse = Verse {}
+    asked: str = ""
+    kick: f64 = 0.0
+    waiting: bool = false // for the words
+    words_cover: str = ""
+    raw: str = "[]"       // the lines, as the other wall is told
+    // Its cover: both walls load it out of sight, and turn to it at one moment
+    art: str = ""
+    art_at: f64 = 0.0
+    picked: f64 = 0.0
+    art_wait: f64 = 0.0
+    arm: f64 = 0.0
+    forget: f64 = 0.0
+    ready: str = ""       // the one that is loaded here
+    mine: Wave = Wave {}  // the last wave from here
+    seen: Tally = Tally {}
+    fresh: bool = true    // something has changed: the words are laid out anew
+    // Where things stand now, for what is drawn beside the words
+    spot: Spot = Spot {}      // the cover
+    bar: Quad = Quad {}       // the line of the song: where it begins, how far it may swing, how high it is, where it ends
+    eerie: Eerie = Eerie {}   // the time on the wall of eyes
+    aside: Vec<f32> = []      // the words of the song, where a look draws them itself
+    // What moves over
+    dim: Glide = Glide { from: 0.04, to: 0.04 }
+    lift: Glide = Glide {}
+    alone: Glide = Glide {}
+    under: Glide = Glide {}
+    verses: Glide = Glide {}
+    roll: Glide = Glide {}
+    rolled: i64 = -1
+    idle: Glide = Glide { from: 1.0, to: 1.0 }
+    tune: Glide = Glide {}
+    lone: Glide = Glide {}
+    named: Glide = Glide {}
+    cover: Glide = Glide {}
+    clock: Glide = Glide {}
+}
+
+/// The cover: its corner, its side, how round, and how much of it is there.
+@derive(Copy) struct Spot { x: f32 = 84.0, y: f32 = 84.0, side: f32 = 392.0, round: f32 = 10.0, there: f32 = 0.0 }
+struct Eerie { text: str = "", x: f32 = 0.0, y: f32 = 0.0, size: f32 = 1.0, middle: f32 = 0.0, there: f32 = 0.0, offx: f32 = 0.0, offy: f32 = 0.0, homex: f32 = 0.0, homey: f32 = 0.0 }
+
+/// The looks that leave the left side of the tall wall to the time or the song.
+fn Wall.column(w: Wall) -> bool { w.look != "calm" && w.look != "eyes" }
+fn Wall.main(w: Wall) -> bool { !w.conf.side }
+/// A song is on, also while it only halts.
+fn Wall.music(w: Wall) -> bool { w.main() && w.me.there() && (w.me.playing || (w.hold && is_refryt(w.me.bus))) }
+fn Wall.other(w: Wall) -> Option<view Tune> from { w } { if !w.far.linked { return .None }; if w.far.tune is .Some(t) { .Some(t) } else { .None } }
+/// It is shown across both walls.
+fn Wall.duet(w: Wall) -> bool { if w.conf.side { w.far.shown && w.other().is_some() } else { w.music() && w.far.linked && w.far.shown } }
+fn Wall.has_words(w: Wall) -> bool { w.verse.lines.len() > 0 && if w.conf.side { if w.other() is .Some(t) { t.synced } else { false } } else { w.verse.song == w.me.key() } }
+fn Wall.solo(w: Wall) -> bool { w.main() && w.music() && !w.duet() && w.has_words() }
+fn Wall.lit(w: Wall) -> bool { if w.conf.side { w.other().is_some() } else { w.music() } }
+fn Wall.playing(w: Wall) -> bool { if w.other() is .Some(t) { if w.conf.side { return t.playing } }; w.main() && w.me.playing }
+fn Wall.long(w: Wall) -> f64 { if w.conf.side { if w.other() is .Some(t) { t.length } else { 0.0 } } else { w.me.length } }
+fn Wall.is_lake(w: Wall) -> bool { w.look == "mercury" }
+fn Wall.labors(w: Wall) -> Vec<Labor> {
+    let all = w.news.labors.clone()
+    if w.far.linked { for j in w.far.labors { all.push(j.clone()) } }
+    all.sort_by { (a: Labor, b: Labor) -> Ordering => if rank(a.kind) == rank(b.kind) { a.began.cmp(b.began) } else { rank(a.kind).cmp(rank(b.kind)) } }
+    all
+}
+fn Wall.failed(w: Wall) -> str { if !w.news.failed.is_empty() { w.news.failed.clone() } else if w.far.linked { w.far.failed.clone() } else { "" } }
+/// Somebody waits for an answer, on either computer.
+fn Wall.alarm(w: Wall) -> bool { if w.far.waiting > 0 { return true }; for t in w.news.talkers { if t.waiting { return true } }; false }
+/// With a song on and no side wall there is no line for a job, so it stands where a note would.
+fn Wall.note(w: Wall) -> str {
+    if !w.news.note.is_empty() { return w.news.note.clone() }
+    if w.play.state == "waiting" { return "${if w.conf.peer_name.is_empty() { "?" } else { w.conf.peer_name.clone() }} goes into Windows for a game as soon as its work is done" }
+    if w.music() && !w.bonded { let all = w.labors(); if all.len() > 0 && rank(all[0].kind) < 9 { return said_of(all[0]) } }
+    ""
+}
+
+/// Where the song is at `now` (this computer's clock), in ms.
+fn Wall.place(w: Wall, now: f64) -> f64 {
+    let at = if w.conf.side {
+        if w.other() is .Some(t) { if t.playing { now + w.skew - if now - w.heard_at < 2500.0 { w.heard } else { t.began } } else { t.at } } else { 0.0 }
+    } else if w.me.playing { now - w.began } else { w.paused }
+    let long = w.long()
+    std.f64.clamp(at, 0.0, if long > 0.0 { long } else { 1000000000.0 })
+}
+
+/// The song on this computer, or what has changed about it.
+fn Wall.hear_player(mut w: Wall, p: Player, now: f64) {
+    let on = w.music()
+    let was = w.me.playing
+    let at = w.place(now)
+    let new = p.key() != w.me.key()
+    let art = p.art != w.me.art
+    w.me = p.clone()
+    let says = p.when - p.at + w.conf.sync
+    if p.playing {
+        // The player's own place can be a second old; the ear knows better, as long as it is the same song and place
+        if new { w.began = says; w.told = 0.0 }
+        else if !was { w.began = if (p.at - at).abs() < 1500.0 { now - at } else { says } }
+        else if (says - w.began).abs() > 1200.0 && now - w.told > 1500.0 { w.began = says }
+        if !was { w.held = 0.0; w.hold = true }
+        if !was || new { w.played = p.title.clone() }
+    } else {
+        w.paused = if new || (p.at - at).abs() > 1500.0 { p.at } else { at }
+        if was && w.hold { w.loading = false; w.held = now + 180.0 }
+    }
+    w.tell_began()
+    let music = w.music()
+    if music && (new || !on) {
+        if square(p.art) || w.art.is_empty() { w.art_wait = 0.0; w.pick(now) } else { w.art_wait = now + 900.0 }
+        w.kick = now + 40.0 // a skip names the title, the artist and the length one by one
+    } else if music && art {
+        if square(p.art) { w.art_wait = 0.0; w.pick(now) } else if w.art_wait == 0.0 && w.words_cover.is_empty() { w.art_wait = now + 900.0 }
+    }
+    if !music && on { w.forget = now + 15000.0 }
+    w.fresh = true
+}
+fn Wall.tell_began(mut w: Wall) { if (w.began - w.told_far).abs() > 120.0 { w.told_far = std.f64.round(w.began) } }
+
+/// A cover as the player gives it, not a frame of the video.
+fn square(url: str) -> bool { url.starts_with("https://") && !url.contains("i.ytimg.com") && !url.contains("ytimg.com/vi") }
+fn Wall.pick(mut w: Wall, now: f64) {
+    if !w.music() { return }
+    w.forget = 0.0
+    let best = if square(w.me.art) || w.words_cover.is_empty() { w.me.art.clone() } else { w.words_cover.clone() }
+    if best.is_empty() || best == w.art { return }
+    w.art = best
+    w.art_at = 0.0
+    w.picked = now
+    w.arm_art(now)
+}
+/// Names the moment both walls turn to the new cover, once each has it. The other wall is waited for up to 1.5 s, this
+/// one, which has to show it, up to 6.
+fn Wall.arm_art(mut w: Wall, now: f64) {
+    if w.conf.side || w.art_at > 0.0 || w.art.is_empty() { return }
+    let mine = w.ready == w.art
+    let waited = now - w.picked
+    let limit: f64 = if mine { 1500.0 } else { 6000.0 }
+    if (mine && (!w.duet() || w.far.ready == w.art)) || waited >= limit {
+        w.arm = 0.0
+        w.art_at = now + if w.duet() { std.f64.clamp(w.far.ms.to_f64() * 2.0 + 60.0, 100.0, 200.0) } else { 0.0 }
+    } else { w.arm = now + std.f64.max(20.0, limit - waited) }
+}
+
+/// What `wall lyrics` has found.
+fn Wall.hear_words(mut w: Wall, line: str, now: f64) {
+    let v = json(line)
+    if v.kind != 'm' { return }
+    let cover = v.word("cover")
+    w.words_cover = if cover.starts_with("https://") { cover } else { "" }
+    w.waiting = false
+    if v.word("status") == "synced" {
+        let o = std.bytes.Bytes.new()
+        if v.get("lines") is .Some(l) { l.write(mut o) }
+        w.raw = done(o)
+        let key = w.asked.clone()
+        w.verse.take(key, lines_of(v), false)
+    } else { w.raw = "[]"; let key = w.asked.clone(); let plain = v.word("status") == "plain"; w.verse.take(key, if plain { lines_of(v) } else { [] }, plain) } // these stay here: the other wall shows only what is timed
+    if w.art_wait > 0.0 || (!w.words_cover.is_empty() && !square(w.me.art)) { w.art_wait = 0.0; w.pick(now) }
+    w.fresh = true
+}
+
+/// What the other wall says, or `wall listen` of it. Gives a look that was ordered from outside.
+fn Wall.hear_far(mut w: Wall, line: str, now: f64, mut m: Music) -> str {
+    let v = json(line)
+    if v.kind != 'm' { return "" }
+    if v.get("beats") is .Some(b) {
+        w.heard = v.whole("began", 0).to_f64()
+        w.heard_at = now
+        w.delay = v.whole("delay", 140).to_f64()
+        for x in b.all { w.beat(x, mut m) }
+        return ""
+    }
+    if v.get("set_look") is .Some(l) {
+        if w.main() { return l.s.clone() }
+        w.next = l.s.clone()
+        w.turn = v.whole("at", 0).to_f64() - w.skew
+        return ""
+    }
+    if v.get("lyrics") is .Some(l) { w.verse.take(l.word("key"), lines_of(l), false); w.fresh = true; return "" }
+    let f = far_of(v)
+    if f.linked && (f.skew - w.skew).abs() > 3.0 { w.skew = f.skew }
+    if f.linked { w.bonded = true; w.apart = 0.0 } else if w.bonded && w.apart == 0.0 { w.apart = now + 6000.0 }
+    if w.conf.side {
+        if !f.look.is_empty() && f.look != w.look && w.turn == 0.0 { w.next = f.look.clone(); w.turn = now }
+        if f.tune is .Some(t) { if !t.art.is_empty() { w.art = t.art.clone(); w.art_at = if t.art_at > 0.0 { t.art_at - f.skew } else { 0.0 }; w.forget = 0.0 } }
+        else if w.forget == 0.0 && !w.art.is_empty() { w.forget = now + 15000.0 }
+    }
+    w.far = f
+    if w.main() && !w.far.ready.is_empty() { w.arm_art(now) }
+    w.fresh = true
+    ""
+}
+/// One 20 ms of the music. It reaches the room later, by as much as the speaker needs, and a picture is worked out for
+/// the moment it is seen.
+fn Wall.beat(w: Wall, x: Val, mut m: Music) {
+    let list: [f32; 13] = [0.0; 13]
+    let n: u64 = 0
+    for b in x.items("beat") { if n < 13 { list[n] = b.n.to_f32() / 100000.0; n += 1 } }
+    let lag = std.f64.max(85.0, w.delay + if w.conf.side { 0.0 } else { w.conf.sync } - 25.0)
+    m.hear(Beat { at: x.whole("at", 0).to_f64() + lag + 25.0, v: list })
+}
+
+/// What `wall ear` hears: the music itself, when the song began, how long the sound takes. Gives what the other wall is told.
+fn Wall.hear_ear(mut w: Wall, line: str, now: f64, mut m: Music) -> str {
+    let v = json(line)
+    if v.get("beat") is .Some(_) {
+        w.beat(v, mut m)
+        return "{\"beats\":[$line],\"began\":${w.began.to_i64()},\"delay\":${(w.delay + w.conf.sync).to_i64()}}"
+    }
+    if v.get("began") is .Some(b) { w.began = (b.n / 1000).to_f64() + w.conf.sync; w.told = now; w.tell_began() }
+    else if v.get("delay") is .Some(d) { w.delay = (d.n / 1000).to_f64() }
+    ""
+}
+
+/// Of this computer. A chat that ends, one that waits, a job that is over: each sends a wave over both walls, a little
+/// ahead, so that the other one hears of it before it begins.
+fn Wall.hear_news(mut w: Wall, move n: News, now: f64) {
+    let count: i64 = 0
+    for t in n.talkers { if t.waiting { count += 1 } }
+    if w.seen.total >= 0 { if count > w.seen.waiting { w.wave(2, now) } else if n.total < w.seen.total { w.wave(1, now) } }
+    if n.ended != w.seen.ended && n.ended > 0 && now - n.ended.to_f64() < 8000.0 { w.wave(if n.good { 1 } else { 2 }, now) }
+    w.seen = Tally { total: n.total, waiting: count, ended: n.ended }
+    w.news = n
+    w.fresh = true
+}
+fn Wall.wave(mut w: Wall, kind: i64, now: f64) { w.mine = Wave { at: std.f64.round(now + w.skew + 600.0), kind, x: if w.conf.side { 3210.0 } else { 93.0 } } }
+
+/// Another look: both walls turn to it at one moment a little ahead.
+fn Wall.order(mut w: Wall, look: str, now: f64, link: Hand) needs { C } {
+    if look == w.look && w.turn == 0.0 || !is_look(look) { return }
+    let at = now + if w.far.linked { 200.0 } else { 0.0 }
+    w.next = look.clone()
+    w.turn = at
+    link.tell("{\"set_look\":\"$look\",\"at\":${at.to_i64()}}")
+}
+
+/// Everything whose time has come. Gives how long nothing more is due, in ms.
+fn Wall.step(mut w: Wall, now: f64) -> f64 {
+    if w.held > 0.0 && now >= w.held {
+        w.held = 0.0
+        let ended = w.me.length > 0.0 && w.place(now) > w.me.length - 2500.0
+        if !w.loading && (ended || w.me.title != w.played) { w.loading = true; w.held = now + if ended { 2500.0 } else { 8000.0 } } // the next one is about to come
+        else { w.hold = false; w.forget = now + 15000.0 }
+        w.fresh = true
+    }
+    if w.art_wait > 0.0 && now >= w.art_wait { w.art_wait = 0.0; w.pick(now) }
+    if w.arm > 0.0 && now >= w.arm { w.arm = 0.0; w.arm_art(now) }
+    if w.forget > 0.0 && now >= w.forget { w.forget = 0.0; if !w.lit() { w.art = ""; w.art_at = 0.0; w.fresh = true } }
+    if w.apart > 0.0 && now >= w.apart { w.apart = 0.0; w.bonded = false; w.fresh = true }
+    if w.turn > 0.0 && now >= w.turn { w.turn = 0.0; w.look = w.next.clone(); w.fresh = true }
+    let next = 60000.0f64
+    for at in [w.held, w.art_wait, w.arm, w.forget, w.apart, w.turn, w.kick] { if at > 0.0 { next = std.f64.min(next, std.f64.max(0.0, at - now)) } }
+    next
+}
+
+/// Our side of it, for the other wall.
+fn Wall.line(w: Wall, shown: bool) -> str {
+    let news = w.mine
+    let o = std.bytes.Bytes.with_capacity(900)
+    o.push_byte('{')
+    flag(mut o, "shown", shown)
+    num(mut o, "busy", w.news.total)
+    let waiting: i64 = 0
+    for t in w.news.talkers { if t.waiting { waiting += 1 } }
+    num(mut o, "waiting", waiting)
+    text(mut o, "look", if w.conf.side { "" } else { w.look })
+    text(mut o, "ready", if w.conf.side { w.ready } else { "" })
+    raw(mut o, "news", "{\"at\":${news.at.to_i64()},\"kind\":${news.kind},\"x\":${news.x.to_i64()}}")
+    raw(mut o, "jobs", w.news.raw_labors)
+    text(mut o, "failed", w.news.failed)
+    key(mut o, "music")
+    if w.music() {
+        o.push_byte('{')
+        text(mut o, "title", w.me.title)
+        text(mut o, "artist", w.me.artist)
+        text(mut o, "art", w.art)
+        num(mut o, "artAt", w.art_at.to_i64())
+        num(mut o, "length", w.me.length.to_i64())
+        flag(mut o, "playing", w.me.playing)
+        num(mut o, "began", w.told_far.to_i64())
+        num(mut o, "at", if w.me.playing { 0 } else { w.paused.to_i64() })
+        text(mut o, "lyrics", if w.has_words() && !w.verse.plain { "synced" } else { "" })
+        o.push_byte('}')
+    } else { o.push_str("null") }
+    o.push_byte('}')
+    done(o)
+}
+fn Wall.words_line(w: Wall) -> str {
+    let o = std.bytes.Bytes.with_capacity(w.raw.len() + 200)
+    o.push_str("{\"lyrics\":{")
+    text(mut o, "key", w.asked)
+    raw(mut o, "lines", w.raw)
+    o.push_str("}}")
+    done(o)
+}

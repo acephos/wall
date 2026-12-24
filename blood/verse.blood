@@ -1,0 +1,279 @@
+/// The words of a song as they are sung: the line of the moment, large, each of its words lit up when it is due, thrown up
+/// a little and held by the voice.
+namespace wall
+
+struct Uttered { text: str, x: f32 = 0.0, y: f32 = 0.0, wide: f32 = 0.0, at: f64 = 0.0, gap: bool = false }
+/// One line of the song, set: `tall` is one row of it.
+struct Strophe { index: u64, words: Vec<Uttered>, height: f32, tall: f32, rom: str, sized: f32 }
+struct Standing { index: u64, size: Glide, fade: Glide }
+
+struct Verse {
+    song: str = ""           // which song `lines` are of
+    lines: Vec<Line> = []
+    plain: bool = false      // nobody has said when each of them is sung
+    tall: f32 = 100.0        // how high the line of the moment is
+    sets: Vec<Strophe> = []
+    rows: Vec<Standing> = []
+    now: i64 = -2            // the line that is sung
+    shift: Glide = Glide {}
+    shown: Glide = Glide {}
+    filled: Glide = Glide {} // there are words at all
+}
+
+/// How the stage is set up: where, how large, and whether the lines stand in its middle.
+@derive(Copy) struct Boards { x: f32, y: f32, w: f32, h: f32, size: f32 = 98.0, middle: bool = true, soft: bool = false }
+
+fn Verse.take(mut v: Verse, song: str, move lines: Vec<Line>, plain: bool) {
+    v.song = song.clone()
+    v.plain = plain
+    v.lines = lines
+    v.sets.clear()
+    v.rows.clear()
+    v.now = -2
+}
+
+/// The end of a line: as it is told, or when the next begins, or by its length.
+fn Verse.till(v: Verse, i: u64) -> f64 {
+    let l = v.lines[i]
+    let most = if i + 1 < v.lines.len() { v.lines[i + 1].at } else { l.at + 6000 }
+    (if l.end > l.at { std.num.min(l.end, most) } else { std.num.min(most, l.at + 900 + letters(l.text).to_i64() * 130) }).to_f64()
+}
+/// The line that is sung at `at`, -1 before the first.
+fn Verse.current(v: Verse, at: f64) -> i64 {
+    let out: i64 = -1
+    let to = (at + 200.0).to_i64()
+    for i in 0..v.lines.len() { if v.lines[i].at <= to { out = i.to_i64() } else { break } }
+    out
+}
+/// Is one being sung?
+fn Verse.voiced(v: Verse, at: f64) -> bool { if v.plain { return false }; let i = v.current(at); i >= 0 && at < v.till(i.to_u64()) + 350.0 }
+
+fn is_wide_letter(c: u32) -> bool { c >= 0x250 && !(c >= 0x2000 && c < 0x2070) }
+/// Written from right to left.
+fn is_leftward(s: str) -> bool { for c in s.chars() { if c >= 0x590 && c < 0x900 || c >= 0xFB1D && c < 0xFDFF || c >= 0xFE70 && c < 0xFEFF { return true }; if c >= 'A' && c < 0x590 { return false } }; false }
+
+/// Its words, each with the moment it begins; without those, by their length.
+fn Verse.spoken(v: Verse, i: u64) -> Vec<Uttered> {
+    let l = v.lines[i]
+    let b: [u8] = l.text
+    let all = std.num.max(1, letters(l.text)).to_f64()
+    let spaced = l.text.contains(" ") || letters(l.text) < 13
+    let span = v.till(i) - l.at.to_f64()
+    let out: Vec<Uttered> = []
+    let (at, n): (u64, u64) = (0, 0) // in bytes, and in letters
+    while at < b.len() {
+        let from = at
+        let first = n
+        let stop = at
+        let gap = false
+        let taken: u64 = 0
+        while at < b.len() {
+            if spaced && b[at] == ' ' { gap = true; at += 1; n += 1; if at < b.len() && b[at] != ' ' { break }; continue }
+            if !spaced && taken == 2 { break }
+            at += 1
+            while at < b.len() && (b[at] & 0xC0) == 0x80 { at += 1 }
+            n += 1
+            taken += 1
+            stop = at
+        }
+        let begins = l.at.to_f64() + span * 0.92 * first.to_f64() / all
+        for m in l.words { if m.1 <= first.to_i64() { begins = m.0.to_f64() } else { break } }
+        if stop > from { out.push(Uttered { text: l.text[from..stop].clone(), at: begins, gap }) }
+    }
+    out
+}
+
+fn sung_type(b: Boards, wide: bool) -> Type { Type { size: if b.soft { std.f32.round(b.size * 0.86) } else { b.size }, face: if b.soft { STRONG } else { HEAVY_ }, apart: if b.soft { -1.5 } else if wide { 0.0 } else { -2.5 * b.size / 98.0 } } }
+
+/// Sets a line: its words in rows, in the middle or from the left.
+fn Verse.strophe(v: Verse, i: u64, b: Boards, mut s: Sheet) -> Strophe needs { G, P } {
+    let words = v.spoken(i)
+    let l = v.lines[i]
+    let wide = false
+    for c in l.text.chars() { if is_wide_letter(c) { wide = true } }
+    let t = sung_type(b, wide)
+    let part = b.size / 98.0
+    let room = if b.middle { std.f32.min(b.w, 1740.0) } else { b.w }
+    let tall = 0.0f32
+    let x = 0.0f32
+    let row: u64 = 0
+    let begins: Vec<u64> = [0]
+    let long: Vec<f32> = []
+    for k in 0..words.len() {
+        let a = s.letters.set(words[k].text, t)
+        words[k].wide = a.wide
+        tall = std.f32.max(tall, a.tall * 1.04)
+        if x > 0.0 && x + a.wide > room { long.push(x - 25.0 * part); begins.push(k); row += 1; x = 0.0 }
+        words[k].x = x
+        words[k].y = row.to_f32()
+        x += a.wide + if words[k].gap { 25.0 * part } else { 0.0 }
+    }
+    if words.len() > 0 { long.push(x - if words[words.len() - 1].gap { 25.0 * part } else { 0.0 }) }
+    let left = is_leftward(l.text)
+    for k in 0..words.len() {
+        let r = words[k].y.to_u64()
+        let from = if b.middle { (b.w - long[r]) / 2.0 } else { 0.0 }
+        words[k].x = from + if left { long[r] - words[k].x - words[k].wide } else { words[k].x }
+        words[k].y = words[k].y * tall
+    }
+    let height = tall * (row + 1).to_f32()
+    if !l.rom.is_empty() { height += 4.0 + s.letters.set(l.rom, rom_type(b)).tall }
+    Strophe { index: i, words, height, tall, rom: l.rom.clone(), sized: b.size }
+}
+fn rom_type(b: Boards) -> Type { Type { size: std.f32.round(44.0 * b.size / 98.0), face: PLAIN, room: b.w, lines: 3, lean: if b.middle { 1 } else { 0 } } }
+
+fn Verse.seat(mut v: Verse, i: u64, b: Boards, mut s: Sheet) -> u64 needs { G, P } {
+    for k in 0..v.sets.len() { if v.sets[k].index == i { return k } }
+    let one = v.strophe(i, b, mut s)
+    if v.sets.len() > 11 { without(mut v.sets, 0) }
+    v.sets.push(one)
+    v.sets.len() - 1
+}
+
+/// Puts the lines around the one of the moment. `at` is the song's place in ms, `voice` how hard is sung.
+fn Verse.put(mut v: Verse, mut s: Sheet, b: Boards, at: f64, long: f64, playing: bool, voice: f32, on: bool, hues: Hues) needs { G, P } {
+    let there = v.lines.len() > 0
+    v.shown.go(if on { 1.0 } else { 0.0 }, s.now, 280.0)
+    v.filled.go(if there { 1.0 } else { 0.0 }, s.now, 280.0)
+    let all = s.value(v.shown) * s.value(v.filled)
+    if all < 0.01 || !there { return }
+    if v.plain { v.stroll(mut s, b, at, long, playing, all, hues); return }
+    if v.sets.len() > 0 && v.sets[0].sized != b.size { v.sets.clear() }
+    let gap = if b.middle { 118.0f32 } else { std.f32.round(44.0 * b.size / 98.0) }
+    let now = v.current(at)
+    let mid = std.num.max(now, 0).to_u64()
+    let first = if mid > 2 { mid - 2 } else { 0 }
+    let last = std.num.min(v.lines.len(), mid + if b.middle { 2 } else { 6 })
+    // The heights first: where a line stands depends on those before it
+    let high: Vec<f32> = []
+    for i in first..last { let k = v.seat(i, b, mut s); high.push(v.sets[k].height) }
+    if now != v.now {
+        let was = std.num.max(v.now, 0).to_u64()
+        if v.now >= -1 && was != mid {
+            // The column glides on to the new line
+            let (a, z) = if was < mid { (was, mid) } else { (mid, was) }
+            let far = 0.0f32
+            if z - a <= 2 && a >= first && z < last { for i in a..z { far += (high[i - first] + high[i - first + 1]) / 2.0 + gap } } else { far = 300.0 }
+            let from = v.shift.value(s.now) + if was < mid { far } else { -far }
+            v.shift = Glide { from, to: 0.0, at: s.now, long: 290.0, curve: QUICK }
+        }
+        v.now = now
+    }
+    v.tall = high[mid - first]
+    let slide = s.value(v.shift)
+    let u = s.unit
+    let hold = (s.top, s.end)
+    s.top = b.y * u
+    s.end = (b.y + b.h) * u
+    // From the line of the moment up, and then down
+    let seat = b.h * 0.5 - high[mid - first] * 0.5
+    for i in first..mid { seat -= high[i - first] + gap }
+    for i in first..last {
+        let k = v.seat(i, b, mut s)
+        let h = high[i - first]
+        let is = i.to_i64() == now
+        let centre = seat + h / 2.0
+        let edge = std.f32.clamp(std.f32.min(centre / 110.0, (b.h - centre) / if b.middle { 40.0 } else { 110.0 }), 0.0, 1.0)
+        let fade = edge * if is { if b.soft { 0.86 } else { 1.0 } } else if i.to_i64() == now + 1 { if b.soft { 0.34 } else if b.middle { 0.85 } else { 0.5 } } else if i.to_i64() < now { if b.soft { 0.14 } else { 0.2 } } else if b.soft { 0.20 } else { 0.32 }
+        let size: f32 = if is { 1.0 } else if b.middle { 0.5 } else { 0.62 }
+        let r: Option<u64> = .None
+        for n in 0..v.rows.len() { if v.rows[n].index == i { r = .Some(n) } }
+        if r is .None {
+            let one = Standing { index: i, size: stand(if v.rows.is_empty() { size } else if b.middle { 0.5 } else { 0.62 }), fade: stand(0.0) }
+            one.size.curve = QUICK
+            v.rows.push(one)
+            r = .Some(v.rows.len() - 1)
+        }
+        let n = r ?? 0
+        v.rows[n].size.go(size, s.now, 290.0)
+        v.rows[n].fade.go(fade, s.now, 220.0)
+        let grown = s.value(v.rows[n].size)
+        let bright = s.value(v.rows[n].fade) * all
+        if bright > 0.004 {
+            // Around which point it grows
+            let ox = (b.x + if b.middle { b.w * 0.5 } else { 0.0 }) * u
+            let oy = (b.y + seat + slide + if !b.middle { h * 0.5 } else if i.to_i64() > now { 0.0 } else if i.to_i64() < now { h } else { h * 0.5 }) * u
+            let wide = false
+            for c in v.lines[i].text.chars() { if is_wide_letter(c) { wide = true } }
+            let t = sung_type(b, wide)
+            let voiced = is && at < v.till(i) + 350.0
+            let many = v.sets[k].words.len()
+            for w in 0..many {
+                let a = s.letters.set(v.sets[k].words[w].text, t)
+                let begun = v.sets[k].words[w].at - 40.0
+                let done = if w + 1 < many { v.sets[k].words[w + 1].at - 40.0 } else { v.till(i) + 350.0 }
+                // Thrown up as it is sung, and held up by the voice
+                let up = 0.0f32
+                let hot = 0.0f32
+                let lit = 1.0f32
+                if is {
+                    let since = (at - begun).to_f32()
+                    let after = (at - done).to_f32()
+                    lit = if b.soft { 0.34 + 0.56 * std.f32.clamp(since / 60.0, 0.0, 1.0) } else { 0.42 + 0.58 * std.f32.clamp(since / 60.0, 0.0, 1.0) }
+                    if since > 0.0 {
+                        up = out_cubic(since / 60.0) * (1.0 - out_cubic(after / 240.0))
+                        hot = std.f32.clamp(since / 50.0, 0.0, 1.0) * (1.0 - std.f32.clamp(after / 260.0, 0.0, 1.0))
+                    }
+                    if playing { s.next = s.now }
+                } else if b.soft { lit = 0.9 }
+                let sing = if voiced && at >= begun && at < done { voice } else { 0.0 }
+                let kx = 1.0 + 0.05 * up + 0.06 * sing
+                let ky = 1.0 + 0.05 * up + 0.20 * sing
+                let x = (b.x + v.sets[k].words[w].x) * u
+                let y = (b.y + seat + slide + v.sets[k].words[w].y) * u
+                let px = x + a.wide * u * 0.5
+                let py = y + v.sets[k].tall * u * 0.8
+                let left = px + (x + a.left.to_f32() - px) * kx
+                let top = py + (y + a.up.to_f32() - py) * ky - (7.0 * up + 10.0 * sing) * u
+                let still = grown == 1.0 && kx == 1.0 && ky == 1.0
+                let fx = ox + (left - ox) * grown
+                let fy = oy + (top - oy) * grown
+                s.box(if still { std.f32.round(fx) } else { fx }, if still { std.f32.round(fy) } else { fy }, a.w.to_f32() * kx * grown, a.h.to_f32() * ky * grown
+                    (a.x.to_f32(), a.y.to_f32(), a.w.to_f32(), a.h.to_f32()), mix_ink(hues.bright, hues.hot, hot), bright * lit, (0.0, 0.0, 0.0, 0.0))
+            }
+            if !v.sets[k].rom.is_empty() {
+                let a = s.letters.set(v.sets[k].rom, rom_type(b))
+                let x = b.x * u + a.left.to_f32()
+                let y = (b.y + seat + slide + h - a.tall) * u + a.up.to_f32()
+                s.box(ox + (x - ox) * grown, oy + (y - oy) * grown, a.w.to_f32() * grown, a.h.to_f32() * grown, (a.x.to_f32(), a.y.to_f32(), a.w.to_f32(), a.h.to_f32()), hues.ink, bright * 0.7, (0.0, 0.0, 0.0, 0.0))
+            }
+        }
+        seat += h + gap
+    }
+    // Lines that are far away by now are let go
+    let n: u64 = 0
+    while n < v.rows.len() { if v.rows[n].index + 1 < first || v.rows[n].index > last { without(mut v.rows, n) } else { n += 1 } }
+    s.top = hold.0
+    s.end = hold.1
+    // The next line, or word, comes by itself
+    if playing {
+        let next = if now + 1 < v.lines.len().to_i64() { v.lines[(now + 1).to_u64()].at.to_f64() - 200.0 } else { at + 1000.0 }
+        s.until(s.now + std.f64.max(0.0, next - at))
+    }
+}
+/// Not timed: evenly through them over the song.
+fn Verse.stroll(v: Verse, mut s: Sheet, b: Boards, at: f64, long: f64, playing: bool, all: f32, hues: Hues) needs { G, P } {
+    let t = Type { size: 50.0, face: HEAVY_, apart: -1.0, room: b.w, lines: 6, step: 1.04 }
+    let small = Type { size: 28.0, face: PLAIN, room: b.w, lines: 3 }
+    let high: Vec<f32> = []
+    let sum = 0.0f32
+    for l in v.lines { let a = s.letters.set(l.text, t).tall + if l.rom.is_empty() { 0.0 } else { 4.0 + s.letters.set(l.rom, small).tall }; high.push(a); sum += a + 18.0 }
+    let spare = std.f32.max(0.0, sum - b.h * 0.6)
+    let y = b.y + b.h * 0.3 - if long > 0.0 { spare * std.f64.min(1.0, at / long).to_f32() } else { 0.0 }
+    if playing && spare > 0.0 { s.until(s.now + 60.0) }
+    let hold = (s.top, s.end)
+    s.top = b.y * s.unit
+    s.end = (b.y + b.h) * s.unit
+    for i in 0..high.len() {
+        let seat = y + high[i] / 2.0 - b.y
+        let edge = std.f32.clamp(std.f32.min(seat / 110.0, (b.h - seat) / 110.0), 0.0, 1.0) * 0.85 * all
+        if edge > 0.0 {
+            let l = s.say(v.lines[i].text, t, b.x, y, 0, hues.bright, edge)
+            if !v.lines[i].rom.is_empty() { s.say(v.lines[i].rom, small, b.x, y + l.tall + 4.0, 0, hues.ink, edge * 0.7); () }
+        }
+        y += high[i] + 18.0
+    }
+    s.top = hold.0
+    s.end = hold.1
+}
+fn out_cubic(t: f32) -> f32 { let l = 1.0 - std.f32.clamp(t, 0.0, 1.0); 1.0 - l * l * l }

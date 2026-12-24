@@ -25,6 +25,7 @@ shareable extern service C {
     fn pread(fd: i32, mut buf: [u8], at: i64) -> i64 = "pread"
     fn write(fd: i32, buf: [u8]) -> i64 = "write"
     fn poll(mut fds: Fds, n: u64, ms: i32) -> i32 = "poll"
+    fn ppoll(mut fds: Fds, n: u64, longest: Time, mask: u64) -> i32 = "ppoll"
     fn stat(@ptr path: [u8], mut out: Stat) -> i32 = "stat"
     fn statvfs(@ptr path: [u8], mut out: Space) -> i32 = "statvfs"
     fn rename(@ptr from: [u8], @ptr to: [u8]) -> i32 = "rename"

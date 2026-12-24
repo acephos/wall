@@ -1,0 +1,70 @@
+/// Colors: what a cover says to the wall.
+namespace wall
+
+// The two colors of the cover that say most, unlike each other, as light: the lake and its sky take them
+fn look_at(c: [u8], u: f32, v: f32) -> [f32; 3] { // the cover's light at a place, between its points
+    let (x, y) = (u * 64.0 - 0.5, v * 64.0 - 0.5)
+    let k = (y.to_u64() * 64 + x.to_u64()) * 4
+    let (a, b) = (x % 1.0, y % 1.0)
+    let out: [f32; 3] = [0.0; 3]
+    if k + 264 > c.len() { return out }
+    for i in 0..3u64 { out[i] = ((c[k + i].to_f32() * (1.0 - a) + c[k + 4 + i].to_f32() * a) * (1.0 - b) + (c[k + 256 + i].to_f32() * (1.0 - a) + c[k + 260 + i].to_f32() * a) * b) / 255.0 }
+    out
+}
+fn fullest(c: [f32; 3]) -> f32 { std.f32.max(c[0], std.f32.max(c[1], c[2])) }
+fn emptiest(c: [f32; 3]) -> f32 { std.f32.min(c[0], std.f32.min(c[1], c[2])) }
+fn bright(c: [f32; 3]) -> f32 { c[0] * 0.30 + c[1] * 0.59 + c[2] * 0.11 }
+fn toward(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] { [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k] }
+fn add(a: [f32; 3], k: f32, b: [f32; 3], l: f32) -> [f32; 3] { [a[0] * k + b[0] * l, a[1] * k + b[1] * l, a[2] * k + b[2] * l] }
+fn off_from(a: [f32; 3], b: [f32; 3]) -> f32 { let d = add(a, 1.0, b, -1.0); (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() }
+fn vivid(c: [f32; 3]) -> [f32; 3] {
+    let l = bright(c)
+    let out = c
+    for i in 0..3u64 { out[i] = std.f32.max(0.0, l + (c[i] - l) * 1.9) }
+    let m = fullest(out)
+    if m <= 0.02 { return [0.5, 0.5, 0.5] }
+    toward([0.02, 0.02, 0.02], [out[0] / m, out[1] / m, out[2] / m], 0.96)
+}
+fn soft_step(a: f32, b: f32, x: f32) -> f32 { let k = std.f32.clamp((x - a) / (b - a), 0.0, 1.0); k * k * (3.0 - 2.0 * k) }
+fn lake_light(cover: [u8], tint: f32, alarm: f32) -> ([f32; 3], [f32; 3]) {
+    let a: [f32; 3] = [0.10, 0.78, 1.0] // with no cover: cyan, and blue above it
+    let b: [f32; 3] = [0.34, 0.40, 1.0]
+    if tint > 0.0 {
+        let c: [[f32; 3]; 12] = [[0.0; 3]; 12]
+        let best: u64 = 0
+        let top: f32 = -1.0
+        for i in 0..12u64 {
+            c[i] = look_at(cover, 0.14 + 0.24 * (i % 4).to_f32(), 0.18 + 0.32 * (i / 4).to_f32())
+            let s = (fullest(c[i]) - emptiest(c[i])) * (0.4 + fullest(c[i]))
+            if s > top { top = s; best = i }
+        }
+        let one = vivid(c[best])
+        let next = best
+        top = -1.0
+        for i in 0..12u64 { let s = off_from(vivid(c[i]), one) * (fullest(c[i]) - emptiest(c[i]) + 0.03); if s > top { top = s; next = i } }
+        let two = vivid(c[next])
+        if off_from(one, two) < 0.45 { two = toward(one, [one[2], one[0], one[1]], 0.45) } // a cover of one color: its neighbor
+        let color = soft_step(0.02, 0.10, fullest(c[best]) - emptiest(c[best])) // or of none
+        a = toward(a, toward([0.75, 0.85, 1.0], one, color), tint)
+        b = toward(b, toward([0.45, 0.55, 0.85], two, color), tint)
+    }
+    a = toward(a, [1.0, 0.12, 0.10], alarm * 0.8)
+    ([a[0] * a[0], a[1] * a[1], a[2] * a[2]], [b[0] * b[0], b[1] * b[1], b[2] * b[2]])
+}
+
+/// The strongest color of the cover, as bright as `peak`, and how much of it there is.
+fn strongest(cover: [u8], floor: f32, peak: f32, tint: f32) -> Quad {
+    if tint <= 0.001 { return Quad {} }
+    let best: [f32; 3] = [0.0; 3]
+    let top: f32 = -1.0
+    for at in [(0.5f32, 0.5f32), (0.25, 0.30), (0.75, 0.30), (0.28, 0.72), (0.72, 0.72)] {
+        let c = look_at(cover, at.0, at.1)
+        let s = (fullest(c) - emptiest(c)) / std.f32.max(fullest(c), 0.001) * (0.35 + 0.65 * fullest(c))
+        if s > top { top = s; best = c }
+    }
+    let l = best[0] * 0.299 + best[1] * 0.587 + best[2] * 0.114
+    for i in 0..3u64 { best[i] = std.f32.max(floor, l + (best[i] - l) * 1.65) }
+    let m = fullest(best)
+    if m <= 0.08 { return Quad {} }
+    Quad { x: best[0] * peak / m, y: best[1] * peak / m, z: best[2] * peak / m, w: tint * 0.92 }
+}

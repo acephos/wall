@@ -1,11 +1,11 @@
 /// What the wall says to the desktop, and hears from it: Wayland's messages,
 /// written straight into its socket. Only what one picture on one monitor needs.
-namespace paint
+namespace wall
 
 struct Monitor { id: u32, name: str }
 /// `mark` is written on the picture itself: the driver now and then throws one away and makes another at the same
 /// address, and that one must not pass for the old one, which would then be shown again and again.
-struct Picture { bo: u64, id: u32, mark: u64, last: u64 }
+struct Picture { bo: u64, id: u32, mark: u64, last: u64, held: bool = false } // held: the desktop has it
 
 struct Desk {
     fd: i32
@@ -32,7 +32,8 @@ struct Desk {
     freed: Vec<u64>    // pictures it does not need any longer
     size: (i32, i32)
     ready: bool = false
-    over: bool = false
+    gone: bool = false // the desktop has taken our place away
+    over: bool = false // or all of it
     why: str = ""
     shown: i64 = 0     // when the last picture came on, in ns
     beat: i64 = 8333333 // how long the monitor shows one, in ns
@@ -42,7 +43,7 @@ fn put32(mut v: Vec<u8>, x: u32) { for i in 0..4u32 { v.push(((x >> (i * 8)) & 2
 fn put64(mut v: Vec<u8>, x: u64) { put32(mut v, (x & 0xffffffff).to_u32()); put32(mut v, (x >> 32).to_u32()) }
 /// A text as C wants it: with a nought behind it.
 fn put_word(mut v: Vec<u8>, s: str) { for i in 0..s.len() { v.push(s.byte(i)) }; v.push(0) }
-fn put_text(mut v: Vec<u8>, s: str) {
+fn put_string(mut v: Vec<u8>, s: str) {
     put32(mut v, (s.len() + 1).to_u32())
     put_word(mut v, s)
     while v.len() % 4 != 0 { v.push(0) }
@@ -90,9 +91,10 @@ fn Desk.send_with(mut d: Desk, file: i32) needs { G } {
     d.out.clear()
 }
 
-fn new_desk() -> Option<Desk> needs { G, std.sys.Env } {
+fn new_desk(run: str) -> Option<Desk> needs { G, C } {
     let fd = G.socket(1, 0x80001, 0)
-    let path = "${std.os.env("XDG_RUNTIME_DIR") ?? "/run/user/1000"}/${std.os.env("WAYLAND_DISPLAY") ?? "wayland-1"}"
+    let name = env("WAYLAND_DISPLAY")
+    let path = "$run/${if name.is_empty() { "wayland-1" } else { name }}"
     let to: Vec<u8> = [1, 0]
     put_word(mut to, path)
     if G.connect(fd, to, to.len().to_u32()) != 0 { return .None }
@@ -117,7 +119,7 @@ fn Desk.bind(mut d: Desk, name: u32, kind: str, version: u32) -> u32 {
     let id = d.id()
     let v: Vec<u8> = []
     put32(mut v, name)
-    put_text(mut v, kind)
+    put_string(mut v, kind)
     put32(mut v, version)
     put32(mut v, id)
     put32(mut d.out, d.registry)
@@ -151,8 +153,9 @@ fn Desk.take(mut d: Desk, from: u32, what: u32, v: [u8]) {
         if what == 0 {
             let kind = text_at(v, 4)
             let name = at32(v, 0)
+            let newest = if v.len() >= 4 { at32(v, v.len() - 4) } else { 1 }
             if kind == "wl_compositor" { d.compositor = d.bind(name, kind, 4) }
-            else if kind == "zwlr_layer_shell_v1" { d.layers = d.bind(name, kind, 1) }
+            else if kind == "zwlr_layer_shell_v1" { d.layers = d.bind(name, kind, std.num.min(newest, 3)) }
             else if kind == "zwp_linux_dmabuf_v1" { d.dmabuf = d.bind(name, kind, 3) }
             else if kind == "wp_presentation" { d.times = d.bind(name, kind, 1) }
             else if kind == "wl_output" { let id = d.bind(name, kind, 4); d.monitors.push(Monitor { id, name: "" }) }
@@ -169,10 +172,10 @@ fn Desk.take(mut d: Desk, from: u32, what: u32, v: [u8]) {
             let layer = d.layer
             d.say(layer, 6, [at32(v, 0)])
             d.ready = true
-        } else { d.over = true }
+        } else { d.gone = true }
     } else {
         for i in 0..d.monitors.len() { if d.monitors[i].id == from { if what == 4 { d.monitors[i].name = text_at(v, 0) }; return } }
-        for i in 0..d.pictures.len() { if d.pictures[i].id == from { if what == 0 { let bo = d.pictures[i].bo; d.freed.push(bo) }; return } }
+        for i in 0..d.pictures.len() { if d.pictures[i].id == from { if what == 0 { d.let_go(i) }; return } }
         // What is left is news of a picture: when it came on, and how long one stays
         if what == 1 && v.len() == 28 {
             d.shown = at32(v, 4).to_i64() * 1000000000 + at32(v, 8).to_i64()
@@ -181,20 +184,25 @@ fn Desk.take(mut d: Desk, from: u32, what: u32, v: [u8]) {
     }
 }
 
-/// A picture as large as the monitor, in front of the windows, that nothing can be typed or clicked into.
+fn Desk.let_go(mut d: Desk, i: u64) { if d.pictures[i].held { d.pictures[i].held = false; let bo = d.pictures[i].bo; d.freed.push(bo) } }
+
+/// Room for a picture as large as the monitor, over the desktop and its bar, that nothing can be typed or clicked into.
 fn Desk.cover(mut d: Desk, monitor: str) -> bool needs { G } {
     let on: u32 = 0
     for m in d.monitors { if m.name == monitor { on = m.id } }
     if on == 0 || d.compositor == 0 || d.layers == 0 || d.dmabuf == 0 || d.times == 0 { return false }
+    d.ready = false
+    d.gone = false
     d.surface = d.id()
     d.say(d.compositor, 0, [d.surface])
     let nothing = d.id()
     d.say(d.compositor, 1, [nothing])
     d.say(d.surface, 5, [nothing])
+    d.say(nothing, 0, [])
     d.layer = d.id()
     let v: Vec<u8> = []
     for x in [d.layer, d.surface, on, 2u32] { put32(mut v, x) }
-    put_text(mut v, "acephos-wall-picture")
+    put_string(mut v, "acephos-wall")
     put32(mut d.out, d.layers)
     put32(mut d.out, (8 + v.len()).to_u32() << 16)
     for b in v { d.out.push(b) }
@@ -202,24 +210,40 @@ fn Desk.cover(mut d: Desk, monitor: str) -> bool needs { G } {
     d.say(d.layer, 2, [0xffffffffu32]) // over the bar's place too
     d.say(d.surface, 6, [])
     d.send()
-    while !d.ready && !d.over { d.listen() }
-    if d.over { return false }
+    while !d.ready && !d.over && !d.gone { d.listen() }
+    if d.over || d.gone { return false }
     let whole = d.id()
     let (w, h) = d.size
     d.say(d.compositor, 1, [whole])
     d.say(whole, 1, [0u32, 0, w.to_u32(), h.to_u32()])
     d.say(d.surface, 4, [whole])
+    d.say(whole, 0, [])
     true
 }
+/// Out of sight: every picture is ours again.
+fn Desk.leave(mut d: Desk) needs { G } {
+    if d.surface == 0 { return }
+    d.say(d.layer, 7, [])
+    d.say(d.surface, 0, [])
+    d.surface = 0
+    d.layer = 0
+    d.settle()
+    for i in 0..d.pictures.len() { d.let_go(i) }
+}
+/// In front of what has come onto its layer since: up to the next one and back.
+fn Desk.rise(mut d: Desk) needs { G } {
+    for to in [3u32, 2] { d.say(d.layer, 8, [to]); d.say(d.surface, 6, []) }
+    d.send()
+}
 
-/// Hands over the picture in `bo`; `part` is what changed in it.
-fn Desk.show(mut d: Desk, bo: u64, part: (i32, i32, i32, i32)) needs { G } {
+/// Hands over the picture in `bo`; `parts` are what changed in it.
+fn Desk.show(mut d: Desk, bo: u64, parts: [Area]) needs { G } {
     let id: u32 = 0
     let mark = G.gbm_marked(bo)
     d.count += 1
     let i: u64 = 0
     while i < d.pictures.len() {
-        if mark != 0 && d.pictures[i].mark == mark { id = d.pictures[i].id; d.pictures[i].last = d.count }
+        if mark != 0 && d.pictures[i].mark == mark { id = d.pictures[i].id; d.pictures[i].last = d.count; d.pictures[i].held = true }
         else if d.pictures[i].bo == bo || d.pictures[i].last + 120 < d.count { // gone, or not needed for seconds
             let old = d.pictures[i].id
             d.say(old, 0, [])
@@ -254,13 +278,12 @@ fn Desk.show(mut d: Desk, bo: u64, part: (i32, i32, i32, i32)) needs { G } {
         d.say(pack, 0, [])
         d.marks += 1
         G.gbm_mark(bo, d.marks, 0)
-        d.pictures.push(Picture { bo, id, mark: d.marks, last: d.count })
+        d.pictures.push(Picture { bo, id, mark: d.marks, last: d.count, held: true })
     }
     let told = d.id()
     d.say(d.times, 1, [d.surface, told])
     d.say(d.surface, 1, [id, 0u32, 0])
-    let (x, y, pw, ph) = part
-    d.say(d.surface, 9, [x.to_u32(), y.to_u32(), pw.to_u32(), ph.to_u32()])
+    for a in parts { if !a.none() { d.say(d.surface, 9, [a.x.to_u32(), a.y.to_u32(), a.w.to_u32(), a.h.to_u32()]) } }
     d.say(d.surface, 6, [])
     d.send()
 }

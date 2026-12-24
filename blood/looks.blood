@@ -1,0 +1,467 @@
+/// The looks that fill the whole screen: each is one drawing, or a few over each other, worked out from what the world is
+/// at a moment. The numbers a drawing reads lie in one block, in the order its text in drawings/ names them.
+namespace wall
+
+const HEAD: str = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+// A net of points for a drawing that moves them: how many columns and rows it has is all that has to be told
+const NET: str = "uniform ivec2 mesh;\n#define qt_MultiTexCoord0 (vec2(gl_VertexID % (mesh.x + 1), gl_VertexID / (mesh.x + 1)) / vec2(mesh))\n#define qt_Vertex vec4(qt_MultiTexCoord0 * size, 0.0, 1.0)\n"
+// One box, in parts of the screen from its top left; `up` is -1 into a picture that is read from its top
+const BOX: str = "uniform vec4 box; uniform float up; out vec2 qt_TexCoord0;\nvoid main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw; qt_TexCoord0 = c; gl_Position = vec4(p.x * 2.0 - 1.0, (1.0 - p.y * 2.0) * up, 0.0, 1.0); }\n"
+
+const CLOCKWORK: u64 = 0
+const PRISM: u64 = 1
+const TECTONIC: u64 = 2
+const SYNAPSE: u64 = 3
+const LINE: u64 = 4
+const LAND: u64 = 5
+const SHORE: u64 = 6
+const LAKE: u64 = 7
+const FALL: u64 = 8
+const MOUTH: u64 = 9
+const SPRAY: u64 = 10
+const FISH: u64 = 11
+const LEAP: u64 = 12
+const EYES: u64 = 13
+const BUGS: u64 = 14
+const DIGITS: u64 = 15
+const DUST: u64 = 16
+const PAINT: u64 = 17 // eight of them: alone, joined, a song, all at once; then each with a wave
+const ARCADE: u64 = 25
+const PORTAL: u64 = 26
+const TURNING: u64 = 27
+const MANY: u64 = 28
+
+fn recipe(i: u64) -> (str, str) {
+    if i < LINE { return (BOX, "$STAGE_GLSL${if i == CLOCKWORK { CLOCKWORK_FRAG } else if i == PRISM { PRISM_FRAG } else if i == TECTONIC { TECTONIC_FRAG } else { SYNAPSE_FRAG }}") }
+    if i == LINE { return (BOX, LINE_FRAG) }
+    if i <= MOUTH {
+        let what = if i == LAND { "#define LAND\n" } else if i == SHORE { "#define LAKE\n#define LAND\n" } else if i == LAKE { "#define LAKE\n" } else if i == FALL { "#define LAND\n#define FALL\n" } else { "#define LAKE\n#define LAND\n#define FALL\n" }
+        return ("$NET$SCENE_GLSL$AURORA_GLSL$SCENE_VERT", "$SCENE_GLSL$what$VIEW_FRAG")
+    }
+    if i == SPRAY { return ("$NET$SCENE_GLSL$SPLASH_GLSL$SPRAY_VERT", SPRAY_FRAG) }
+    if i == FISH { return ("$NET$SCENE_GLSL$FISH_VERT", "$SCENE_GLSL$FISH_FRAG") }
+    if i == LEAP { return ("$NET$SCENE_GLSL$LEAP_VERT", SPRAY_FRAG) }
+    if i == EYES { return ("$NET$EYES_GLSL$EYES_VERT", "$EYES_GLSL$EYES_FRAG") }
+    if i == BUGS { return ("$NET$EYES_GLSL$BUGS_VERT", "$EYES_GLSL$BUGS_FRAG") }
+    if i == DIGITS { return ("$NET$EYES_GLSL$CLOCK_VERT", "$EYES_GLSL$CLOCK_FRAG") }
+    if i == DUST { return ("$NET$DUST_VERT", DUST_FRAG) }
+    if i < ARCADE {
+        let k = i - PAINT
+        let what = "#define MODE_${if k % 4 == 0 { "ALONE" } else if k % 4 == 1 { "JOINED" } else if k % 4 == 2 { "SONG" } else { "FULL" }}\n${if k > 3 { "#define HAS_WAVE\n" } else { "" }}"
+        return ("$NET$what$WORLD_GLSL$WORLD_VERT", "$what$WORLD_GLSL$WORLD_FRAG")
+    }
+    if i == ARCADE { return (BOX, "$ARCADE_GLSL$ARCADE_FRAG") }
+    (BOX, "${if i == TURNING { "#define TURN\n" } else { "" }}$ARCADE_GLSL$PORTAL_FRAG")
+}
+
+@derive(Copy) struct Prog { p: u32 = 0, mesh: i32 = -1, box: i32 = -1, up: i32 = -1 }
+struct Mesh { cols: i32, rows: i32, buffer: u32, many: i32 }
+
+/// A picture a look is made with: where it is kept on the chip, and how it is read: 1 point by point, 2 with smaller ones
+/// of itself, 4 over and over again.
+struct Plate { name: str, unit: u32, how: u8, w: i32 = 0, h: i32 = 0, sheet: u32 = 0 }
+
+/// A picture we draw ourselves, to draw with.
+struct Canvas { frame: u32, sheet: u32, w: i32, h: i32 }
+fn new_canvas(unit: u32, w: i32, h: i32, levels: i32, way: i32) -> Canvas needs { G } {
+    G.unit(0x84C0 + unit)
+    let sheet = texture_of(levels, 0x8058, w, h, way)
+    let f = Id {}
+    G.frames(1, mut f)
+    G.bind_frame(0x8D40, f.v)
+    G.frame_texture(0x8D40, 0x8CE0, 0x0DE1, sheet, 0)
+    G.clear_color(0.0, 0.0, 0.0, 0.0)
+    G.clear(0x4000)
+    G.bind_frame(0x8D40, 0)
+    Canvas { frame: f.v, sheet, w, h }
+}
+fn Canvas.begin(c: Canvas) needs { G } {
+    G.disable(0x0C11)
+    G.bind_frame(0x8D40, c.frame)
+    G.viewport(0, 0, c.w, c.h)
+    G.clear_color(0.0, 0.0, 0.0, 0.0)
+    G.clear(0x4000)
+}
+fn canvas_end(size: (i32, i32)) needs { G } { G.bind_frame(0x8D40, 0); G.viewport(0, 0, size.0, size.1) }
+
+struct Stage {
+    block: u32                  // where the drawings read their numbers
+    v: Vec<f32> = []
+    progs: Vec<Prog>
+    meshes: Vec<Mesh> = []
+    plates: Vec<Plate> = []     // those that are there
+    empty: u32                  // where one is missing, nothing
+    said: Option<Canvas> = .None   // the words of a song, for the lake
+    digits: Option<Canvas> = .None // the time, for the eyes
+    digits_of: str = ""
+    dots: Option<Canvas> = .None   // the wall for games
+    plain: u32 = 0              // and the wall before it
+    list: Vec<Want> = []        // the pictures that are being read, and which have been
+    read: Vec<str> = []
+    next: u64 = 0               // the drawing that is made ready next
+    hole: Area = Area {}        // nothing is drawn here: the cover will hide it
+    size: (i32, i32)
+}
+fn new_stage() -> Stage needs { G } {
+    let b = Id {}
+    G.buffers(1, mut b)
+    G.bind_buffer(0x8A11, b.v)
+    G.bind_base(0x8A11, 0, b.v)
+    G.unit(0x84CF)
+    let empty = texture(0x8058, 1, 1, 0x2600)
+    G.put_picture(0x0DE1, 0, 0, 0, 1, 1, 0x1908, 0x1401, [0, 0, 0, 0])
+    Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
+}
+
+const WHERE: [(str, i32); 17] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20)]
+/// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
+fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
+    if s.progs[i].p != 0 { return s.progs[i] }
+    let (v, f) = recipe(i)
+    let p = joined("$HEAD$v", "$HEAD$f")
+    G.use_program(p)
+    for x in WHERE { let at = name_of(p, x.0); if at >= 0 { G.set_whole(at, x.1) } }
+    let plain = name_of(p, "plain")
+    if plain >= 0 { G.set_whole(plain, 21) }
+    s.progs[i] = Prog { p, mesh: name_of(p, "mesh"), box: name_of(p, "box"), up: name_of(p, "up") }
+    s.progs[i]
+}
+fn name_of(p: u32, name: str) -> i32 needs { G } { provide { std.mem.Arena } { let c = try { std.ffi.CStr.from_str(name)? } catch { _ => return -1 }; G.uniform(p, c) } }
+
+/// Hands over the numbers and draws a net of `cols` by `rows`.
+fn Stage.net(mut s: Stage, i: u64, cols: i32, rows: i32) needs { G, C } {
+    let p = s.make(i)
+    G.use_program(p.p)
+    G.set_pair(p.mesh, cols, rows)
+    G.bind_buffer(0x8A11, s.block)
+    G.fill(0x8A11, (s.v.len() * 4).to_i64(), s.v, 0x88E0)
+    if cols == 1 { for k in 0..s.parts() { s.part(k); G.draw(5, 0, (rows + 1) * 2) }; s.whole_again(); return } // side by side, they follow each other as they are
+    let at: Option<u64> = .None
+    for k in 0..s.meshes.len() { if s.meshes[k].cols == cols && s.meshes[k].rows == rows { at = .Some(k) } }
+    if at is .None {
+        let list: Vec<u32> = []
+        for y in 0..rows {
+            let a = (y * (cols + 1)).to_u32()
+            let b = a + (cols + 1).to_u32()
+            list.push(a)
+            for x in 0..(cols + 1).to_u32() { list.push(a + x); list.push(b + x) }
+            list.push(b + cols.to_u32())
+        }
+        let id = Id {}
+        G.buffers(1, mut id)
+        G.bind_buffer(0x8893, id.v)
+        G.fill_steps(0x8893, (list.len() * 4).to_i64(), list, 0x88E4)
+        s.meshes.push(Mesh { cols, rows, buffer: id.v, many: list.len().to_i32() })
+        at = .Some(s.meshes.len() - 1)
+    }
+    let k = at ?? 0
+    G.bind_buffer(0x8893, s.meshes[k].buffer)
+    for i in 0..s.parts() { s.part(i); G.draw_steps(5, s.meshes[k].many, 0x1405, 0) }
+    s.whole_again()
+}
+// Around the hole: above it, below it, left and right of it
+fn Stage.parts(s: Stage) -> u64 { if s.hole.none() { 1 } else { 4 } }
+fn Stage.part(s: Stage, i: u64) needs { G } {
+    if s.hole.none() { return }
+    let h = s.hole
+    let (w, tall) = s.size
+    let a = if i == 0 { Area { x: 0, y: 0, w, h: h.y } } else if i == 1 { Area { x: 0, y: h.y + h.h, w, h: tall - h.y - h.h } } else if i == 2 { Area { x: 0, y: h.y, w: h.x, h: h.h } } else { Area { x: h.x + h.w, y: h.y, w: w - h.x - h.w, h: h.h } }
+    G.enable(0x0C11)
+    G.only(a.x, tall - a.y - a.h, a.w, a.h)
+}
+fn Stage.whole_again(s: Stage) needs { G } { if !s.hole.none() { G.disable(0x0C11) } }
+/// The same for a drawing in one box.
+fn Stage.box(mut s: Stage, i: u64, x: f32, y: f32, w: f32, h: f32, up: f32) needs { G, C } {
+    let p = s.make(i)
+    G.use_program(p.p)
+    G.set4(p.box, x, y, w, h)
+    G.set1(p.up, up)
+    G.bind_buffer(0x8A11, s.block)
+    G.fill(0x8A11, (s.v.len() * 4).to_i64(), s.v, 0x88E0)
+    for k in 0..s.parts() { s.part(k); G.draw(5, 0, 4) }
+    s.whole_again()
+}
+
+// The numbers, one after the other; two and four of them begin where the chip expects them
+fn one(mut v: Vec<f32>, list: [f32]) { for x in list { v.push(x) } }
+fn pair(mut v: Vec<f32>, x: f32, y: f32) { if v.len() % 2 > 0 { v.push(0.0) }; v.push(x); v.push(y) }
+fn quad(mut v: Vec<f32>, q: Quad) { while v.len() % 4 > 0 { v.push(0.0) }; v.push(q.x); v.push(q.y); v.push(q.z); v.push(q.w) }
+fn half(a: [f32; 8], k: u64) -> Quad { Quad { x: a[k], y: a[k + 1], z: a[k + 2], w: a[k + 3] } }
+fn cells(room: f32, step: f32) -> f32 { std.f32.ceil(room / step) + 2.0 }
+/// Begins a block: what stands at x, y in units, on a screen of w by h, and how much of it is there.
+fn Stage.begin(mut s: Stage, x: f32, y: f32, w: f32, h: f32, there: f32) {
+    s.v.clear()
+    one(mut s.v, [2.0 / w, 0.0, 0.0, 0.0, 0.0, -2.0 / h, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0 * x / w - 1.0, 1.0 - 2.0 * y / h, 0.0, 1.0, there])
+}
+
+/// What a look has to know besides the world.
+struct Scenery {
+    at: Screen
+    song: f32
+    tint: f32
+    place: f32          // how much of the song has played
+    sings: bool         // and it is known
+    lit: bool           // a song is on
+    duet: bool          // across both walls
+    from: Quad          // where the line of the song begins, how far it may swing, where it is, and where it ends
+    shade: Quad
+    stops: Quad
+    halo: Quad
+    drips: Quad
+    home: (f32, f32)    // the great eye
+    lips: (f32, f32)
+    board: Quad         // where the words stand
+    vivid: Quad         // the cover's strongest color, for the look and for the line
+    vivid2: Quad
+    dim: f32
+}
+
+fn Stage.bind(s: Stage, unit: u32, sheet: u32) needs { G } { G.unit(0x84C0 + unit); G.bind_texture(0x0DE1, if sheet == 0 { s.empty } else { sheet }) }
+fn Stage.has(s: Stage, name: str) -> bool { for p in s.plates { if p.name == name { return true } }; false }
+
+/// One of the four that are a single drawing.
+fn Stage.stage(mut s: Stage, i: u64, n: Scenery, o: World, now: f64) needs { G, C } {
+    s.begin(0.0, 0.0, n.at.w, n.at.h, 1.0)
+    pair(mut s.v, n.at.x, n.at.y)
+    pair(mut s.v, n.at.w, n.at.h)
+    one(mut s.v, [o.t, o.bond.value(now), o.energy.value(now), o.alarm.value(now), n.song, o.sung.value(now), n.tint, n.place, o.kick, o.snap, o.voice, o.loud, LINE_Y, if n.at.x > 0.0 { 1.0 } else { 0.0 }])
+    for q in [o.low, o.high, o.waves, o.strikes, o.drum, o.claps, o.news, n.vivid] { quad(mut s.v, q) }
+    G.disable(0x0BE2)
+    s.box(i, 0.0, 0.0, 1.0, 1.0, 1.0)
+}
+
+fn tone(mut v: Vec<f32>, c: [f32; 3], k: f32, w: f32) { quad(mut v, Quad { x: c[0] * k, y: c[1] * k, z: c[2] * k, w }) }
+
+/// The mountain and its lake.
+fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs { G, C } {
+    let wide = n.at.x > 0.0
+    let level: f32 = if wide { 1.0 } else { 0.0 }
+    s.begin(0.0, 0.0, n.at.w, n.at.h, 1.0)
+    one(mut s.v, [o.t, n.song, o.sung.value(now), o.voice, o.kick, o.snap, level])
+    quad(mut s.v, if wide { Quad { x: 1134.0, y: 299.0, z: 2160.0, w: 901.0 } } else { Quad { x: 0.0, y: 0.0, z: 1080.0, w: 1060.0 } })
+    quad(mut s.v, n.board)
+    let (low, high) = (half(o.soft, 0), half(o.soft, 4))
+    for q in [low, high, o.drum, half(o.rings, 0), half(o.rings, 4), half(o.leaps, 0), half(o.leaps, 4)] { quad(mut s.v, q) }
+    // Its light, the same for the whole picture
+    let (a, b) = lake_light(cover, n.tint, o.alarm.value(now))
+    let (left, right) = (0.0f32, 0.0f32)
+    for k in 0..6u64 {
+        let age = o.drops[k * 2]
+        if age < 0.0 { continue }
+        let g = (1.0 - std.f32.exp(-age * 14.0)) * std.f32.exp(-age * 2.2)
+        let there = soft_step(700.0, 2300.0, o.drops[k * 2 + 1])
+        left += g * (1.0 - there)
+        right += g * there
+    }
+    let beat = o.kick * 0.35 + 0.25 * o.voice
+    let sky = 0.50 + n.song * (0.55 * (low.x + low.y + low.z) / 3.0 + 0.35 * left + beat)
+    let sky2 = 0.50 + n.song * (0.55 * (high.x + high.y + high.z) / 3.0 + 0.35 * right + beat)
+    let clear = add(a, 0.45 / (0.18 + bright(a)), a, 0.0)
+    tone(mut s.v, a, 1.0, sky)
+    tone(mut s.v, b, 1.0, sky2)
+    tone(mut s.v, clear, 1.0, n.song * (0.95 * low.x * low.x + 0.20 * low.y + 0.45 * o.kick))
+    tone(mut s.v, toward(clear, [0.85, 0.95, 0.85], 0.20 - 0.12 * n.tint), 1.0, 1.0 + 0.7 * n.song)
+    tone(mut s.v, b, 1.2, 1.0 + 0.5 * n.song)
+    tone(mut s.v, add(a, 0.75, b, 0.25), 0.007, n.song * (0.6 * low.x + 0.5 * o.kick))
+    tone(mut s.v, toward(a, b, 0.25), 1.0, 0.25 * n.song * (low.x + o.kick))
+    tone(mut s.v, add([0.0012, 0.0026, 0.0040], 1.0, add(a, 0.0045, b, 0.0012), 1.0), 1.0, 0.0)
+    tone(mut s.v, add(a, sky, b, sky2 * 0.6), 0.035, 0.0)
+    tone(mut s.v, add(a, sky, b, sky2), 0.0045, 0.0)
+    tone(mut s.v, a, 0.022 * sky, 0.0)
+    tone(mut s.v, b, 0.022 * sky2, 0.0)
+    tone(mut s.v, a, 0.07 * std.f32.min(sky, 0.8), 0.0)
+    tone(mut s.v, b, 0.07 * std.f32.min(sky2, 0.8), 0.0)
+    tone(mut s.v, a, 0.8 * (0.08 + 0.30 * n.song * (low.x + 0.6 * o.kick)), 0.0)
+    tone(mut s.v, add([0.18, 0.216, 0.27], 1.0, add(a, 0.23 * sky, b, 0.10 * sky2), 1.0), 1.0, 0.0)
+    for k in 0..3u64 { quad(mut s.v, Quad { x: o.drops[k * 4], y: o.drops[k * 4 + 1], z: o.drops[k * 4 + 2], w: o.drops[k * 4 + 3] }) }
+    let area = s.v.len()
+    quad(mut s.v, Quad {})
+    one(mut s.v, [n.at.x, n.at.y, n.at.w, n.at.h, o.loud, o.energy.value(now), 0.0, 0.0])
+    G.disable(0x0BE2)
+    let shore: f32 = if wide { 1202.0 } else { 1094.0 } // no land below this
+    let end = n.at.x + n.at.w
+    let hole = Area {}
+    std.mem.swap(mut hole, mut s.hole)
+    for p in [(FALL, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 }, 1i32), (MOUTH, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore }, 22), (LAND, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 }, 1), (SHORE, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, 22), (LAKE, Quad { x: n.at.x, y: shore, z: end, w: 1920.0 }, 24)] {
+        if wide && (p.0 == FALL || p.0 == MOUTH) { continue }
+        s.v[area] = p.1.x
+        s.v[area + 1] = p.1.y
+        s.v[area + 2] = p.1.z
+        s.v[area + 3] = p.1.w
+        if p.0 == LAND { std.mem.swap(mut hole, mut s.hole) } // the cover stands before that part only
+        s.net(p.0, std.f32.round((p.1.z - p.1.x) / if p.2 > 1 { 7.0 } else { 3.0 }).to_i32(), p.2) // strips along the rays of the aurora
+        if p.0 == LAND { std.mem.swap(mut hole, mut s.hole) }
+    }
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    if !wide { s.net(SPRAY, 1, 4 * 780 - 1) } // four rows to a drop
+    s.net(FISH, 16, 28 * 71 - 1) // 24 fish, then a skin of light for each of the four leapers
+    if o.leaps[0] >= 0.0 { s.net(LEAP, 1, 4 * 560 - 1) }
+}
+
+/// The skin full of eyes, and the bugs they watch. `clock` is for the time that lies on it.
+fn Stage.eyes_block(mut s: Stage, n: Scenery, o: World, now: f64, clock: Option<Area4>) {
+    let a = clock ?? Area4 { x: 0.0, y: 0.0, w: n.at.w, h: n.at.h, offx: n.at.x, offy: n.at.y }
+    s.begin(a.x, a.y, n.at.w, n.at.h, if clock.is_some() { a.there } else { 1.0 })
+    one(mut s.v, [o.t, o.bond.value(now), o.energy.value(now), n.song, o.alarm.value(now)])
+    pair(mut s.v, a.offx, a.offy)
+    pair(mut s.v, a.w, a.h)
+    let k = o.bond.value(now) // The great eye sits between the monitors, or in the middle of one alone
+    if clock.is_some() { pair(mut s.v, n.home.0, n.home.1) } else { pair(mut s.v, n.home.0 + (1107.0 - n.home.0) * k, n.home.1 + (700.0 - n.home.1) * k) }
+    for q in [o.low, o.high, o.news, n.shade, n.stops, o.waves, o.strikes] { quad(mut s.v, q) }
+    pair(mut s.v, n.from.x, n.from.y)
+    one(mut s.v, [n.from.z, n.from.w, n.from.x + (n.from.w - n.from.x) * n.place, o.kick, o.snap, o.turn, o.loud])
+    quad(mut s.v, Quad { x: n.lips.0, y: n.lips.1, z: if n.lips.0 > 0.0 { o.mouth.value(now) } else { 0.0 }, w: o.voice })
+    one(mut s.v, [o.tall.value(now), 0.0, 0.0, 0.0])
+}
+@derive(Copy) struct Area4 { x: f32, y: f32, w: f32, h: f32, offx: f32, offy: f32, there: f32 = 1.0 }
+fn Stage.eyes(mut s: Stage, n: Scenery, o: World, now: f64) needs { G, C } {
+    s.eyes_block(n, o, now, .None)
+    G.disable(0x0BE2)
+    s.net(EYES, 1, 1)
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    s.net(BUGS, 1, 4 * 52 - 1)
+}
+
+/// The painting: Adam and God, reaching for each other over the gap.
+fn Stage.painting(mut s: Stage, n: Scenery, o: World, now: f64) needs { G, C } {
+    let bond = o.bond.value(now)
+    s.begin(0.0, 0.0, n.at.w, n.at.h, 1.0)
+    one(mut s.v, [o.t, bond, o.energy.value(now), n.song, n.from.x + (n.from.w - n.from.x) * n.place, n.from.z, n.from.w])
+    pair(mut s.v, n.at.x, n.at.y)
+    pair(mut s.v, n.at.w, n.at.h)
+    pair(mut s.v, 1107.0, 700.0)
+    pair(mut s.v, n.from.x, n.from.y)
+    for q in [n.halo, o.low, o.high, o.news, n.shade, n.stops, n.drips] { quad(mut s.v, q) }
+    let k = if n.song >= 1.0 && n.stops.w >= 1.0 { 2u64 } else if n.song <= 0.0 && n.stops.w <= 0.0 && bond >= 1.0 { 1 } else if n.song <= 0.0 && n.stops.w <= 0.0 && bond <= 0.0 { 0 } else { 3 }
+    G.disable(0x0BE2)
+    s.net(PAINT + k + if o.wave || k == 3 { 4 } else { 0 }, 1, 1)
+    // Dust in the light
+    let g = Quad { x: cells(n.at.w + 80.0, 150.0), y: cells(n.at.h + 32.0, 150.0), z: cells(n.at.w + 80.0, 95.0), w: cells(n.at.h + 32.0, 95.0) }
+    let rows = 4.0 * (g.x * g.y + g.z * g.w) - 1.0
+    s.begin(0.0, 0.0, n.at.w, n.at.h, 1.0)
+    one(mut s.v, [o.t, (0.55 + 0.5 * o.energy.value(now) + n.song * o.low.x) * (1.0 - n.dim), rows])
+    pair(mut s.v, n.at.x, n.at.y)
+    pair(mut s.v, n.at.w, n.at.h)
+    quad(mut s.v, g)
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    s.net(DUST, 1, rows.to_i32())
+}
+
+/// The line of light between the walls, in the manner of the look; with a song it is how far that has come.
+fn Stage.line(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues, there: f32) needs { G, C } {
+    let style: f32 = if look == "clockwork" { 1.0 } else if look == "prism" { 2.0 } else if look == "mercury" { 3.0 } else if look == "tectonic" { 4.0 } else if look == "synapse" { 5.0 } else { 0.0 }
+    let wide = n.at.x > 0.0
+    let whole = 3210.0f32
+    let node: f32 = if wide { 2076.0 } else { 93.0 }
+    let sings = n.duet && n.sings
+    let linked = o.linked.value(now)
+    let crossing = o.linked.to > 0.5 && !sings && o.pulse >= 0.0
+    let pulse = if crossing { whole * o.pulse - n.at.x } else { 0.0 }
+    s.begin(0.0, 0.0, n.at.w, n.at.h, there * (0.6 + 0.4 * linked))
+    pair(mut s.v, n.at.w, 112.0)
+    one(mut s.v, [n.at.x, node, if wide { 0.0 } else { 1.0 }, o.linked.to, if sings { 1.0 } else { 0.0 }, if sings { 93.0 + (whole - 93.0) * std.f32.clamp(n.place, 0.0, 1.0) - n.at.x } else { 0.0 }, pulse
+        if !crossing { 0.0 } else if o.right { 1.0 } else { -1.0 }, if crossing { std.f32.max(0.0, 1.0 - (pulse - node).abs() / 260.0) } else { 0.0 }, style, o.t, o.kick, o.snap, o.voice, o.loud])
+    for q in [o.low, o.high, o.strings[0], o.strings[1], o.strings[2], o.waves, o.claps, Quad { x: h.ink.r, y: h.ink.g, z: h.ink.b, w: 1.0 }, Quad { x: h.accent.r, y: h.accent.g, z: h.accent.b, w: 1.0 }, n.vivid2] { quad(mut s.v, q) }
+    one(mut s.v, [n.tint, 0.0, 0.0, 0.0])
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    s.box(LINE, 0.0, (LINE_Y - 56.0 - n.at.y) / n.at.h, 1.0, 112.0 / n.at.h, 1.0)
+}
+
+/// The time on the wall of eyes: drawn once as a picture, then only lit and swayed.
+fn Stage.time(mut s: Stage, mut l: Sheet, e: Eerie, n: Scenery, o: World, now: f64) needs { G, C, P } {
+    let u = l.unit
+    let (w, h) = ((1008.0 * u).to_i32(), (406.0 * u).to_i32())
+    if s.digits is .None { s.digits = .Some(new_canvas(18, w, h, 1, 0x2601)) }
+    let .Some(c) = s.digits else { return }
+    let key = "${e.text} ${e.middle}"
+    if s.digits_of != key {
+        s.digits_of = key
+        let a = l.letters.set(e.text, Type { size: 468.0, face: SERIF, apart: 14.0 })
+        let x = 52.0 + e.middle * ((912.0 - a.wide + 14.0) / 2.0 - 4.0)
+        let v: Vec<f32> = []
+        for k in [std.f32.round(x * u) + a.left.to_f32(), std.f32.round((207.0 - a.tall / 2.0) * u) + a.up.to_f32(), a.w.to_f32(), a.h.to_f32(), a.x.to_f32(), a.y.to_f32(), a.w.to_f32(), a.h.to_f32(), 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0] { v.push(k) }
+        let p = new_pile()
+        p.lay(v)
+        c.begin()
+        p.draw(l, (w, h), -1.0)
+        canvas_end(l.size)
+        G.drop_set(1, Id { v: p.set })
+        G.drop_buffer(1, Id { v: p.buffer })
+    }
+    s.bind(18, c.sheet)
+    let half = n.at.w / 2.0
+    s.eyes_block(n, o, now, .Some(Area4 { x: 0.0, y: 0.0, w: 1008.0, h: 406.0, offx: e.offx - 48.0, offy: e.offy - 48.0, there: e.there }))
+    // Its box, grown or shrunk from the middle of its upper edge
+    let (x, y) = (half + (e.x - 48.0 - half) * e.size, e.y - 48.0 * e.size)
+    s.v[0] *= e.size
+    s.v[5] *= e.size
+    s.v[12] = 2.0 * x / n.at.w - 1.0
+    s.v[13] = 1.0 - 2.0 * y / n.at.h
+    s.v[26] = e.homex
+    s.v[27] = e.homey
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    s.net(DIGITS, 1, 1)
+}
+
+// The pictures the looks are made with
+
+struct Want { name: str, unit: u32, how: u8, path: str }
+const COMMON: [(str, u32, u8); 3] = [("grain", 5, 6), ("fish-shape", 6, 1), ("fish-skin", 7, 2)]
+const LANDS: [(str, u32, u8); 5] = [("lit", 8, 2), ("tone", 9, 0), ("life", 10, 0), ("below-lit", 11, 0), ("below-tone", 12, 0)]
+const FALLS: [(str, u32, u8); 2] = [("flow", 13, 1), ("bed", 14, 1)]
+/// Which have to be read for this look, or for one that may come.
+fn needs_of(look: str, w: Wall, root: str, size: (i32, i32)) -> Vec<Want> {
+    let out: Vec<Want> = []
+    if look == "mercury" {
+        let side = if w.conf.side { "wide" } else { "tall" }
+        for x in LANDS { out.push(Want { name: x.0.clone(), unit: x.1, how: x.2, path: "$root/scene/$side-${x.0}.webp" }) }
+        for x in COMMON { out.push(Want { name: x.0.clone(), unit: x.1, how: x.2, path: "$root/scene/${x.0}.webp" }) }
+        if !w.conf.side { for x in FALLS { out.push(Want { name: x.0.clone(), unit: x.1, how: x.2, path: "$root/scene/${x.0}.webp" }) } }
+    } else if look == "calm" {
+        let mine = if w.conf.side { if w.conf.picture.is_empty() { "$root/god.webp" } else { w.conf.picture.clone() } } else { w.news.paper.clone() }
+        if !mine.is_empty() { out.push(Want { name: "picture", unit: 16, how: 0, path: "$mine@${size.0}x${size.1}" }) }
+        out.push(Want { name: "together", unit: 17, how: 0, path: if w.conf.side { "$root/god.webp" } else { "$root/adam.webp" } })
+    } else if look == "arcade" && !w.conf.side { out.push(Want { name: "art", unit: 19, how: 1, path: "$root/scene/arcade.png" }) }
+    out
+}
+/// Of these the ones that are not there yet, to be read now.
+fn Stage.ask(mut s: Stage, all: Vec<Want>) -> bool {
+    if !s.list.is_empty() { return false }
+    for x in all { if !s.read.contains(x.path) { s.list.push(x.clone()) } }
+    !s.list.is_empty()
+}
+/// Takes in what `wall plates` has left: "plate W H", then the points.
+fn Stage.take(mut s: Stage, i: u64, from: str) needs { G, C } {
+    if i >= s.list.len() { return }
+    let x = s.list[i].clone()
+    let b = bytes_in(from)
+    let _ = C.unlink(z(from))
+    let end = std.bytes.find_byte(b, 0, std.num.min(b.len(), 40), '\n')
+    if end >= 40 || end < 9 { return }
+    let at: u64 = 6
+    let w = whole(b, mut at) ?? 0
+    at += 1
+    let h = whole(b, mut at) ?? 0
+    if w < 1 || h < 1 || w > 4096 || h > 4096 || b.len() != end + 1 + (w * h * 4).to_u64() { return }
+    G.unit(0x84C0 + x.unit)
+    let old: Option<u64> = .None
+    for k in 0..s.plates.len() { if s.plates[k].name == x.name { old = .Some(k) } }
+    if old is .Some(k) { G.drop_textures(1, Id { v: s.plates[k].sheet }); without(mut s.plates, k) }
+    let levels = if x.how & 2 != 0 { 12 } else { 1 }
+    let sheet = texture_of(levels, 0x8058, w.to_i32(), h.to_i32(), if x.how & 1 != 0 { 0x2600 } else { 0x2601 })
+    if x.how & 4 != 0 { G.texture_way(0x0DE1, 0x2802, 0x2901); G.texture_way(0x0DE1, 0x2803, 0x2901) }
+    G.put_picture(0x0DE1, 0, 0, 0, w.to_i32(), h.to_i32(), 0x1908, 0x1401, b[end + 1..b.len()])
+    if levels > 1 { G.smaller(0x0DE1) }
+    s.plates.push(Plate { name: x.name.clone(), unit: x.unit, how: x.how, w: w.to_i32(), h: h.to_i32(), sheet })
+}
+/// All of them are read, or can't be.
+fn Stage.taken(mut s: Stage) { for x in s.list { s.read.push(x.path.clone()) }; s.list.clear() }
+fn Stage.sheet(s: Stage, name: str) -> u32 { for p in s.plates { if p.name == name { return p.sheet } }; 0 }
+/// Everything a look draws with, in its place.
+fn Stage.set(s: Stage, w: Wall, look: str, root: str, size: (i32, i32)) needs { G } { for x in needs_of(look, w, root, size) { s.bind(x.unit, s.sheet(x.name)) } }
+fn Stage.whole(s: Stage, w: Wall, look: str, root: str, size: (i32, i32)) -> bool { for x in needs_of(look, w, root, size) { if s.sheet(x.name) == 0 { return false } }; true }

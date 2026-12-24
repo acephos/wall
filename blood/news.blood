@@ -1,0 +1,242 @@
+/// What the wall is told: by `wall watch` of this computer, by `wall listen` of the other wall, by `wall player` of the
+/// song. Here it is taken in, and turned into the words that will be shown.
+namespace wall
+
+struct Talker { title: str, started: i64, waiting: bool, steps: Vec<str> } // a chat at work
+struct Reading { label: str, aside: str = "", value: str, unit: str = "", alert: bool = false, fill: f32 = -1.0 }
+struct Share { kind: str, left: i64, until: i64 }                          // what is left of a plan, and until when
+struct Plan { name: str, of: str, old: bool, parts: Vec<Share> }
+struct Labor { kind: str, name: str, by: str, began: i64, expect: i64 }    // a build, a test, a sound
+struct Fact { name: str, value: str, alert: bool = false }
+
+struct News {
+    talkers: Vec<Talker> = []
+    total: i64 = 0
+    last: str = ""
+    temp: str = ""
+    icon: str = ""
+    readings: Vec<Reading> = []
+    disks: Vec<Reading> = []
+    memory: f32 = 0.0     // how much of it is taken
+    facts: Vec<Fact> = []
+    fans: str = "—"
+    fan: str = "Fan"
+    battery: i64 = -1
+    up: str = "—"
+    plans: Vec<Plan> = []
+    note: str = ""
+    labors: Vec<Labor> = []
+    raw_labors: str = "[]"
+    failed: str = ""
+    ended: i64 = 0
+    good: bool = true
+    paper: str = ""
+}
+
+/// "2026-12-24T05:06:28.526Z" in ms since 1970; 0 for anything else.
+fn moment_of(s: str) -> i64 {
+    let b: [u8] = s
+    if b.len() < 19 { return 0 }
+    let part: [i64; 6] = [0; 6]
+    let at: u64 = 0
+    for i in 0..6u64 { let .Some(n) = whole(b, mut at) else { return 0 }; part[i] = n; at += 1; if at > b.len() { if i < 5 { return 0 } } }
+    // Days since 1970, the year taken to begin in March
+    let y = if part[1] <= 2 { part[0] - 1 } else { part[0] }
+    let m = (part[1] + 9) % 12
+    let days = 365 * y + y / 4 - y / 100 + y / 400 + (m * 306 + 5) / 10 + part[2] - 1 - 719468
+    let ms = if b.len() > 22 && b[19] == '.' { let k: u64 = 20; std.num.min(whole(b, mut k) ?? 0, 999) } else { 0 }
+    ((days * 24 + part[3]) * 60 + part[4]) * 60000 + part[5] * 1000 + ms
+}
+
+/// The number in thousandths `n`, with `places` behind the point.
+fn plainly(n: i64, places: u64) -> str {
+    if places == 0 { return "${near(n, 1000)}" }
+    let t = near(n, 100)
+    "${t / 10}.${(if t < 0 { -t } else { t }) % 10}"
+}
+fn share_of(v: Val, name: str, unit: str) -> str { if v.get(name) is .Some(x) { "${plainly(x.n, 0)}$unit" } else { "—" } }
+/// So many GB, in the largest unit that fits.
+fn amount(gb: i64) -> str {
+    if gb < 999500 { return "${plainly(gb, 0)} GB" }
+    let rest = gb / 1000 % 1000
+    "${plainly(gb / 1000, if rest < 50 || rest > 950 { 0 } else { 1 })} TB"
+}
+fn named_part(kind: str) -> str {
+    if kind == "session" { "Session" } else if kind == "weekly" { "Week" } else if kind == "monthly" { "Month" } else if kind == "igpu" { "iGPU" } else if kind == "dgpu" { "dGPU" }
+    else if kind == "ssd" { "SSD" } else if kind == "hdd" { "Hard disk" } else if kind == "usb" { "USB disk" } else { "Limit" }
+}
+
+fn labors_of(v: Val, name: str) -> Vec<Labor> {
+    let out: Vec<Labor> = []
+    for j in v.items(name) { out.push(Labor { kind: j.word("kind"), name: j.word("name"), by: j.word("by"), began: j.whole("began", 0), expect: j.whole("expect", 0) }) }
+    out
+}
+
+const WEEK: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const YEAR: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+fn day_at(at: i64) -> Day needs { C } { let d = Day {}; C.local(Word { v: (at / 1000).to_u64() }, mut d); d }
+fn two_digits(n: i32) -> str { if n < 10 { "0$n" } else { "$n" } }
+fn hours_of(d: Day) -> str { "${two_digits(d.hour)}:${two_digits(d.min)}" }
+fn short_day(at: i64) -> str needs { C } { if at <= 0 { return "unknown" }; let d = day_at(at); "${WEEK[d.weekday.to_u64()][0..3]} ${hours_of(d)}" }
+
+fn news_of(line: str) -> Option<News> needs { C } {
+    let v = json(line)
+    if v.kind != 'm' { return .None }
+    let n = News {}
+    if thing(v, "agents") is .Some(a) {
+        for c in a.items("active") { n.talkers.push(Talker { title: c.word("title"), started: moment_of(c.word("started")), waiting: c.yes("waiting"), steps: c.words("steps") }) }
+        n.total = a.whole("total", 0)
+        n.last = a.word("last")
+    }
+    if thing(v, "weather") is .Some(w) { n.temp = w.word("temp"); n.icon = w.word("icon") }
+    if thing(v, "machine") is .Some(m) {
+        let hot = m.whole("temp", 0)
+        n.readings.push(Reading { label: "CPU", value: share_of(m, "cpu", "%"), unit: if m.get("temp") is .Some(_) { "${hot}°" } else { "" }, alert: m.whole("cpu", 0) >= 85 || hot >= 95 })
+        for g in m.items("gpus") {
+            let heat = g.whole("temp", 0)
+            n.readings.push(Reading { label: named_part(g.word("kind")), value: share_of(g, "busy", "%"), unit: if g.get("temp") is .Some(_) { "${heat}°" } else { "" }, alert: g.whole("busy", 0) >= 90 || heat >= 95 })
+        }
+        let free = m.milli("free", 0)
+        n.readings.push(Reading { label: "Memory", value: if free > 0 { "${plainly(free, 1)} GB" } else { "—" }, unit: "free", alert: free > 0 && free < 1000 })
+        n.memory = 1.0 - std.num.min(1000, free / (if m.whole("memory", 8) > 0 { m.whole("memory", 8) } else { 8 })).to_f32() / 1000.0
+        for d in m.items("disks") {
+            let size = d.milli("size", 0)
+            let busy = d.whole("busy", 0)
+            n.disks.push(Reading {
+                label: named_part(d.word("kind")), aside: if busy >= 1 { "$busy% busy" } else { "" }, value: amount(d.milli("used", 0))
+                unit: "of ${if size < 999500 { plainly(size, 0) } else { amount(size) }}"
+                alert: d.yes("low"), fill: d.milli("used", 0).to_f32() / (if size < 1000 { 1000 } else { size }).to_f32()
+            })
+        }
+        let fans: Vec<str> = []
+        for f in m.items("fans") { fans.push(plainly(f.n, 0)) }
+        if !fans.is_empty() { n.fans = std.text.join(fans, "  ") }
+        if fans.len() > 1 { n.fan = "Fans" }
+        n.battery = m.whole("battery", -1)
+        if !m.word("uptime").is_empty() { n.up = m.word("uptime") }
+        n.facts.push(Fact { name: "Fan", value: if fans.is_empty() { "—" } else { fans[0].clone() } })
+        n.facts.push(Fact { name: "Up", value: n.up.clone() })
+        n.facts.push(Fact { name: "Backup", value: short_day(m.whole("backup", 0)) })
+        n.facts.push(Fact { name: "Update", value: short_day(m.whole("update", 0)) })
+        if thing(m, "speaker") is .Some(s) { let left = s.whole("pct", 0); n.facts.push(Fact { name: s.word("name"), value: "$left%", alert: left <= 15 }) }
+    }
+    n.note = v.word("note")
+    n.paper = v.word("wallpaper")
+    if thing(v, "work") is .Some(w) {
+        n.labors = labors_of(w, "jobs")
+        if w.get("jobs") is .Some(j) { let o = std.bytes.Bytes.new(); j.write(mut o); n.raw_labors = done(o) }
+        if thing(w, "ended") is .Some(e) { n.ended = e.whole("at", 0); n.good = e.yes("ok"); if !n.good { n.failed = e.word("name") } }
+    }
+    for p in v.items("plans") { for q in p.items("pools") {
+        if n.plans.len() >= 6 { break }
+        let parts: Vec<Share> = []
+        for x in q.items("parts") { parts.push(Share { kind: if x.word("name").is_empty() { named_part(x.word("kind")) } else { x.word("name").replace(" and ", ", ") }, left: x.whole("left", 0), until: moment_of(x.word("until")) }) }
+        n.plans.push(Plan { name: p.word("name"), of: q.word("name").replace(" and ", ", "), old: p.yes("old"), parts })
+    } }
+    .Some(n)
+}
+/// What is left of it now: one whose time has come has filled up again.
+fn Share.now(s: Share, at: i64) -> i64 { if s.until > 0 && s.until <= at { 100 } else { s.left } }
+fn Share.wait(s: Share, at: i64) -> str {
+    if s.until <= at { return "" }
+    let m = (s.until - at + 59999) / 60000
+    let h = m / 60
+    let d = h / 24
+    if d > 0 { "${d}d ${h % 24}h" } else if h > 9 { "${(m + 30) / 60}h" } else if h > 0 { "${h}h ${m % 60}m" } else { "${m}m" }
+}
+
+/// The song on the main wall, as the other one is told of it.
+struct Tune { title: str = "", artist: str = "", art: str = "", art_at: f64 = 0.0, length: f64 = 0.0, playing: bool = false, began: f64 = 0.0, at: f64 = 0.0, synced: bool = false }
+
+/// A wave that runs over both walls: when, what sort (2: somebody waits, or a failure), and from where on the line.
+@derive(Copy) struct Wave { at: f64 = 0.0, kind: i64 = 1, x: f32 = 0.0 }
+
+/// The other wall.
+struct Far {
+    linked: bool = false
+    ms: i64 = 0
+    shown: bool = false
+    busy: i64 = 0
+    waiting: i64 = 0
+    look: str = ""
+    ready: str = ""
+    skew: f64 = 0.0
+    news: Wave = Wave {}
+    tune: Option<Tune> = .None
+    labors: Vec<Labor> = []
+    failed: str = ""
+}
+fn far_of(v: Val) -> Far {
+    let f = Far { linked: v.yes("linked"), ms: v.whole("ms", 0), shown: v.yes("shown"), busy: v.whole("busy", 0), waiting: v.whole("waiting", 0), look: v.word("look"), ready: v.word("ready"), skew: v.milli("skew", 0).to_f64() / 1000.0, labors: labors_of(v, "jobs"), failed: v.word("failed") }
+    if thing(v, "news") is .Some(n) { f.news = Wave { at: n.whole("at", 0).to_f64(), kind: n.whole("kind", 1), x: n.whole("x", 0).to_f32() } }
+    if thing(v, "music") is .Some(m) {
+        f.tune = .Some(Tune {
+            title: m.word("title"), artist: m.word("artist"), art: m.word("art"), art_at: m.whole("artAt", 0).to_f64(), length: m.whole("length", 0).to_f64()
+            playing: m.yes("playing"), began: m.whole("began", 0).to_f64(), at: m.whole("at", 0).to_f64(), synced: m.word("lyrics") == "synced"
+        })
+    }
+    f
+}
+
+fn lines_of(v: Val) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for l in v.items("lines") {
+        let words: Vec<(i64, i64)> = []
+        for w in l.items("words") { if w.all.len() == 2 { words.push((w.all[0].n / 1000, w.all[1].n / 1000)) } }
+        out.push(Line { at: l.whole("at", 0), end: l.whole("end", 0), text: l.word("text"), rom: l.word("rom"), words })
+    }
+    out
+}
+
+/// The song on this computer.
+struct Player { bus: str = "", playing: bool = false, title: str = "", artist: str = "", album: str = "", video: str = "", art: str = "", length: f64 = 0.0, at: f64 = 0.0, when: f64 = 0.0 }
+fn player_of(v: Val) -> Player {
+    Player {
+        bus: v.word("bus"), playing: v.yes("playing"), title: v.word("title"), artist: v.word("artist"), album: v.word("album"), video: v.word("video"), art: v.word("art")
+        length: v.whole("length", 0).to_f64(), at: v.whole("position", 0).to_f64(), when: v.whole("at", 0).to_f64()
+    }
+}
+fn Player.there(p: Player) -> bool { !p.title.is_empty() || !p.artist.is_empty() }
+fn Player.key(p: Player) -> str { "${p.title}\u{1f}${p.artist}\u{1f}${((p.length + 2500.0) / 5000.0).to_i64()}" }
+
+/// ~/.config/omarchy/wall.json, see README.md
+struct Conf {
+    side: bool = false
+    name: str = ""
+    peer_name: str = ""
+    listen: str = ""
+    peer: str = ""
+    port: i64 = 7667
+    drop: f32 = 299.0
+    fps: f64 = 30.0
+    fast: f64 = 60.0
+    look: str = "calm"
+    sync: f64 = 0.0
+    monitor: str = ""
+    picture: str = ""
+    game: str = "arcade"
+    game_file: str = ""
+    chip: str = "/dev/dri/renderD128"
+}
+fn conf_of(words: str) -> Option<Conf> {
+    let v = json(words)
+    if v.kind != 'm' { return .None }
+    let c = Conf {}
+    c.side = v.word("role") == "side"
+    c.name = v.word("name")
+    c.peer_name = v.word("peerName")
+    c.listen = v.word("listen")
+    c.peer = v.word("peer")
+    c.port = v.whole("port", 7667)
+    c.drop = v.milli("drop", 299000).to_f32() / 1000.0
+    c.fps = std.f64.clamp(v.milli("fps", 30000).to_f64() / 1000.0, 5.0, 120.0)
+    c.fast = std.f64.clamp(v.milli("fast", 60000).to_f64() / 1000.0, 5.0, 120.0)
+    if is_look(v.word("look")) { c.look = v.word("look") }
+    c.sync = v.whole("sync", 0).to_f64()
+    c.monitor = v.word("monitor")
+    c.picture = v.word("picture")
+    if !v.word("game").is_empty() { c.game = v.word("game") }
+    c.game_file = v.word("gameFile")
+    if !v.word("chip").is_empty() { c.chip = v.word("chip") }
+    .Some(c)
+}

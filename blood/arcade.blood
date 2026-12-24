@@ -1,0 +1,580 @@
+/// The wall while its owner plays on the other computer: a small world of 180 x 320 points, six pixels each, on the tall
+/// monitor. The edge towards the other computer has torn open into a portal, bugs leak out of it, and a tiny Ace keeps the
+/// wall safe until its player is back. All that the wall says stays readable: the time stands in the sky, the chats are
+/// quests below the ground, the readings are bars.
+namespace wall
+
+/// What `~/.local/state/duo/game.json` says.
+struct Play { state: str = "home", pc: str = "", began: f64 = 0.0, since: f64 = 0.0 }
+fn play_of(s: str) -> Play { let v = json(s); if v.kind != 'm' || v.word("state").is_empty() { return Play {} }; Play { state: v.word("state"), pc: v.word("pc"), began: v.whole("began", 0).to_f64(), since: v.whole("since", 0).to_f64() } }
+
+// Its acts: about to leave, not after all, ten wild seconds, quiet, the way home
+const OFF: u8 = 0
+const TEAR: u8 = 1
+const CLOSE: u8 = 2
+const ENTER: u8 = 3
+const PLAYS: u8 = 4
+const LEAVE: u8 = 5
+
+// What the hero is about
+const RUN: u8 = 0
+const STANDS: u8 = 1
+const SITS: u8 = 2
+const CHEER: u8 = 3
+const SLASH: u8 = 4
+const HOMEWARD: u8 = 5
+const AFAR: u8 = 6
+
+const SOIL: f32 = 182.0 // where the ground is
+const PEAK: [f32; 10] = [15.0, 15.0, 15.0, 12.0, 21.0, 15.0, 18.0, 15.0, 15.0, 15.0] // the middle of each digit's top
+
+@derive(Copy) struct Hop { x0: f32, y0: f32, x1: f32, y1: f32, high: f32, long: f32, t: f32 = 0.0, after: u8 = 0 } // after: 1 dust, 2 through the portal, 3 to 5 up onto the clock
+@derive(Copy) struct Hero { x: f32 = 60.0, y: f32 = 182.0, left: bool = false, mood: u8 = 0, wait: f32 = 0.0, t: f32 = 0.0, climb: bool = false, prey: i32 = -1 }
+@derive(Copy) struct Bug { id: i32, x: f32, y: f32, kind: f32, big: f32, hp: i32, vy: f32 = -26.0, hurt: f32 = 0.0, flies: bool, t: f32, v: f32 }
+@derive(Copy) struct Coin { x: f32, y: f32, t: f32 = 0.0 }
+
+struct Arcade {
+    act: u8 = 0
+    since: f32 = 0.0        // seconds into the act
+    state: str = "home"
+    ready: bool = false
+    k: f32 = 0.0            // how far the pixels have spread
+    open: f32 = 0.0
+    rush: f32 = 0.0
+    flash: f32 = 0.0
+    shake: f32 = 0.0
+    lost: Glide = Glide { curve: 3 }
+    born: bool = true
+    cheered: bool = true
+    raid: i32 = 3
+    digits: [f32; 4]
+    drop: [f32; 4]
+    changed: [f32; 4]
+    hopped: f32 = 9.0
+    level: i32 = 1
+    earned: f32 = 0.0       // towards the next level
+    played: i64 = 0         // seconds
+    hero: Hero = Hero {}
+    jump: Option<Hop> = .None
+    bugs: Vec<Bug> = []
+    coins: Vec<Coin> = []
+    bursts: [Quad; 3]
+    whale: f32 = -100.0
+    shower: f32 = 0.0
+    next_bug: f32 = 4.0
+    next_treat: f32 = 50.0
+    treat: i32 = 0
+    said: str = ""          // large, for a moment: PLAYER ONE, LEVEL UP
+    saying: f32 = 0.0
+    say_for: f32 = 1.0
+    last: f64 = 0.0
+    seed: u64
+    ids: i32 = 0
+    next: f64 = 0.0         // when its words change by themselves
+}
+fn new_arcade(seed: f64) -> Arcade { let q = Quad { z: -1.0 }; let a = Arcade { digits: [0.0; 4], drop: [0.0; 4], changed: [0.0; 4], bursts: [q, q, q], seed: seed.to_u64() | 1 }; a.treat = a.chance(0.0, 4.0).to_i32(); a }
+
+@overflow(wrap) fn shuffled(x: u64) -> u64 { let a = x ^ (x << 13); let b = a ^ (a >> 7); b ^ (b << 17) }
+fn Arcade.chance(mut a: Arcade, from: f32, to: f32) -> f32 { a.seed = shuffled(a.seed); from + (to - from) * ((a.seed >> 40).to_f32() / 16777216.0) }
+fn Arcade.shown(a: Arcade) -> bool { a.act != OFF }
+/// The old wall can still be seen, or again.
+fn Arcade.turning(a: Arcade) -> bool { a.act == TEAR || a.act == CLOSE || (a.act != OFF && a.k < 1.0) }
+
+fn Arcade.enter(mut a: Arcade, act: u8) { a.act = act; a.since = 0.0; a.last = 0.0; a.next = 0.0 }
+fn Arcade.turn(mut a: Arcade, p: Play, now: f64) {
+    let first = !a.ready
+    if !first && p.state == a.state { return }
+    a.ready = true
+    a.state = p.state.clone()
+    if p.state == "gaming" {
+        if a.act == ENTER || a.act == PLAYS { return }
+        // Started anew in the middle of it: no entrance, everything is where it belongs
+        if first && now / 1000.0 - (if p.began > 0.0 { p.began } else { p.since }) > 8.0 { a.enter(PLAYS); a.k = 1.0; a.open = 1.0; a.settle() }
+        else {
+            a.born = false
+            a.cheered = false
+            a.raid = 0
+            a.k = 0.0
+            a.bugs.clear()
+            a.coins.clear()
+            a.hero = Hero { x: -40.0, mood: AFAR }
+            a.jump = .None
+            a.drop = [170.0; 4]
+            a.enter(ENTER)
+        }
+    } else if p.state == "leaving" || p.state == "waiting" { if a.act == OFF || a.act == LEAVE { a.enter(TEAR); a.k = 0.0 } }
+    else if a.act == ENTER || a.act == PLAYS {
+        a.enter(LEAVE)
+        for b in a.bugs { a.puff(b.x, b.y - 4.0, 1) }
+        a.bugs.clear()
+        a.whale = -100.0
+        a.hero.mood = HOMEWARD
+        a.shout("WELCOME BACK", 3.0)
+    } else if a.act == TEAR { a.enter(CLOSE) }
+}
+fn Arcade.settle(mut a: Arcade) { a.drop = [0.0; 4]; a.born = true; a.cheered = true; a.raid = 3; if a.hero.x < 0.0 { a.hero = Hero {} } }
+fn Arcade.shout(mut a: Arcade, words: str, long: f32) { a.said = words.clone(); a.saying = long; a.say_for = long }
+fn Arcade.puff(mut a: Arcade, x: f32, y: f32, which: u64) { a.bursts[which] = Quad { x, y, z: 0.0, w: std.f32.floor(a.chance(0.0, 900.0)) } }
+fn Arcade.hop(mut a: Arcade, x: f32, y: f32, high: f32, long: f32, after: u8) {
+    a.jump = .Some(Hop { x0: a.hero.x, y0: a.hero.y, x1: x, y1: y, high, long, after })
+    if x != a.hero.x { a.hero.left = x < a.hero.x }
+}
+fn Arcade.spawn(mut a: Arcade, flies: bool, boss: bool) {
+    a.ids += 1
+    let b = Bug { id: a.ids, x: 150.0, y: if flies { 140.0 } else { 128.0 }, kind: if flies { 15.0 } else if a.chance(0.0, 1.0) < 0.5 { 11.0 } else { 13.0 }, big: if boss { 2.0 } else { 1.0 }, hp: if boss { 4 } else { 1 }, flies, t: a.chance(0.0, 6.0), v: if boss { 7.0 } else { a.chance(8.0, 15.0) } }
+    a.bugs.push(b)
+}
+
+fn eased(x: f32) -> f32 { let x = std.f32.clamp(x, 0.0, 1.0); x * x * (3.0 - 2.0 * x) }
+/// How far above its place a thing is that falls and bounces, 1 at the start.
+fn bounce(x: f32) -> f32 {
+    if x <= 0.0 { 1.0 } else if x < 0.36 { 1.0 - (x / 0.36) * (x / 0.36) } else if x < 0.72 { let k = (x - 0.54) / 0.18; 0.16 * (1.0 - k * k) } else if x < 1.0 { let k = (x - 0.86) / 0.14; 0.04 * (1.0 - k * k) } else { 0.0 }
+}
+fn most(a: f32, b: f32) -> f32 { std.f32.max(a, b) }
+fn least(a: f32, b: f32) -> f32 { std.f32.min(a, b) }
+
+/// How much of the words is there.
+fn Arcade.words(a: Arcade) -> f32 { if a.act == ENTER { eased((a.since - 3.2) / 1.2) } else if a.act == PLAYS { 1.0 } else if a.act == LEAVE { 1.0 - eased((a.since - 2.3) / 0.5) } else { 0.0 } }
+
+/// The scenery of the act, `dt` seconds later.
+fn Arcade.play(mut a: Arcade, dt: f32) {
+    a.since += dt
+    let s = a.since
+    if a.act == TEAR {
+        let goal = if a.state == "waiting" { 0.13 + 0.02 * std.f32.sin(s * 2.0) } else { 0.24 + 0.36 * eased(s / 9.0) }
+        a.open += (goal - a.open) * least(1.0, dt * 2.4)
+    } else if a.act == CLOSE {
+        a.open -= dt * 0.9
+        if a.open <= 0.0 { a.open = 0.0; a.enter(OFF) }
+    } else if a.act == ENTER {
+        a.k = most(a.k, eased((s - 0.25) / 3.4))
+        a.open = if s < 0.5 { a.open + (1.55 - a.open) * least(1.0, dt * 9.0) } else { 1.0 + 0.5 * std.f32.exp((0.5 - s) * 0.9) * (0.75 + 0.25 * std.f32.sin(s * 9.0)) }
+        a.rush = if s < 0.3 { s / 0.3 } else { 1.0 - eased((s - 3.5) / 5.5) }
+        a.flash = most(0.0, 0.85 - s * 2.6)
+        let land = 0.0f32
+        for i in 0..4u64 {
+            let x = (s - 1.7 - i.to_f32() * 0.32) / 1.15
+            a.drop[i] = std.f32.round(150.0 * bounce(x))
+            if x > 0.36 { land += most(0.0, 1.0 - (x - 0.36) * 5.0) }
+        }
+        a.shake = most(if s < 1.1 { 1.0 - s / 1.1 } else { 0.0 }, least(0.7, land))
+        if s > 3.3 && !a.born { a.born = true; a.hero = Hero { x: 150.0, y: 104.0 }; a.hop(88.0, SOIL, 40.0, 1.05, 0); a.puff(150.0, 104.0, 0) }
+        if s > 4.35 && !a.cheered { a.cheered = true; a.hero.mood = CHEER; a.hero.wait = 1.5; a.puff(88.0, SOIL - 6.0, 1); a.shout("PLAYER ONE", 2.9) }
+        if a.raid < 3 && s > 6.4 + a.raid.to_f32() * 0.7 { a.raid += 1; let flies = a.raid == 3; a.spawn(flies, false) }
+        if s > 10.0 { a.rush = 0.0; a.shake = 0.0; a.settle(); a.enter(PLAYS) }
+    } else if a.act == PLAYS { a.open += (1.0 - a.open) * least(1.0, dt * 2.0) }
+    else if a.act == LEAVE {
+        a.rush = if s < 3.4 { eased(s / 1.2) * 0.8 } else { 0.8 * (1.0 - eased((s - 3.4) / 1.6)) }
+        a.open = if s < 2.9 { 1.0 + 0.25 * eased(s / 2.0) } else { most(0.0, 1.25 * (1.0 - eased((s - 4.6) / 1.5))) }
+        a.shake = if s > 2.6 && s < 3.5 { 1.0 - (s - 2.6) / 0.9 } else { 0.0 }
+        a.flash = if s > 2.55 && s < 2.9 { 0.7 - (s - 2.55) * 2.0 } else { 0.0 }
+        if s > 2.5 { a.drop = [std.f32.round(170.0 * eased((s - 2.5) / 1.3)); 4] }
+        a.k = 1.0 - eased((s - 2.8) / 3.2)
+        if s > 6.2 { a.open = 0.0; a.k = 0.0; a.enter(OFF) }
+    }
+}
+
+/// Who lives there, `dt` seconds later.
+fn Arcade.live(mut a: Arcade, dt: f32, w: World, song: f32) {
+    let quiet = a.lost.to > 0.5
+    a.hero.t += dt
+    if a.act == PLAYS {
+        a.next_bug -= dt
+        if a.next_bug < 0.0 {
+            a.next_bug = if quiet { a.chance(40.0, 80.0) } else { a.chance(7.0, 19.0) }
+            if a.bugs.len() < 3 && !quiet { let flies = a.chance(0.0, 1.0) < 0.3; a.spawn(flies, false) }
+        }
+        a.next_treat -= dt
+        if a.next_treat < 0.0 {
+            a.next_treat = a.chance(100.0, 220.0)
+            a.treat = (a.treat + 1) % 4
+            if a.treat == 0 { a.whale = -60.0 } else if a.treat == 1 { a.shower = 0.001 }
+            else if a.treat == 2 { if a.jump.is_none() && a.hero.mood != SITS { a.hero.climb = true } }
+            else if !quiet { a.spawn(false, true) }
+        }
+    }
+    if a.whale > -90.0 { a.whale += dt * 7.5; if a.whale > 186.0 { a.whale = -100.0 } }
+    if a.shower > 0.0 { a.shower += dt / 9.0; if a.shower >= 1.0 { a.shower = 0.0 } }
+    // Bugs crawl to the left, flying ones bob
+    let i = a.bugs.len()
+    while i > 0 {
+        i -= 1
+        let b = a.bugs[i]
+        b.t += dt
+        if b.hurt > 0.0 { b.hurt -= dt; b.x += dt * 34.0 }
+        else if b.flies { b.x -= dt * b.v; b.y = 158.0 + 7.0 * std.f32.sin(b.t * 2.1) }
+        else {
+            b.vy += 240.0 * dt
+            b.y += b.vy * dt
+            if b.y >= SOIL { b.y = SOIL; b.vy = 0.0; b.x -= dt * b.v } else { b.x -= dt * 22.0 }
+        }
+        a.bugs[i] = b
+        if b.x < -20.0 { without(mut a.bugs, i) }
+    }
+    i = a.coins.len()
+    while i > 0 { i -= 1; a.coins[i].t += dt; if a.coins[i].t > 0.75 { without(mut a.coins, i) } }
+    a.stir(dt, w, song)
+}
+/// What the hero does.
+fn Arcade.stir(mut a: Arcade, dt: f32, w: World, song: f32) {
+    if a.jump is .Some(j) {
+        let j = j
+        j.t += dt
+        let p = least(1.0, j.t / j.long)
+        a.hero.x = j.x0 + (j.x1 - j.x0) * p
+        a.hero.y = j.y0 + (j.y1 - j.y0) * p - j.high * 4.0 * p * (1.0 - p)
+        a.jump = .Some(j)
+        if p < 1.0 { return }
+        a.jump = .None
+        if j.after == 1 { a.puff(96.0, SOIL - 2.0, 1) }
+        else if j.after == 2 { a.puff(160.0, 108.0, 0); a.puff(160.0, 100.0, 2); a.hero.mood = AFAR; a.hero.x = -40.0 }
+        else if j.after == 3 { a.puff(90.0, 136.0, 2); a.hop(104.0, 82.0, 12.0, 0.42, 4) }
+        else if j.after == 4 { a.puff(104.0, 84.0, 0); let x = 50.0 + PEAK[a.digits[1].to_u64()]; a.hop(x, 26.0, 14.0, 0.55, 5) }
+        else if j.after == 5 { a.hero.mood = SITS; a.hero.wait = a.chance(26.0, 48.0); a.hero.left = false }
+        return
+    }
+    let h = a.hero
+    if h.mood == HOMEWARD {
+        if h.y < SOIL { a.hop(least(112.0, h.x + 40.0), SOIL, 12.0, 0.7, 0) }
+        else if h.x < 116.0 { a.hero.left = false; a.hero.x += dt * most(74.0, (116.0 - h.x) / most(0.1, 1.7 - a.since)) }
+        else { a.hop(162.0, 112.0, 34.0, 0.62, 2) }
+    } else if h.mood == CHEER { a.hero.wait -= dt; if a.hero.wait < 0.0 { a.hero.mood = RUN } }
+    else if h.mood == SLASH {
+        a.hero.wait -= dt
+        if a.hero.wait < 0.0 { a.hero.mood = RUN }
+        else if a.hero.wait < 0.2 && h.prey >= 0 {
+            a.hero.prey = -1
+            for i in 0..a.bugs.len() {
+                if a.bugs[i].id != h.prey { continue }
+                a.bugs[i].hp -= 1
+                let b = a.bugs[i]
+                if b.hp > 0 { a.bugs[i].hurt = 0.34; a.puff(b.x, b.y - 12.0, 2); a.hop(h.x - 14.0, SOIL, 10.0, 0.4, 0) }
+                else {
+                    a.puff(b.x, b.y - 5.0, if b.kind == 11.0 { 0 } else { 1 })
+                    a.coins.push(Coin { x: b.x, y: b.y - 6.0 })
+                    if b.big > 1.0 { a.puff(b.x - 8.0, b.y - 14.0, 2); a.puff(b.x + 8.0, b.y - 14.0, 1); a.hero.mood = CHEER; a.hero.wait = 1.8 }
+                    without(mut a.bugs, i)
+                }
+                break
+            }
+        }
+    } else if h.mood == SITS { a.hero.wait -= dt; if a.hero.wait < 0.0 { a.hero.mood = RUN; a.hop(96.0, SOIL, 14.0, 1.1, 1) } }
+    else if h.mood == STANDS {
+        a.hero.wait -= dt
+        if a.hero.wait < 0.0 { a.hero.mood = RUN; if a.chance(0.0, 1.0) < 0.6 { a.hero.left = !h.left } }
+        for b in a.bugs { if (b.x - h.x).abs() < 46.0 && b.y > 140.0 { a.hero.mood = RUN } }
+    } else if h.mood == RUN {
+        if h.climb { // up onto the clock in three leaps, on nothing but air
+            if (h.x - 100.0).abs() > 2.0 { a.hero.left = h.x > 100.0; a.hero.x += if h.x < 100.0 { dt * 34.0 } else { dt * -34.0 }; return }
+            a.hero.climb = false
+            a.hop(90.0, 134.0, 12.0, 0.42, 3)
+            return
+        }
+        let near: Option<Bug> = .None
+        let gap = 1000.0f32
+        for b in a.bugs { if (b.x - h.x).abs() < gap { gap = (b.x - h.x).abs(); near = .Some(b) } }
+        let way: f32 = if h.left { -1.0 } else { 1.0 }
+        if near is .Some(b) {
+            if b.x > 4.0 && b.x < 146.0 && gap < 80.0 && b.hurt <= 0.0 && (b.flies || b.y > SOIL - 3.0) {
+                a.hero.left = b.x <= h.x
+                way = if a.hero.left { -1.0 } else { 1.0 }
+                if gap < if b.flies { 20.0 } else { 13.0 + 7.0 * b.big } {
+                    a.hero.mood = SLASH
+                    a.hero.prey = b.id
+                    a.hero.wait = if b.flies { 0.42 } else { 0.34 }
+                    if b.flies { a.hop(h.x + way * 8.0, SOIL, 15.0, 0.52, 0) }
+                    return
+                }
+            }
+        }
+        a.hero.x += way * dt * if near.is_some() { 38.0 } else { 25.0 }
+        let x = a.hero.x
+        if x > 142.0 { a.hero.left = true }
+        if x < 12.0 { a.hero.left = false }
+        if a.chance(0.0, 1.0) < dt * 0.11 { a.hero.mood = STANDS; a.hero.wait = a.chance(1.6, 5.0) }
+        else if a.chance(0.0, 1.0) < dt * 0.14 && x > 30.0 && x < 124.0 { let high = a.chance(13.0, 24.0); a.hop(x + way * 20.0, SOIL, high, 0.7, 0) }
+        else if song > 0.5 && w.kick > 0.85 && a.chance(0.0, 1.0) < 0.10 && x > 24.0 && x < 128.0 { a.hop(x + way * 10.0, SOIL, 11.0, 0.42, 0) }
+    }
+}
+
+/// All of it, for the moment `at`; `day`: the time as it stands in the sky.
+fn Arcade.step(mut a: Arcade, p: Play, day: Day, at: f64, w: World, song: f32) {
+    a.lost.go(if p.pc == "off" && p.state == "gaming" { 1.0 } else { 0.0 }, at, 1600.0)
+    a.turn(p, at)
+    if a.act == OFF { return }
+    let dt = if a.last > 0.0 { std.f64.clamp((at - a.last) / 1000.0, 0.0, 0.1).to_f32() } else { 0.016 }
+    a.last = at
+    let now = [(day.hour / 10).to_f32(), (day.hour % 10).to_f32(), (day.min / 10).to_f32(), (day.min % 10).to_f32()]
+    if now != a.digits { for i in 0..4u64 { a.changed[i] = if now[i] != a.digits[i] { 1.0 } else { 0.0 } }; a.digits = now; a.hopped = 0.0 }
+    a.play(dt)
+    if a.act == OFF { return }
+    if a.act == PLAYS || a.act == ENTER {
+        let began = if p.began > 0.0 { p.began } else { p.since }
+        a.played = if began > 0.0 { std.num.max(0, (at / 1000.0 - began).to_i64()) } else { 0 }
+        let was = a.level
+        a.level = 1 + (a.played / 600).to_i32()
+        a.earned = (a.played % 600).to_f32() / 600.0
+        if a.level > was && a.act == PLAYS && was > 0 && a.since > 2.0 {
+            a.hero.mood = CHEER
+            a.hero.wait = 2.4
+            let (x, y) = (a.hero.x, a.hero.y)
+            a.puff(x, y - 10.0, 0)
+            a.puff(x - 8.0, y - 18.0, 1)
+            a.puff(x + 8.0, y - 18.0, 2)
+            a.shout("LEVEL UP", 2.6)
+        }
+    }
+    if a.hopped < 1.2 {
+        a.hopped += dt
+        let y = std.f32.round(9.0 * most(0.0, std.f32.sin(least(1.0, a.hopped / 0.42) * PI)))
+        if a.act == PLAYS { for i in 0..4u64 { a.drop[i] = a.changed[i] * y } }
+    }
+    if a.act != TEAR && a.act != CLOSE { a.live(dt, w, song) }
+    for i in 0..3u64 { if a.bursts[i].z >= 0.0 { a.bursts[i].z += dt; if a.bursts[i].z > 1.1 { a.bursts[i].z = -1.0 } } }
+    if a.saying > 0.0 { a.saying -= dt }
+}
+
+/// The eight figures: x, y of the feet, cell in the picture (+ 100: mirrored), size.
+fn Arcade.figures(a: Arcade) -> [Quad; 8] {
+    let out: [Quad; 8] = [Quad {}; 8]
+    let h = a.hero
+    let turned: f32 = if h.left { 100.0 } else { 0.0 }
+    if h.mood != AFAR {
+        let n: i32 = if h.mood == SLASH { if h.wait > 0.2 { 8 } else { 9 } }
+            else if a.jump.is_some() { if a.act == ENTER && h.x > 96.0 { let k = (h.t * 14.0).to_i32() % 4; if k == 1 { 1 } else if k == 3 { 3 } else { 4 } } else { 4 } }
+            else if h.mood == CHEER { 10 } else if h.mood == SITS { 7 } else if h.mood == STANDS { if h.t % 3.1 < 0.16 { 6 } else { 5 } } else { (h.t * 9.0).to_i32() % 4 }
+        out[0] = Quad { x: h.x, y: h.y, z: n.to_f32() + turned, w: 1.0 }
+        if a.level >= 6 { out[1] = Quad { x: h.x + if h.left { 1.0 } else { -1.0 }, y: h.y - 16.0 - if n == 1 || n == 3 || n == 4 { 1.0 } else { 0.0 } + if n == 7 { 1.0 } else { 0.0 }, z: 22.0, w: 1.0 } } // a crown
+    }
+    for i in 0..std.num.min(3, a.bugs.len()) { let b = a.bugs[i]; out[2 + i] = Quad { x: b.x, y: b.y, z: b.kind + ((b.t * if b.flies { 12.0 } else { 6.0 }).to_i32() % 2).to_f32() + if b.hurt > 0.0 { 0.0 } else { 100.0 }, w: b.big } }
+    for i in 0..std.num.min(2, a.coins.len()) { let c = a.coins[i]; let k = (c.t * 16.0).to_i32() % 4; out[5 + i] = Quad { x: c.x, y: c.y - 26.0 * std.f32.sin(least(1.0, c.t / 0.6) * 1.5), z: 17.0 + if k == 3 { 1.0 } else { k.to_f32() }, w: 1.0 } }
+    if h.mood == SITS && a.jump.is_none() { out[7] = Quad { x: 14.0 + PEAK[a.digits[0].to_u64()], y: 26.0, z: 20.0 + ((h.t * 7.0).to_i32() % 2).to_f32(), w: 1.0 } }
+    out
+}
+
+/// Draws its 180 x 320 points, and then those on the screen; on the way there and back over the wall as it was, which is
+/// what the screen shows then.
+fn Stage.arcade(mut s: Stage, a: Arcade, o: World, song: f32, tint: f32, job: f32, clock: bool, size: (i32, i32), now: f64) needs { G, C } {
+    if s.dots is .None { s.dots = .Some(new_canvas(20, 180, 320, 9, 0x2601)) }
+    let .Some(c) = s.dots else { return }
+    s.begin(0.0, 0.0, 180.0, 320.0, 1.0)
+    one(mut s.v, [o.t, song, tint, o.kick, o.snap, o.voice, o.loud, a.open, a.rush, a.flash, a.shake, job, o.alarm.value(now), a.lost.value(now), a.whale, a.shower, a.level.to_f32(), if clock { 1.0 } else { 0.0 }])
+    quad(mut s.v, o.low)
+    quad(mut s.v, o.high)
+    quad(mut s.v, Quad { x: a.digits[0], y: a.digits[1], z: a.digits[2], w: a.digits[3] })
+    quad(mut s.v, Quad { x: a.drop[0], y: a.drop[1], z: a.drop[2], w: a.drop[3] })
+    for q in a.figures() { quad(mut s.v, q) }
+    for q in a.bursts { quad(mut s.v, q) }
+    let turning = a.turning()
+    if turning {
+        if s.plain == 0 { G.unit(0x84D5); s.plain = texture(0x8051, size.0, size.1, 0x2601) }
+        s.bind(21, s.plain)
+        G.copy_screen(0x0DE1, 0, 0, 0, 0, 0, size.0, size.1)
+    }
+    G.disable(0x0BE2)
+    c.begin()
+    s.box(ARCADE, 0.0, 0.0, 1.0, 1.0, -1.0)
+    canvas_end(size)
+    s.bind(20, c.sheet)
+    G.smaller(0x0DE1)
+    s.begin(0.0, 0.0, 1080.0, 1920.0, 1.0)
+    one(mut s.v, [o.t, a.open, a.k])
+    s.box(if turning { TURNING } else { PORTAL }, 0.0, 0.0, 1.0, 1.0, 1.0)
+}
+
+// ---------------------------------------------------------------- the words
+const CREAM: u32 = 0xfff6e0
+const GOLD: u32 = 0xffc94f
+const DUSK: u32 = 0x8d7fc4
+const LILAC: u32 = 0xb7a5f2
+const CYAN: u32 = 0x62e4ff
+const ROSE: u32 = 0xff4d7d
+const NIGHT: u32 = 0x0b0620
+const GRASS: u32 = 0x7dff8a
+
+/// Letters whose every dot is `dots` pixels wide.
+fn blocks(dots: f32, room: f32, lines: i32) -> Type { Type { size: dots * 1400.0 / 75.0, face: BLOCKS, room, lines, step: if lines > 1 { 0.8 } else { 1.0 } } }
+/// Such words, their box at x, y. Gives how wide and how high they are.
+fn Sheet.dot(mut s: Sheet, words: str, dots: f32, x: f32, y: f32, lean: u8, room: f32, lines: i32, c: u32) -> (f32, f32) needs { G, P } {
+    if words.is_empty() { return (0.0, 0.0) }
+    let l = s.letters.set(words, blocks(dots, room, lines))
+    s.put(l, x, y + 15.0 * dots - l.foot, lean, ink(c), 1.0)
+    (l.wide, most(1.0, std.f32.floor(l.tall / (16.0 * dots))) * 16.0 * dots)
+}
+/// In the sky they have a hard shadow.
+fn Sheet.shaded(mut s: Sheet, words: str, dots: f32, x: f32, y: f32, lean: u8, room: f32, lines: i32, c: u32) -> f32 needs { G, P } { s.dot(words, dots, x + dots, y + dots, lean, room, lines, NIGHT); s.dot(words, dots, x, y, lean, room, lines, c).1 }
+/// A bar of cells, lit up to `value`.
+fn Sheet.cells(mut s: Sheet, x: f32, y: f32, w: f32, n: i32, value: f32, c: u32) {
+    let each = std.f32.floor(w / n.to_f32() / 3.0) * 3.0
+    for i in 0..n {
+        let on = value * n.to_f32() >= i.to_f32() + 0.5 || (i == 0 && value > 0.0)
+        let (main, above, below) = if on { (ink(c), mix_ink(ink(c), ink(0xffffff), 0.35), mix_ink(ink(c), ink(0), 0.355)) } else { (ink(0x251a55), ink(0x33246e), ink(0x1a1240)) }
+        let x = x + each * i.to_f32()
+        s.bar(x, y, each - 6.0, 3.0, 0.0, above, 1.0)
+        s.bar(x, y + 3.0, each - 6.0, 12.0, 0.0, main, 1.0)
+        s.bar(x, y + 15.0, each - 6.0, 3.0, 0.0, below, 1.0)
+    }
+}
+/// A box as in a role-playing game.
+fn Sheet.frame(mut s: Sheet, x: f32, y: f32, w: f32, h: f32) {
+    s.bar(x + 6.0, y, w - 12.0, h, 0.0, ink(CREAM), 1.0)
+    s.bar(x, y + 6.0, w, h - 12.0, 0.0, ink(CREAM), 1.0)
+    s.bar(x + 6.0, y + 6.0, w - 12.0, h - 12.0, 0.0, ink(0x4a35a0), 1.0)
+    s.bar(x + 12.0, y + 12.0, w - 24.0, h - 24.0, 0.0, ink(0x140a3a), 1.0)
+}
+
+/// Everything the wall says, while its owner plays. What moves is looked at again with every picture, the rest each second.
+fn Wall.arcade(w: Wall, a: Arcade, mut s: Sheet, at: f64, shared: f64) needs { G, P, C } {
+    let ms = shared.to_i64()
+    s.until(at + 1000.0 - at % 1000.0)
+    if a.saying > 0.0 && !(a.saying < 0.5 && (a.saying * 12.0).to_i32() % 2 == 0) {
+        let age = a.say_for - a.saying
+        let far = most(0.0, 1.0 - age / 0.28)
+        s.shaded(a.said, 8.0, 72.0, 846.0 - 6.0 * std.f32.round(26.0 * far * far), 0, 936.0, 1, if age < 1.0 && (age * 10.0).to_i32() % 6 < 1 { 0xffffff } else { GOLD })
+        ()
+    }
+    if a.saying > 0.0 || a.act != PLAYS { s.next = s.now }
+    s.fade = a.words()
+    if s.fade < 0.01 { return }
+    let d = day_at(at.to_i64())
+    let all = w.labors()
+    let failed = w.failed()
+    if !w.music() { // below the clock: the day, or what this computer is building
+        if a.saying <= 0.0 {
+            let y = 738.0 + if all.len() > 0 { s.shaded(said_of(all[0]), 3.0, 84.0, 738.0, 0, 470.0, 2, GOLD) } else if !failed.is_empty() { s.shaded("$failed failed", 3.0, 84.0, 738.0, 0, 470.0, 2, ROSE) } else { s.shaded("${WEEK[d.weekday.to_u64()]}\n${d.day} ${YEAR[d.month.to_u64()]}", 3.0, 84.0, 738.0, 0, 470.0, 2, CREAM) }
+            s.shaded(w.news.temp, 3.0, 84.0, y, 0, 470.0, 1, CYAN)
+            ()
+        }
+    } else { // a song: its cover in 66 dots, its name, and the time
+        s.bar(78.0, 78.0, 408.0, 408.0, 0.0, ink(CREAM), 1.0)
+        s.bar(84.0, 84.0, 396.0, 396.0, 0.0, ink(NIGHT), 1.0)
+        let y = 506.0 + s.shaded(w.me.title, 3.0, 84.0, 506.0, 0, 430.0, 2, GOLD)
+        s.shaded(w.me.artist, 3.0, 84.0, y, 0, 430.0, 1, LILAC)
+        s.shaded(hours_of(d), 6.0, 84.0, y + 62.0, 0, 430.0, 1, CREAM)
+        let place = w.place(at)
+        let i = if w.has_words() && !w.verse.plain { w.verse.current(place) } else { -1i64 }
+        if i >= 0 { // the words, said in a box as in any good story
+            let words = w.verse.spoken(i.to_u64())
+            let left = is_leftward(w.verse.lines[i.to_u64()].text)
+            let spots: Vec<(f32, f32)> = []
+            let (x, y) = (0.0f32, 0.0f32)
+            for k in words {
+                let wide = s.letters.set("${k.text}${if k.gap { " " } else { "" }}", blocks(4.0, 0.0, 1)).wide
+                if x > 0.0 && x + wide > 880.0 { x = 0.0; y += 64.0 }
+                spots.push((if left { 876.0 - x - wide } else { x }, y))
+                x += wide
+            }
+            let tall = y + 64.0 + 72.0
+            s.frame(60.0, 966.0 - tall, 960.0, tall)
+            for k in 0..words.len() {
+                let sung = words[k].at <= place + 40.0
+                if !sung && w.playing() { s.until(at + words[k].at - place - 40.0) }
+                s.dot("${words[k].text}${if words[k].gap { " " } else { "" }}", 4.0, 102.0 + spots[k].0, 966.0 - tall + 36.0 + spots[k].1, 0, 0.0, 1, if sung { GOLD } else { DUSK })
+                ()
+            }
+        }
+        if w.playing() { let next = i + 1; if next.to_u64() < w.verse.lines.len() && w.has_words() { s.until(at + std.f64.max(1.0, w.verse.lines[next.to_u64()].at.to_f64() - 200.0 - place)) } }
+    }
+
+    // Below the ground: the level, and how far it is to the next
+    let one = s.dot("LV ${a.level}", 3.0, 84.0, 1128.0, 0, 0.0, 1, GOLD).0
+    let quiet = a.lost.to > 0.5
+    let minutes = a.played / 60
+    let said = if quiet { "${if w.conf.peer_name.is_empty() { "?" } else { w.conf.peer_name.clone() }} is off" } else if a.played < 60 { "game on" } else { "gaming ${if minutes < 60 { "$minutes min" } else { "${minutes / 60} h ${minutes % 60} min" }}" }
+    let two = s.dot(said, 3.0, 996.0, 1128.0, 2, 0.0, 1, if quiet { ROSE } else { CREAM }).0
+    s.cells(84.0 + one + 24.0, 1143.0, 912.0 - one - two - 48.0, 22, a.earned, GOLD)
+
+    let foot = w.party(mut s, ms)
+    let note = w.note()
+    let high_note = 0.0f32
+    if !note.is_empty() { high_note = std.f32.floor(s.letters.set(note, blocks(3.0, 840.0, 3)).tall / 48.0) * 48.0 + 42.0 }
+    // The chats are quests: as many as there is room for above the readings, and then as many lines
+    let free = foot - 1206.0 - if high_note > 0.0 { high_note + 14.0 } else { 0.0 }
+    let chats = w.news.talkers
+    let shown = std.num.min(std.num.clamp(((free + 14.0) / 110.0).to_i32(), 1, 3).to_u64(), chats.len())
+    let lines = std.num.clamp(1 + ((free + 14.0 - shown.to_f32() * 110.0) / 48.0 / most(1.0, shown.to_f32())).to_i32(), 1, 4)
+    let y = 1200.0f32
+    for i in 0..shown {
+        let t = chats[i]
+        let since = std.num.max(0, (ms - t.started) / 60000)
+        let more = w.news.total - shown.to_i64()
+        s.dot(if t.waiting { "!" } else { ">" }, 3.0, 84.0, y, 0, 0.0, 1, if t.waiting { ROSE } else { CYAN })
+        let age = s.dot("${if t.waiting { "Needs you" } else { elapsed(since) }}${if more > 0 && i + 1 == shown { "  ${more_of(more)}" } else { "" }}", 3.0, 996.0, y, 2, 0.0, 1, if t.waiting { ROSE } else { LILAC }).0
+        s.dot(t.title, 3.0, 114.0, y, 0, 882.0 - age - 24.0, 1, LILAC)
+        y += 48.0 + s.dot(doing(t), 3.0, 114.0, y + 48.0, 0, 882.0, lines, CREAM).1 + 14.0
+    }
+    if chats.is_empty() {
+        s.dot("No quests open", 3.0, 84.0, y, 0, 0.0, 1, CREAM)
+        s.dot("Message me from your phone", 3.0, 84.0, y + 48.0, 0, 0.0, 1, LILAC)
+        y += 110.0
+    }
+    if high_note > 0.0 { s.frame(84.0, y, 912.0, high_note); s.dot(note, 3.0, 120.0, y + 21.0, 0, 840.0, 3, GOLD); () }
+}
+
+/// The readings as bars, from the foot of the wall up. The plans are the party: what is left of the session is its strength,
+/// of the week its magic. Gives where they begin.
+fn Wall.party(w: Wall, mut s: Sheet, ms: i64) -> f32 needs { G, P } {
+    let n = w.news
+    // What seldom changes, in small
+    let facts: Vec<Fact> = [Fact { name: "Heat", value: if n.readings.len() > 0 && !n.readings[0].unit.is_empty() { n.readings[0].unit.clone() } else { "—" } }]
+    for f in n.facts { if f.name != "Fan" { facts.push(f.clone()) } }
+    let small = blocks(2.0, 0.0, 1)
+    let sum = 0.0f32
+    for f in facts { sum += s.letters.set(f.name, small).wide + 9.0 + s.letters.set(f.value, small).wide }
+    let apart = most(12.0, (912.0 - sum) / most(1.0, (facts.len() - 1).to_f32()))
+    let x = 84.0f32
+    for f in facts {
+        x += s.dot(f.name, 2.0, x, 1834.0, 0, 0.0, 1, DUSK).0 + 9.0
+        x += s.dot(f.value, 2.0, x, 1834.0, 0, 0.0, 1, LILAC).0 + apart
+    }
+    // This computer
+    let bars: Vec<(str, f32, str, bool, u32)> = []
+    for r in n.readings {
+        if r.label == "CPU" { bars.push(("CPU", part_of_hundred(r.value), r.value.clone(), r.alert, 0xff8149)) }
+        else if r.label == "Memory" { bars.push(("Mem", n.memory, r.value.clone(), r.alert, 0xff4d9d)) }
+        else if bars.len() == 1 { bars.push(("GPU", part_of_hundred(r.value), r.value.clone(), r.alert, 0x4bb0ff)) }
+    }
+    for i in 0..std.num.min(3, n.disks.len()) { let r = n.disks[i]; bars.push((if r.label == "SSD" { "SSD" } else if r.label == "USB disk" { "USB" } else { "HDD" }, r.fill, r.value.clone(), r.alert, GRASS)) }
+    let y = 1822.0 - 48.0 * rows_of(bars.len())
+    for i in 0..bars.len() {
+        let b = bars[i]
+        let x = 84.0 + 316.0 * (i % 3).to_f32()
+        let y = y + 48.0 * (i / 3).to_f32()
+        s.dot(b.0, 3.0, x, y, 0, 0.0, 1, LILAC)
+        s.cells(x + 97.0, y + 17.0, 60.0, 5, b.1, if b.3 { ROSE } else { b.4 })
+        s.dot(b.2, 3.0, x + 280.0, y, 2, 0.0, 1, if b.3 { ROSE } else { CREAM })
+        ()
+    }
+    let many = std.num.min(5, n.plans.len())
+    if many > 0 {
+        let tall = 48.0f32
+        for i in 0..many { tall += if n.plans[i].of.is_empty() { 48.0 } else { 72.0 } }
+        y -= tall
+        s.dot("Session", 2.0, 348.0, y, 0, 0.0, 1, DUSK)
+        s.dot("Week", 2.0, 684.0, y, 0, 0.0, 1, DUSK)
+        let from = y + 30.0
+        let hold = s.fade
+        for i in 0..many {
+            let p = n.plans[i]
+            if p.old { s.fade = hold * 0.55 }
+            s.dot(if p.of.is_empty() { p.name } else { p.of }, 3.0, 84.0, from, 0, 252.0, 1, CREAM)
+            if !p.of.is_empty() { s.dot(p.name, 2.0, 84.0, from + 40.0, 0, 252.0, 1, DUSK); () }
+            for k in 0..std.num.min(2, p.parts.len()) {
+                let q = p.parts[k]
+                let left = q.now(ms)
+                let x = 348.0 + 336.0 * k.to_f32()
+                s.cells(x, from + 17.0, 144.0, 8, left.to_f32() / 100.0, if left <= 10 { ROSE } else if k == 1 { 0x4bb0ff } else { GRASS })
+                s.dot("$left%", 3.0, x + 228.0, from, 2, 0.0, 1, if left <= 10 { ROSE } else { CREAM })
+                s.dot(if q.until > ms && q.until - ms < 36000000 && q.until - ms > 3600000 { "${(q.until - ms + 1800000) / 3600000}h" } else { q.wait(ms) }, 2.0, x + 312.0, from + 12.0, 2, 0.0, 1, DUSK)
+                ()
+            }
+            s.fade = hold
+            from += if p.of.is_empty() { 48.0 } else { 72.0 }
+        }
+    }
+    y -= 26.0
+    if w.note().is_empty() { for i in 0..19u64 { s.bar(84.0 + 48.0 * i.to_f32(), y, 24.0, 6.0, 0.0, ink(0x3a2b78), 1.0) } }
+    y
+}
+/// "36%" as a part.
+fn part_of_hundred(s: str) -> f32 { let at: u64 = 0; (whole(s, mut at) ?? 0).to_f32() / 100.0 }

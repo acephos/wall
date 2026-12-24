@@ -1,0 +1,110 @@
+/// The song's cover: loaded out of sight, turned to at the moment both walls have agreed on.
+namespace wall
+
+struct Frame { of: str = "", sheet: u32 = 0, w: i32 = 0, h: i32 = 0 }
+@derive(Copy) struct Drawn { at: Spot = Spot {}, glow: f32 = 0.0, sheet: u32 = 0 } // how it was last drawn
+fn Drawn.same(a: Drawn, b: Drawn) -> bool { a.at.x == b.at.x && a.at.y == b.at.y && a.at.side == b.at.side && a.at.there == b.at.there && a.glow == b.glow && a.sheet == b.sheet }
+struct Art {
+    program: u32
+    places: [i32; 4]
+    front: Frame = Frame {}      // the one that is shown
+    back: Frame = Frame {}       // the next one
+    light: Vec<u8>               // the wall's light now, of the one it comes from, and of the next one: 64 x 64
+    before: Vec<u8>
+    shown: Vec<u8>               // the first of these as the look wants it
+    next: Vec<u8> = []
+    turn: f64 = -1.0             // since when it is on its way to that one
+    swell: Ease = Ease {}
+    glow: Ease = Ease {}
+    drawn: Drawn = Drawn {}
+}
+
+fn new_art(size: (i32, i32)) -> Art needs { G, C } {
+    let p = joined(ART_VERT, ART_FRAG)
+    G.use_program(p)
+    G.set2(G.uniform(p, c"screen"), size.0.to_f32(), size.1.to_f32())
+    G.set_whole(G.uniform(p, c"src"), 4)
+    Art { program: p, places: [G.uniform(p, c"box"), G.uniform(p, c"how"), G.uniform(p, c"fit"), G.uniform(p, c"lid")], light: std.Vec.filled(16384, 0), before: std.Vec.filled(16384, 0), shown: std.Vec.filled(16384, 0) }
+}
+
+/// Takes in what `wall cover` has left: "cover W H", the light, the picture.
+fn Art.load(mut a: Art, url: str, path: str, picture: bool) -> bool needs { G, C } {
+    let b = bytes_in(path)
+    let end = std.bytes.find_byte(b, 0, std.num.min(b.len(), 40), '\n')
+    let at: u64 = 6
+    if end >= 40 || end < 9 { return false }
+    let w = whole(b, mut at) ?? 0
+    at += 1
+    let h = whole(b, mut at) ?? 0
+    let from = end + 1
+    if w < 1 || h < 1 || w > 2048 || h > 2048 || b.len() != from + 16384 + (w * h * 4).to_u64() { return false }
+    a.next = b[from..from + 16384].to_vec()
+    G.unit(0x84C4)
+    if a.back.sheet != 0 { G.drop_textures(1, Id { v: a.back.sheet }) }
+    a.back = Frame { of: url.clone(), w: w.to_i32(), h: h.to_i32() }
+    if picture {
+        a.back.sheet = texture_of(6, 0x8058, w.to_i32(), h.to_i32(), 0x2601) // with smaller ones of itself: it is shown smaller too, and its light is a blur of it
+        G.put_picture(0x0DE1, 0, 0, 0, w.to_i32(), h.to_i32(), 0x1908, 0x1401, b[from + 16384..b.len()])
+        G.smaller(0x0DE1)
+    }
+    true
+}
+/// The next cover becomes the one that is shown.
+fn Art.go(mut a: Art, at: f64) {
+    std.mem.swap(mut a.front, mut a.back)
+    a.before = a.light.clone()
+    a.turn = at
+}
+/// The light on its way: true when it has changed.
+fn Art.shine(mut a: Art, at: f64, lit: f32, rich: bool) -> bool {
+    if a.turn < 0.0 || a.next.len() < 16384 { return false }
+    let part = std.f64.clamp((at - a.turn) / 500.0, 0.0, 1.0)
+    let f = if lit < 0.05 { 256 } else { ((1.0 - (1.0 - part) * (1.0 - part)) * 256.0).to_u32() }
+    for i in 0..16384u64 { a.light[i] = ((a.before[i].to_u32() * (256 - f) + a.next[i].to_u32() * f) >> 8).to_u8() }
+    if part >= 1.0 || f == 256 { a.turn = -1.0 }
+    if !rich { a.shown = a.light.clone(); return true }
+    for i in 0..4096u64 { // a fifth stronger in color
+        let k = i * 4
+        let grey = (a.light[k].to_i32() * 54 + a.light[k + 1].to_i32() * 183 + a.light[k + 2].to_i32() * 19) / 256
+        for c in 0..3u64 { a.shown[k + c] = std.num.clamp(grey + (a.light[k + c].to_i32() - grey) * 6 / 5, 0, 255).to_u8() }
+        a.shown[k + 3] = 255
+    }
+    true
+}
+
+const ART_ROOM: f32 = 72.0 // for its light
+/// What has to be drawn again because the cover, or the light around it, has changed.
+fn Art.changed(mut a: Art, dt: f32, m: Music, at: Spot, unit: f32) -> Area {
+    a.swell.to = std.f32.min(1.0, m.soft[0] * 0.8 + m.soft[1] * 0.3) * m.song
+    a.swell.step(dt, 380.0)
+    let how = Drawn { at: Spot { there: std.f32.round(at.there * 255.0) / 255.0, ..at }, glow: std.f32.round((0.30 + 0.55 * a.swell.at) * m.song * 96.0) / 96.0, sheet: a.front.sheet }
+    if how.same(a.drawn) || (how.at.there == 0.0 && a.drawn.at.there == 0.0) { return Area {} }
+    let was = a.drawn.at
+    a.drawn = how
+    around_spot(was, unit).with(around_spot(at, unit))
+}
+fn around_spot(s: Spot, unit: f32) -> Area { let wide = std.f32.ceil((s.side + ART_ROOM * 2.0) * unit).to_i32() + 1; Area { x: std.f32.floor((s.x - ART_ROOM) * unit).to_i32(), y: std.f32.floor((s.y - ART_ROOM) * unit).to_i32(), w: wide, h: wide } }
+/// What it hides altogether, but for its round corners.
+fn Art.solid(a: Art, unit: f32) -> Area {
+    let s = a.drawn.at
+    if a.front.sheet == 0 || s.there < 1.0 { return Area {} }
+    let in_ = s.round * 0.3 + 1.0
+    let (x, y) = (std.f32.ceil((s.x + in_) * unit).to_i32(), std.f32.ceil((s.y + in_) * unit).to_i32())
+    Area { x, y, w: std.f32.floor((s.x + s.side - in_) * unit).to_i32() - x, h: std.f32.floor((s.y + s.side - in_) * unit).to_i32() - y }
+}
+fn Art.draw(a: Art, unit: f32, lid: Option<Ink>) needs { G } { a.put(a.drawn.at, a.drawn.glow, 0.0, unit, lid) }
+fn Art.put(a: Art, s: Spot, glow: f32, dots: f32, unit: f32, lid: Option<Ink>) needs { G } {
+    if a.front.sheet == 0 || s.there <= 0.0 { return }
+    G.unit(0x84C4)
+    G.bind_texture(0x0DE1, a.front.sheet)
+    G.use_program(a.program)
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    let side = s.side * unit
+    let (w, h) = (a.front.w.to_f32(), a.front.h.to_f32())
+    G.set4(a.places[0], (s.x - ART_ROOM) * unit, (s.y - ART_ROOM) * unit, side + ART_ROOM * 2.0 * unit, side + ART_ROOM * 2.0 * unit)
+    G.set4(a.places[1], unit, s.round * unit, glow, s.there)
+    G.set4(a.places[2], side, if w > h { h / w } else { 1.0 }, if h > w { w / h } else { 1.0 }, dots)
+    if lid is .Some(c) { G.set4(a.places[3], c.r, c.g, c.b, 1.0) } else { G.set4(a.places[3], 0.0, 0.0, 0.0, 0.0) }
+    G.draw(5, 0, 4)
+}

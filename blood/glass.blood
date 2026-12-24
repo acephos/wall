@@ -1,0 +1,31 @@
+/// The graphics chip, and pictures as large as a monitor that both it and the desktop can use.
+namespace wall
+
+struct Glass { d: u64, pool: u64, glass: u64, size: (i32, i32) }
+
+fn new_glass(chip: str, size: (i32, i32), ways: [u64]) -> Option<Glass> needs { G, C } {
+    let maker = G.gbm(G.open(z(chip), 0x80002))
+    let d = G.display(0x31D7, maker, 0)
+    let (a, b, n) = (Int {}, Int {}, Int {})
+    if G.init(d, mut a, mut b) == 0 { warn("wall: no graphics on $chip"); return .None }
+    let _ = G.api(0x30A0)
+    // Eight bits to a color and none for see-through, as the monitor takes it
+    let kinds: Vec<u64> = std.Vec.filled(64, 0)
+    let _ = G.configs(d, [0x3033, 4, 0x3040, 0x40, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3038], mut kinds, 64, mut n)
+    let kind: u64 = 0
+    for k in kinds[0..n.v.to_u64()] { let v = Int {}; let _ = G.config_is(d, k, 0x302E, mut v); if kind == 0 && v.v == 0x34325258 { kind = k } }
+    let pool = G.gbm_surface(maker, size.0.to_u32(), size.1.to_u32(), 0x34325258, ways, ways.len().to_u32(), 4)
+    if pool == 0 { warn("wall: the desktop and $chip have no way in common"); return .None }
+    let c = G.context(d, kind, 0, [0x3098, 3, 0x3038])
+    let glass = G.window(d, kind, pool, 0)
+    if G.current(d, glass, glass, c) == 0 { warn("wall: no drawing on $chip ${G.egl_error()}"); return .None }
+    G.viewport(0, 0, size.0, size.1)
+    .Some(Glass { d, pool, glass, size })
+}
+/// Is there a picture to draw into?
+fn Glass.free(g: Glass) -> bool needs { G } { G.gbm_free(g.pool) != 0 }
+/// How many pictures ago the one we draw into was shown; 0: nobody knows what is in it.
+fn Glass.age(g: Glass) -> i32 needs { G } { let n = Int {}; let _ = G.ask(g.d, g.glass, 0x313D, mut n); n.v }
+/// Only what lies in this part is drawn from now on.
+fn Glass.only(g: Glass, a: Area) needs { G } { G.enable(0x0C11); G.only(a.x, g.size.1 - a.y - a.h, a.w, a.h) }
+fn Glass.done(g: Glass) -> u64 needs { G } { let _ = G.swap(g.d, g.glass); G.gbm_front(g.pool) }

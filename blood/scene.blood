@@ -1,5 +1,5 @@
 /// One screen's picture of the ribbons, from what the cloth and the music are at a moment.
-namespace paint
+namespace wall
 
 const ROWS: i32 = 260
 
@@ -13,7 +13,7 @@ fn side(drop: f32) -> Screen { Screen { x: 1134.0, y: drop, w: 2160.0, h: 1215.0
 /// What the drawing needs to know besides the cloth.
 struct Mood { head: f32 = -99.0, tint: f32 = 0.0, fade: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0, ground: f64 = 0.0 }
 
-fn compiled(kind: u32, text: str) -> u32 needs { G, std.sys.Stdio } {
+fn compiled(kind: u32, text: str) -> u32 needs { G, C } {
     let s = G.shader(kind)
     provide { std.mem.Arena } {
         let c = try { std.ffi.CStr.from_str(text)? } catch { _ => c"" }
@@ -26,33 +26,37 @@ fn compiled(kind: u32, text: str) -> u32 needs { G, std.sys.Stdio } {
         let log: Vec<u8> = std.Vec.filled(1000, 0)
         let n = Int {}
         G.shader_log(s, 1000, mut n, mut log)
-        std.sys.Stdio.eprintln("a drawing did not compile: ${try { std.text.from_utf8_slice(log[0..n.v.to_u64()])? } catch { _ => "?" }}")
+        warn("a drawing did not compile: ${try { std.text.from_utf8_slice(log[0..n.v.to_u64()])? } catch { _ => "?" }}")
     }
     s
 }
-fn joined(v: str, f: str) -> u32 needs { G, std.sys.Stdio } {
+fn joined(v: str, f: str) -> u32 needs { G, C } {
     let p = G.program()
     G.attach(p, compiled(0x8B31, v))
     G.attach(p, compiled(0x8B30, f))
     G.link(p)
     let ok = Int {}
     G.program_state(p, 0x8B82, mut ok)
-    if ok.v == 0 { std.sys.Stdio.eprintln("a drawing does not fit together") }
+    if ok.v == 0 { warn("a drawing does not fit together") }
     p
 }
-fn texture(format: u32, w: i32, h: i32, way: i32) -> u32 needs { G } {
+fn texture(format: u32, w: i32, h: i32, way: i32) -> u32 needs { G } { texture_of(1, format, w, h, way) }
+/// With up to so many smaller ones of itself, for where it is shown smaller.
+fn texture_of(levels: i32, format: u32, w: i32, h: i32, way: i32) -> u32 needs { G } {
+    let all = 1
+    while all < levels && std.num.max(w, h) >> all > 0 { all += 1 }
     let t = Id {}
     G.textures(1, mut t)
     G.bind_texture(0x0DE1, t.v)
-    G.storage(0x0DE1, 1, format, w, h)
+    G.storage(0x0DE1, all, format, w, h)
     G.texture_way(0x0DE1, 0x2800, way)
-    G.texture_way(0x0DE1, 0x2801, way)
+    G.texture_way(0x0DE1, 0x2801, if all > 1 { 0x2703 } else { way })
     G.texture_way(0x0DE1, 0x2802, 0x812F)
     G.texture_way(0x0DE1, 0x2803, 0x812F)
     t.v
 }
 
-fn new_drawing() -> Drawing needs { G, std.sys.Stdio } {
+fn new_drawing() -> Drawing needs { G, C } {
     let ground = joined(GROUND_VERT, GROUND_FRAG)
     let ribbon = joined(RIBBON_VERT, RIBBON_FRAG)
     let cloth = texture(0x8814, 8, 160, 0x2600)  // floating point, four to a node

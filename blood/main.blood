@@ -11,6 +11,9 @@ pub fn main() -> u8 {
         provide { C } {
             let what = if all.is_empty() { "" } else { all[0].clone() }
             if what == "ear" { return ear(run, word(all, 1), word(all, 2)).to_u8() }
+            if what == "player" { return player(run).to_u8() }
+            if what == "cover" { return cover(word(all, 1), word(all, 2)).to_u8() }
+            if what == "plates" && all.len() > 2 { return plates(all[1], all[2..all.len()]).to_u8() }
             if what == "lyrics" { return lyrics(all[1..all.len()], home).to_u8() }
             if what == "watch" { watch(home, run); return 0 }
             if what == "listen" || what == "call" { link(what == "call", word(all, 1), word(all, 2), word(all, 3)); return 0 }

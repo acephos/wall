@@ -1,0 +1,178 @@
+/// The words of both walls and where they stand. Everything is in units: 1080 to the width of the tall wall, 2160 to
+/// that of the wide one, so letters are the same size on both monitors.
+namespace wall
+
+@derive(Copy) struct Hues { ink: Ink, bright: Ink, paper: Ink, accent: Ink, hot: Ink, alert: Ink }
+fn hues_of(look: str) -> Hues {
+    if look == "prism" { Hues { ink: ink(0xe6eef8), bright: ink(0xffffff), paper: ink(0x040508), accent: ink(0x7ce8ff), hot: ink(0xffffff), alert: ink(0xff6a4d) } }
+    else if look == "mercury" { Hues { ink: ink(0xdff2f6), bright: ink(0xf2fdff), paper: ink(0x080b10), accent: ink(0x6cc8ee), hot: ink(0xf4efe4), alert: ink(0xff6a4d) } }
+    else if look == "tectonic" { Hues { ink: ink(0xefe2d8), bright: ink(0xfff6ee), paper: ink(0x070607), accent: ink(0xff6e38), hot: ink(0xffc96b), alert: ink(0xff6a4d) } }
+    else if look == "synapse" { Hues { ink: ink(0xebe4f8), bright: ink(0xfaf6ff), paper: ink(0x05040a), accent: ink(0xa57aff), hot: ink(0x5ef2ff), alert: ink(0xff6a4d) } }
+    else if look == "clockwork" { Hues { ink: ink(0xefe6d6), bright: ink(0xfff8e8), paper: ink(0x070706), accent: ink(0xe6b355), hot: ink(0xffd875), alert: ink(0xff6a4d) } }
+    else if look == "ribbons" { Hues { ink: ink(0xe9e0d2), bright: ink(0xfff8ec), paper: ink(0x0a0808), accent: ink(0xefa443), hot: ink(0xffc65c), alert: ink(0xff6a4d) } }
+    else if look == "eyes" { Hues { ink: ink(0xe2dbd0), bright: ink(0xf7f1e6), paper: ink(0x060409), accent: ink(0xcfc4b4), hot: ink(0xffd98a), alert: ink(0xff5f4a) } }
+    else { Hues { ink: ink(0xd3cbb8), bright: ink(0xf5efe2), paper: ink(0x12100e), accent: ink(0xc9a45c), hot: ink(0xffd98a), alert: ink(0xf7768e) } }
+}
+
+const LINE_Y: f32 = 1176.0 // where the line between the walls crosses the main one
+const ACROSS: f32 = 54.0   // between the two pictures
+const MARGIN: f32 = 84.0
+const MUSIC_SIGN: str = "\u{F075A}"
+const LINKED_SIGN: str = "\u{F0337}"
+const APART_SIGN: str = "\u{F0338}"
+
+const SMALL: Type = Type { size: 25.0, face: 1 }
+const EVEN: Type = Type { size: 25.0, face: 1, even: true }
+const DATE: Type = Type { size: 36.0, face: 1 }
+
+/// How high one line of a size is.
+fn high(size: f32) -> f32 { std.f32.round(size * 1.22) }
+
+/// How much of the day's time the wall sees: minutes.
+fn count_of(ms: f64) -> str { let s = std.num.max(0, (ms / 1000.0).to_i64()); "${s / 60}:${two_digits((s % 60).to_i32())}" }
+fn more_of(n: i64) -> str { "+$n more" }
+fn elapsed(minutes: i64) -> str { if minutes < 1 { "Just started" } else { "$minutes min" } }
+
+/// What a build, a test or a sound is called. A chat is named before what it does; a sound nobody here knows stands out.
+fn said_of(j: Labor) -> str {
+    if j.kind == "unknown" { return "Unknown sound from ${j.name}" }
+    if j.kind == "playing" { return if j.by.is_empty() { "${j.name} is making sound" } else { "${j.by} is playing sound with ${j.name}" } }
+    if j.kind == "testing" && !j.by.is_empty() { return "${j.by} is testing ${j.name}" }
+    if j.kind == "building" { "Building ${j.name}" } else if j.kind == "testing" { "Testing ${j.name}" } else if j.kind == "rendering" { "Rendering ${j.name}" } else { "Running ${j.name}" }
+}
+
+/// How large the entries of the chats are: size, lines, steps before.
+@derive(Copy) struct Form { big: f32, lines: i32, before: u64 }
+const FORMS: [Form; 7] = [Form { big: 52.0, lines: 2, before: 3 }, Form { big: 52.0, lines: 2, before: 2 }, Form { big: 52.0, lines: 2, before: 1 }, Form { big: 52.0, lines: 2, before: 0 }, Form { big: 42.0, lines: 2, before: 0 }, Form { big: 42.0, lines: 1, before: 0 }, Form { big: 38.0, lines: 1, before: 0 }]
+
+fn doing(t: Talker) -> str { if t.steps.is_empty() || t.steps[0].is_empty() { "Getting started" } else { t.steps[0].clone() } }
+fn doing_type(f: Form, w: f32) -> Type { Type { size: f.big, face: STRONG, apart: -f.big * 0.018, room: w, lines: f.lines, step: 0.95 } }
+fn Talker.before(t: Talker, f: Form) -> u64 { if t.steps.len() < 2 { 0 } else { std.num.min(t.steps.len() - 1, f.before) } }
+fn Sheet.talker_height(mut s: Sheet, t: Talker, f: Form, w: f32) -> f32 needs { G, P } {
+    let n = t.before(f).to_f32()
+    36.0 + s.letters.set(doing(t), doing_type(f, w)).tall + if n > 0.0 { 8.0 + 36.0 * n } else { 0.0 }
+}
+/// One chat at work: whose it is and for how long on a quiet line, what it is doing now in large, what it did before below.
+fn Sheet.talker(mut s: Sheet, t: Talker, f: Form, x: f32, y: f32, w: f32, more: i64, at: i64, h: Hues) needs { G, P } {
+    let foot = y + s.letters.set("0", SMALL).foot
+    let minutes = std.num.max(0, (at - t.started) / 60000)
+    s.until((t.started + (minutes + 1) * 60000).to_f64())
+    let since = if t.waiting { Type { size: 25.0, face: STRONG, even: true } } else { EVEN }
+    let a = s.stand(if t.waiting { "Needs you" } else { elapsed(minutes) }, since, x + w, foot, 2, if t.waiting { h.alert } else { h.ink }, if t.waiting { 1.0 } else { 0.6 })
+    let end = x + w - a.wide
+    if more > 0 { let b = s.stand(more_of(more), SMALL, end - 28.0, foot, 2, h.ink, 0.4); end -= 28.0 + b.wide }
+    s.stand(t.title, Type { room: end - 32.0 - x, ..SMALL }, x, foot, 0, h.ink, 0.74)
+    let big = s.say(doing(t), doing_type(f, w), x, y + 36.0, 0, h.bright, 1.0)
+    let n = t.before(f)
+    for i in 0..n { s.say(t.steps[i + 1], Type { room: w, ..SMALL }, x, y + 44.0 + big.tall + i.to_f32() * 36.0, 0, h.ink, 0.5 - i.to_f32() * 0.14); () }
+}
+
+/// One reading: what it is, in small; how it stands, in large, with what belongs to it; and how full, as a line.
+fn Sheet.reading(mut s: Sheet, r: Reading, x: f32, y: f32, w: f32, h: Hues) needs { G, P } {
+    let a = s.say(r.label, Type { room: w, ..EVEN }, x, y, 0, h.ink, 0.74)
+    if !r.aside.is_empty() { let b = s.letters.set(r.aside, EVEN); if b.wide + a.wide + 12.0 <= w { s.put(b, x + w, y, 2, h.ink, 0.54) } }
+    let n = s.say(r.value, Type { size: 38.0, face: STRONG, apart: -0.4, even: true }, x, y + 34.0, 0, if r.alert { h.alert } else { h.bright }, 1.0)
+    if !r.unit.is_empty() { let u = s.letters.set(r.unit, EVEN); if n.wide + 9.0 + u.wide <= w + 2.0 { s.put(u, x + n.wide + 9.0, y + 34.0 + n.foot - u.foot, 0, h.ink, 0.74) } }
+    if r.fill >= 0.0 {
+        s.bar(x, y + 88.0, w, 3.0, 0.0, h.ink, 0.18)
+        s.bar(x, y + 88.0, std.f32.max(3.0, w * std.f32.min(1.0, r.fill)), 3.0, 0.0, if r.alert { h.alert } else { h.accent }, 1.0)
+    }
+}
+
+fn rows_of(n: u64) -> f32 { ((n + 2) / 3).to_f32() }
+fn high_reading(all: Vec<Reading>) -> f32 { for r in all { if r.fill >= 0.0 { return 92.0 } }; 82.0 }
+fn high_plans(n: News) -> f32 {
+    let sum = 0.0f32
+    for from in 0..(n.plans.len() + 2) / 3 { let most: u64 = 0; for i in from * 3..std.num.min(n.plans.len(), from * 3 + 3) { most = std.num.max(most, n.plans[i].parts.len()) }; sum += 34.0 + 48.0 * most.to_f32() + if from > 0 { 22.0 } else { 0.0 } }
+    sum
+}
+fn high_page(n: News) -> f32 {
+    let sum = 30.0f32
+    for part in [n.readings.len(), n.disks.len()] { if part > 0 { sum += 22.0 } }
+    if n.readings.len() > 0 { sum += rows_of(n.readings.len()) * (high_reading(n.readings) + 22.0) - 22.0 }
+    if n.disks.len() > 0 { sum += rows_of(n.disks.len()) * (high_reading(n.disks) + 22.0) - 22.0 }
+    if n.plans.len() > 0 { sum += 22.0 + high_plans(n) }
+    sum
+}
+
+/// Everything measured, on one grid of three: this computer, its disks, what is left of the owner's plans, and a quiet
+/// line with what seldom changes.
+fn Sheet.readings(mut s: Sheet, n: News, x: f32, y: f32, w: f32, at: i64, h: Hues) needs { G, P } {
+    let part = std.f32.floor((w - 72.0) / 3.0)
+    let y = y
+    for all in [n.readings.clone(), n.disks.clone()] {
+        if all.is_empty() { continue }
+        let one = high_reading(all) + 22.0
+        for i in 0..all.len() { s.reading(all[i], x + (i % 3).to_f32() * (part + 36.0), y + (i / 3).to_f32() * one, part, h) }
+        y += rows_of(all.len()) * one
+    }
+    for from in 0..(n.plans.len() + 2) / 3 {
+        let most: u64 = 0
+        for i in from * 3..std.num.min(n.plans.len(), from * 3 + 3) {
+            most = std.num.max(most, n.plans[i].parts.len())
+            s.plan(n.plans[i], x + (i % 3).to_f32() * (part + 36.0), y, part, at, h)
+        }
+        y += 56.0 + 48.0 * most.to_f32()
+    }
+    // The quiet line: spread over the width, but not too far apart
+    let name = Type { size: 23.0, ..EVEN }
+    let value = Type { size: 23.0, face: STRONG, even: true }
+    let wide = 0.0f32
+    for f in n.facts { wide += s.letters.set(f.name, name).wide + 7.0 + s.letters.set(f.value, value).wide }
+    let apart = if n.facts.len() > 1 { std.f32.clamp((w - wide) / (n.facts.len() - 1).to_f32(), 12.0, 150.0) } else { 0.0 }
+    let x = x
+    for f in n.facts {
+        x += s.say(f.name, name, x, y, 0, h.ink, 0.6).wide + 7.0
+        x += s.say(f.value, value, x, y, 0, if f.alert { h.alert } else { h.ink }, 0.92).wide + apart
+    }
+}
+
+/// What is left of one plan: of the session, and of the week.
+fn Sheet.plan(mut s: Sheet, p: Plan, x: f32, y: f32, w: f32, at: i64, h: Hues) needs { G, P } {
+    let spent = false
+    for q in p.parts { if q.now(at) <= 0 { spent = true } } // then the rest of it is of no use
+    let hold = s.fade
+    if p.old { s.fade *= 0.55 }
+    let a = s.say(p.name, Type { room: w, ..EVEN }, x, y, 0, h.ink, 0.74)
+    if !p.of.is_empty() {
+        let room = w - a.wide - 8.0
+        let b = s.letters.set(p.of, EVEN)
+        let size = if b.wide > room { std.f32.max(21.0, std.f32.floor(25.0 * room / b.wide * 2.0) / 2.0) } else { 25.0 }
+        s.stand(p.of, Type { size, room: room + 1.0, ..EVEN }, x + a.wide + 8.0, y + a.foot, 0, h.ink, 0.5)
+        ()
+    }
+    for i in 0..p.parts.len() {
+        let q = p.parts[i]
+        let y = y + 40.0 + 48.0 * i.to_f32()
+        let left = q.now(at)
+        let idle = spent && left > 0
+        let n = s.say("$left%", Type { size: 30.0, face: STRONG, even: true }, x + 174.0, y, 2, if left <= 10 { h.alert } else { h.bright }, if idle { 0.5 } else { 1.0 })
+        s.stand(q.kind, Type { room: 92.0, ..EVEN }, x, y + n.foot, 0, h.ink, 0.74)
+        let wait = q.wait(at)
+        if !wait.is_empty() { s.until((at / 60000 * 60000 + 60000).to_f64()); s.stand(wait, EVEN, x + w, y + n.foot, 2, h.ink, 0.6); () }
+        s.bar(x, y + 39.0, w, 3.0, 0.0, h.ink, 0.18)
+        s.bar(x, y + 39.0, w * left.to_f32() / 100.0, 3.0, 0.0, if left <= 10 { h.alert } else { h.accent }, if idle { 0.45 } else { 1.0 })
+    }
+    s.fade = hold
+}
+
+/// A build, a test or a sound, in words: the one that has run the longest, or for a minute the one that failed. `room`: it is
+/// narrow there; `most`: how wide all of it may be. Gives false when there is nothing to say.
+fn Sheet.labor(mut s: Sheet, all: Vec<Labor>, failed: str, x: f32, middle: f32, room: f32, most: f32, at: f64, h: Hues) -> bool needs { G, P } {
+    if all.is_empty() && failed.is_empty() { return false }
+    let y = middle - high(36.0) / 2.0
+    let strong = Type { size: 36.0, face: STRONG }
+    if all.is_empty() { s.say("$failed failed", Type { room: std.f32.max(room, most), ..strong }, x, y, 0, h.alert, 1.0); return true }
+    let j = all[0]
+    let ran = std.f64.max(0.0, at - j.began.to_f64())
+    s.until(at + 1000.0 - ran % 1000.0)
+    let took = if j.expect <= 0 { count_of(ran) } else if room > 0.0 { "${count_of(ran)} / ${count_of(j.expect.to_f64())}" } else { "${count_of(ran)} of about ${count_of(j.expect.to_f64())}" }
+    let quiet = Type { size: 36.0, face: PLAIN, even: true }
+    let a = s.letters.set(took, quiet)
+    let b = if room == 0.0 && all.len() > 1 { s.letters.set(more_of((all.len() - 1).to_i64()), quiet) } else { Label {} }
+    let limit = (if room > 0.0 { room } else { most }) - a.wide - 26.0 - if b.w > 0 { b.wide + 26.0 } else { 0.0 }
+    let name = s.say(said_of(j), Type { room: limit, ..strong }, x, y, 0, if j.kind == "unknown" { h.alert } else { h.bright }, 1.0)
+    s.put(a, x + name.wide + 26.0, y + name.foot - a.foot, 0, h.ink, 0.62)
+    if b.w > 0 { s.put(b, x + name.wide + a.wide + 52.0, y + name.foot - b.foot, 0, h.ink, 0.62) }
+    true
+}

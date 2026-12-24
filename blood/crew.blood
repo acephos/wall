@@ -1,0 +1,127 @@
+/// The programs that work for the wall: each does one thing, says it line by line, and is started again when it ends.
+namespace wall
+
+struct Hand {
+    pid: i32 = -1
+    out: i32 = -1      // where we hear it
+    ear: i32 = -1      // and where it hears us, if it does
+    got: std.bytes.Bytes
+    words: Vec<str> = []
+    began: f64 = 0.0
+    failures: i64 = 0
+    again: f64 = 0.0   // not before then
+    once: bool = false // it has one thing to do, and ends well
+}
+fn new_hand() -> Hand { Hand { got: std.bytes.Bytes.new() } }
+
+fn Hand.stop(mut h: Hand) needs { C } {
+    if h.pid < 0 { return }
+    C.kill(h.pid, 15)
+    h.gone()
+    ()
+}
+fn Hand.gone(mut h: Hand) -> i32 needs { C } {
+    if h.out >= 0 { C.close(h.out); () }
+    if h.ear >= 0 { C.close(h.ear); () }
+    let code = ended(h.pid)
+    h.pid = -1
+    h.out = -1
+    h.ear = -1
+    h.got.clear()
+    code
+}
+/// Has it running, or not, with these words. True when it was started just now.
+fn Hand.mind(mut h: Hand, wanted: bool, words: Vec<str>, hears: bool, now: f64) -> bool needs { C } {
+    if h.pid >= 0 && (!wanted || h.words != words) { h.stop() }
+    if !wanted || h.pid >= 0 || now < h.again { return false }
+    let (out, ear) = (Pair {}, Pair {})
+    if C.pipe(mut out, 0x80000) != 0 { return false }
+    if hears { C.pipe(mut ear, 0x80000); () }
+    h.words = words.clone()
+    h.pid = begin(Start { words: words.clone(), from: if hears { ear.a } else { NONE }, to: out.b, errors: 2 })
+    C.close(out.b)
+    if hears { C.close(ear.a); () }
+    h.out = out.a
+    h.ear = ear.b
+    h.began = now
+    if h.pid < 0 { C.close(out.a); h.out = -1; h.again = now + 10000.0; return false }
+    true
+}
+/// The whole lines it has said. When it has ended it is started again soon: at once nearly, but slower if it keeps failing.
+fn Hand.hear(mut h: Hand, now: f64) -> Vec<str> needs { C } {
+    let lines: Vec<str> = []
+    let buf: [u8; 65536] = [0; 65536]
+    let n = C.read(h.out, mut buf)
+    if n <= 0 {
+        let what = h.words[1].clone()
+        let code = h.gone()
+        if h.once && code == 0 { h.failures = 0; h.again = now + 1000.0; return lines }
+        h.failures = if h.failures < 3 && now - h.began > 600000.0 { 1 } else { h.failures + 1 }
+        h.again = now + if h.failures > 3 { 10000.0 } else { 1000.0 }
+        if code != 0 { warn("wall: $what ended with $code") }
+        return lines
+    }
+    let from: u64 = 0
+    let all = n.to_u64()
+    while from < all {
+        let end = std.bytes.find_byte(buf, from, all, '\n')
+        h.got.push_bytes(buf[from..end])
+        if end >= all { break }
+        lines.push(std.text.from_utf8_lossy(h.got))
+        h.got.clear()
+        from = end + 1
+    }
+    lines
+}
+fn Hand.tell(h: Hand, line: str) needs { C } { if h.ear >= 0 { put(h.ear, "$line\n") } }
+
+/// The desktop's own two sockets: what happens, and what we may ask.
+struct Hypr { fd: i32, ask: str, got: std.bytes.Bytes }
+fn hypr_at(run: str) -> Hypr needs { C } {
+    let name = env("HYPRLAND_INSTANCE_SIGNATURE")
+    let dir = "$run/hypr/$name"
+    let fd = dial("$dir/.socket2.sock", 0)
+    Hypr { fd, ask: "$dir/.socket.sock", got: std.bytes.Bytes.new() }
+}
+fn env(name: str) -> str needs { C } { let mark = "$name="; for w in surroundings() { if w.starts_with(mark) { return w[mark.len()..w.len()].clone() } }; "" }
+
+/// What has happened there: whether windows or workspaces have moved, and whether the bar has come back in front.
+fn Hypr.next(mut h: Hypr) -> (bool, bool) needs { C } {
+    let buf: [u8; 8192] = [0; 8192]
+    let n = C.read(h.fd, mut buf)
+    if n <= 0 { C.close(h.fd); h.fd = -1; return (false, false) }
+    h.got.push_bytes(buf[0..n.to_u64()])
+    let (moved, raised) = (false, false)
+    let from: u64 = 0
+    while true {
+        let end = std.bytes.find_byte(h.got.view_of(), from, h.got.len(), '\n')
+        if end >= h.got.len() { break }
+        let line = std.text.from_utf8_lossy(h.got.view_of()[from..end])
+        from = end + 1
+        let what = line.split(">>")[0].clone()
+        for w in ["workspace", "focusedmon", "openwindow", "closewindow", "movewindow", "activespecial", "monitoradded", "monitorremoved", "moveworkspace"] { if what == w { moved = true } }
+        if what == "openlayer" && !line.ends_with(">>acephos-wall") { raised = true }
+    }
+    h.got.consume(from)
+    (moved, raised)
+}
+
+/// Which monitor the wall is on, and whether something is open there. "" when there is none.
+fn Hypr.look(h: Hypr, wanted: str) -> (str, bool) needs { C } {
+    let monitors = json(asked(h.ask, "j/monitors") ?? "")
+    let spaces = json(asked(h.ask, "j/workspaces") ?? "")
+    let pick: Option<u64> = .None
+    for i in 0..monitors.all.len() {
+        let name = monitors.all[i].word("name")
+        if (if wanted.is_empty() { !name.starts_with("eDP") && !name.starts_with("LVDS") } else { name == wanted }) { pick = .Some(i); break }
+    }
+    if pick is .None { if wanted.is_empty() && monitors.all.len() > 0 { pick = .Some(0) } else { return ("", true) } }
+    let m = monitors.all[pick ?? 0].clone()
+    let open = false
+    for place in ["activeWorkspace", "specialWorkspace"] {
+        let name = if thing(m, place) is .Some(p) { p.word("name") } else { "" }
+        if name.is_empty() { continue }
+        for s in spaces.all { if s.word("name") == name && s.count("windows") > 0 { open = true } }
+    }
+    (m.word("name"), open)
+}

@@ -1,0 +1,3179 @@
+/// Written by drawings.sh from drawings/. Do not edit.
+namespace wall
+
+const ARCADE_FRAG: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+float t;
+float song;
+float tint;
+float kick;
+float snap;
+float voice;
+float loud;
+float open;
+float rush;
+float flash;
+float shake;
+float job;
+float alarm;
+float lost;
+float whale;
+float shower;
+float level;
+float clock;
+vec4 low;
+vec4 high;
+vec4 digits;
+vec4 drop;
+mat4 who0;
+mat4 who1;
+vec4 burst0;
+vec4 burst1;
+vec4 burst2;
+};
+in vec2 qt_TexCoord0;
+out vec4 fragColor;
+uniform sampler2D art;
+uniform sampler2D cover;
+const vec3 SKY[8] = vec3[8](vec3(.024, .016, .070), vec3(.043, .027, .125), vec3(.075, .043, .200), vec3(.125, .063, .290),
+vec3(.200, .086, .380), vec3(.310, .114, .440), vec3(.470, .157, .470), vec3(.700, .230, .450));
+const vec3 GLOW[6] = vec3[6](vec3(.06, .02, .24), vec3(.22, .08, .62), vec3(.50, .16, .95), vec3(.95, .24, .82), vec3(.25, .86, 1.0), vec3(.93, 1.0, 1.0));
+float dither;
+float steps(float v, float n) { return floor(clamp(v, 0.0, 1.0) * n + dither) / n; }
+float ridge(float x) { return 139.0 - floor(24.0 * noise1(x * 0.034 + 3.0) + 7.0 * noise1(x * 0.11)); }
+float hill(float x) { return 168.0 - floor(12.0 * noise1(x * 0.045 + 11.0)); }
+vec4 figure(vec2 p, vec4 w) {
+if (w.w <= 0.0) return vec4(0.0);
+float n = floor(w.z + 0.5), turned = step(100.0, n);
+n -= 100.0 * turned;
+vec2 q = floor((p - floor(w.xy)) / w.w) + vec2(16.0, 24.0);
+if (turned > 0.5) q.x = 31.0 - q.x;
+if (q.x < 0.0 || q.y < 0.0 || q.x > 31.0 || q.y > 23.0) return vec4(0.0);
+return texelFetch(art, ivec2(q + vec2(mod(n, 8.0) * 32.0, floor(n / 8.0) * 24.0)), 0);
+}
+vec3 dye(vec3 c) {
+if (distance(c, vec3(1.0, .231, .420)) > 0.03 && distance(c, vec3(.659, .110, .341)) > 0.03) return c;
+float dark = c.r > 0.8 ? 1.0 : 0.62;
+vec3 to = level < 3.0 ? vec3(1.0, .231, .420) : level < 5.0 ? vec3(1.0, .72, .20) : level < 7.0 ? vec3(.30, 1.0, .55) : level < 10.0 ? vec3(.35, .62, 1.0)
+: 0.6 + 0.4 * cos(6.283 * (t * 0.35 + vec3(0.0, 0.33, 0.67)));
+return to * dark;
+}
+float shards(vec2 p, vec4 b, out float heat) {
+heat = 0.0;
+if (b.z < 0.0 || b.z > 1.1 || distance(p, b.xy) > 58.0) return 0.0;
+for (int i = 0; i < 14; i++) {
+float h = hash1(b.w + float(i) * 1.7), a = 6.283 * hash1(b.w * 1.3 + float(i)), v = 16.0 + 44.0 * h;
+vec2 at = b.xy + vec2(cos(a), sin(a) - 0.6) * v * b.z * (1.0 - 0.32 * b.z) + vec2(0.0, 46.0 * b.z * b.z);
+vec2 d = abs(p - floor(at));
+float big = h > 0.6 ? 1.0 : 0.0;
+if (d.x <= big * 0.5 && d.y <= big * 0.5 && hash1(h * 9.0) > b.z * 0.8) { heat = h; return 1.0; }
+}
+return 0.0;
+}
+void main() {
+vec2 p = floor(qt_TexCoord0 * GRID);
+dither = bayer(p);
+p += floor(shake * vec2(sin(t * 71.0), cos(t * 93.0)) * 3.0 + 0.5);
+float slip = step(0.945 - 0.2 * rush, hash2(vec2(floor(p.y / 3.0), floor(t * 7.0)))) * smoothstep(118.0, 178.0, p.x) * step(p.y, GROUND) * min(open, 1.0);
+p.x += floor(slip * (hash2(vec2(floor(p.y / 3.0), 5.0)) - 0.5) * 18.0);
+vec2 toGate = p - GATE;
+float far = length(toGate * vec2(1.0, 0.72));
+float pulse = 0.88 + 0.12 * sin(t * 1.7) + 0.9 * kick * song;
+float power = min(open, 1.6) * pulse * mix(1.0, 0.22, lost);
+vec3 hue = mix(vec3(1.0), texture(cover, vec2(0.5, 0.45)).rgb * 1.9, 0.62 * tint);
+float v = 6.6 * pow(clamp(p.y / 170.0, 0.0, 1.0), 1.75);
+vec3 col = SKY[int(min(7.0, floor(v + dither)))] * mix(vec3(1.0), hue, 0.6);
+vec2 cellAt = floor(p / 11.0), star = cellAt * 11.0 + floor(vec2(hash2(cellAt), hash2(cellAt + 7.3)) * 11.0);
+float bright = hash2(cellAt + 3.1);
+if (bright > 0.45 && p.y < 138.0) {
+float blink = sin(t * (0.6 + 2.2 * hash2(cellAt + 1.7)) + bright * 40.0);
+if (p == star) col += vec3(.75, .80, 1.0) * (0.30 + 0.45 * bright) * step(-0.75, blink);
+else if (bright > 0.965 && blink > 0.55 && abs(p.x - star.x) + abs(p.y - star.y) < 1.5) col += vec3(.35, .40, .62);
+}
+if (rush > 0.01) {
+float a = atan(toGate.y, toGate.x), ray = floor(a * 26.0), len = length(toGate);
+float run = fract(hash1(ray) + t * (0.9 + hash1(ray + 4.0)) - len / 210.0);
+if (hash1(ray + 9.0) > 0.45 && run < 0.10 + 0.12 * rush) col = mix(col, GLOW[3 + int(hash1(ray + 2.0) * 2.99)], rush * step(dither, 1.0 - run * 5.0));
+}
+for (int i = 0; i < 2; i++) {
+float n = float(i), base = 62.0 + 26.0 * n + 9.0 * sin(p.x * 0.041 + t * 0.13 + n * 2.1) + 5.0 * sin(p.x * 0.10 - t * 0.21);
+float up = base - p.y, tall = 34.0 + 12.0 * n;
+if (up > -9.0 && up < tall) {
+int b = int(clamp(p.x / 22.5, 0.0, 7.0));
+float heard = b < 4 ? low[b] : high[b - 4];
+float ray = 0.45 + 0.55 * noise2(vec2(p.x * 0.31 + n * 40.0, t * 0.7));
+float glow = pow(1.0 - max(up, 0.0) / tall, 1.5) * smoothstep(-9.0, 5.0, up) * ray * (0.40 + 0.35 * noise1(p.x * 0.05 + t * 0.16 + n * 9.0) + 1.5 * heard * song);
+vec3 c = mix(vec3(.10, .95, .72), vec3(.55, .22, .98), max(up, 0.0) / tall);
+col += mix(c, c * hue, 0.7) * steps(glow * 0.64, 5.0);
+}
+}
+vec2 m = p - vec2(112.0, 25.0);
+if (dot(m, m) < 74.0) {
+float crater = step(length(m - vec2(-2.0, 2.0)), 2.3) + step(length(m - vec2(3.0, -3.0)), 1.6) + step(length(m - vec2(3.0, 4.0)), 1.2);
+col = mix(vec3(.93, .86, .74), vec3(.76, .66, .68), min(1.0, crater));
+if (length(m - vec2(3.4, -2.2)) > 8.4) col *= vec3(.72, .62, .80);
+}
+if (shower > 0.0) for (int i = 0; i < 7; i++) {
+float n = float(i), at = fract(shower * 3.0 + hash1(n) ), run = at * 1.7 - 0.2;
+vec2 head = vec2(30.0 + 190.0 * hash1(n + floor(shower * 3.0 + hash1(n)) * 7.0) - run * 110.0, -8.0 + run * 96.0), d = p - floor(head);
+float along = (d.x - d.y * 1.146) * 0.5;
+if (abs(d.x + d.y * 1.146) < 1.3 && along >= -0.5 && along < 15.0 && dither > along / 15.0) col = mix(vec3(1.0), vec3(.45, .75, 1.0), along / 15.0);
+}
+if (whale > -90.0) {
+vec2 q = p - floor(vec2(whale, 84.0 + 5.0 * sin(t * 0.8)));
+q.y -= floor(1.6 * sin(t * 2.2 - q.x * 0.10) * smoothstep(30.0, 0.0, q.x));
+if (q.x >= 0.0 && q.y >= 0.0 && q.x < 60.0 && q.y < 28.0) { vec4 c = texelFetch(art, ivec2(q) + ivec2(48, 168), 0); if (c.a > 0.5) col = c.rgb * 0.82 + 0.05; }
+}
+float lit = 0.0;
+float far1 = ridge(p.x), near1 = hill(p.x);
+if (p.y >= far1) {
+float deep = p.y - far1;
+col = mix(vec3(.082, .055, .235), vec3(.230, .105, .370), steps(deep / 40.0, 5.0)) * mix(vec3(1.0), hue, 0.4);
+lit = 0.30 + 0.9 * step(deep, 1.0 + 3.0 * step(0.5, ridge(p.x + 2.0) - far1));
+if (deep < 4.0 + 3.0 * hash1(floor(p.x / 2.0)) && far1 < 120.0) col = vec3(.62, .56, .86) * (0.75 + 0.25 * step(0.0, ridge(p.x + 1.0) - far1));
+}
+vec2 c = p - vec2(94.0, 130.0);
+if (c.x >= 0.0 && c.y >= 0.0 && c.x < 44.0 && c.y < 40.0) {
+vec4 s = texelFetch(art, ivec2(c) + ivec2(0, 168), 0);
+if (s.a > 0.5) {
+col = s.rgb * 0.62; lit = 0.22 + 0.7 * step(0.30, s.r) * step(s.r, 0.5);
+if (s.r > 0.9) { col = s.rgb; float on = hash2(floor(c / 3.0) + floor(t * 0.12)); col *= on > 0.24 ? 0.86 + 0.14 * sin(t * 5.0 + on * 60.0) + 0.5 * loud * song : 0.3; lit = 0.0; }
+}
+}
+float mist = noise2(vec2(p.x * 0.028 - t * 0.12, p.y * 0.14)) * smoothstep(145.0, 163.0, p.y);
+if (steps(mist * 0.55, 4.0) > 0.25) col = mix(col, vec3(.40, .20, .55) * mix(vec3(1.0), hue, 0.5), 0.35);
+if (p.y >= near1) { col = vec3(.070, .040, .185); lit = 0.16 + 0.9 * step(p.y - near1, 0.5); }
+for (int i = -1; i <= 1; i++) {
+float n = floor(p.x / 9.0) + float(i), tall = 13.0 + floor(15.0 * hash1(n + 2.0)), foot = 183.0 - floor(4.0 * hash1(n + 5.0));
+if (hash1(n + 8.0) < 0.30 || (n > 9.5 && n < 15.5 && hash1(n) < 0.7)) continue;
+float up = foot - p.y;
+float x = n * 9.0 + 4.0 + floor(4.0 * hash1(n)) + floor(up / tall * (1.1 * sin(t * 0.8 + n) + 2.6 * (low.x + low.y - 0.4) * song * sin(t * 3.1 + n)) + 0.5);
+float half1 = floor((tall - up) * 0.30 + 1.5 * fract((tall - up) / 5.0));
+if (up >= 0.0 && up < tall && abs(p.x - x) <= half1) {
+col = mix(vec3(.030, .055, .150), vec3(.050, .120, .200), step(x, p.x) * step(0.5, dither));
+lit = p.x - x > half1 - 1.5 ? 0.85 : 0.10;
+}
+}
+if (clock > 0.5) {
+for (int i = 0; i < 4; i++) {
+float right = mod(float(i), 2.0), below = floor(float(i) / 2.0);
+vec2 q = p - vec2(14.0 + 36.0 * right, 26.0 + 48.0 * below - floor(drop[i]));
+vec2 s = q - vec2(2.0, 2.0);
+ivec2 from = ivec2(int(digits[i]) * 32, 76 + int(below) * 44);
+if (q.x >= 0.0 && q.y >= 0.0 && q.x < 30.0 && q.y < 42.0) {
+vec4 g = texelFetch(art, from + ivec2(q), 0);
+if (g.a > 0.5) { col = g.rgb; col += vec3(.20, .30, .34) * step(0.985, fract((q.x + q.y) / 180.0 - t * 0.11)); lit = 0.0; continue; }
+}
+if (s.x >= 0.0 && s.y >= 0.0 && s.x < 30.0 && s.y < 42.0 && texelFetch(art, from + ivec2(s), 0).a > 0.5) { col *= 0.28; lit *= 0.3; }
+}
+}
+float blade = GROUND - floor(3.2 * pow(hash1(p.x + 0.5), 2.0) * (1.0 + 0.8 * kick * song));
+if (p.y >= blade) {
+float deep = p.y - GROUND;
+if (deep < 2.0) col = deep < 0.0 ? vec3(.28, 1.0, .70) : vec3(.16, .80, .62);
+else if (deep < 4.0) col = vec3(.07, .42, .47);
+else col = mix(vec3(.110, .072, .235), vec3(.040, .028, .098), steps((deep - 4.0) / 15.0, 4.0)) * (hash2(floor(p / 2.0)) > 0.86 && deep < 12.0 ? 1.7 : 1.0);
+lit = deep < 4.0 ? 0.5 : 0.35 * step(deep, 12.0);
+if (job >= 0.0 && deep < 2.0 && p.x >= 14.0) {
+float done = (p.x - 14.0) / 152.0;
+if (done < job) col = deep < 1.0 ? vec3(1.0, .95, .62) : vec3(1.0, .74, .22);
+if (abs(done - fract(t / 2.4) * max(job, 0.12)) < 0.02) col = vec3(1.0);
+}
+if (deep >= 19.0) {
+vec2 b = vec2(p.x + 10.0 * mod(floor(p.y / 8.0), 2.0), p.y);
+float edge = max(step(mod(b.y, 8.0), 0.5), step(mod(b.x, 20.0), 0.5));
+col = vec3(.034, .024, .086) + vec3(.017, .012, .040) * edge * step(0.35, hash2(floor(vec2(b.x / 20.0, b.y / 8.0))));
+}
+}
+float reach = power / (1.0 + pow(far / 46.0, 2.0)) * smoothstep(GROUND + 16.0, GROUND - 6.0, p.y);
+float side = 0.5 + 0.5 * sin(t * 0.7);
+vec3 beam = mix(vec3(.72, .26, 1.0), vec3(.20, .86, 1.0), side) * mix(vec3(1.0), hue, 0.35);
+beam = mix(beam, vec3(1.0, .30, .25), alarm * (0.5 + 0.5 * sin(t * 4.0)) * 0.7);
+col += beam * steps(reach * lit * 1.15, 6.0);
+float own = 0.0;
+if (open > 0.01) {
+vec2 q = toGate / (vec2(31.0, 57.0) * open);
+float a = atan(q.y, q.x);
+float r = length(q) * (1.0 + 0.055 * sin(a * 5.0 + t * 2.6) + 0.04 * sin(a * 9.0 - t * 3.9) + (0.05 + 0.10 * rush) * sin(a * 17.0 + t * 7.0) * (0.4 + kick * song + rush));
+if (r < 1.0) {
+float z = 1.0 / (r + 0.16);
+float arm = sin(a * 3.0 + z * 4.4 + t * (2.1 + 5.0 * rush));
+float arm2 = sin(a * 7.0 + z * 7.0 + t * 3.3);
+float g = 0.44 + 0.36 * arm + 0.10 * arm2 + 0.30 * pow(r, 6.0) - 0.60 * smoothstep(0.46, 0.05, r);
+g = mix(g, 0.10 + 0.10 * arm, lost);
+col = GLOW[int(clamp(floor(g * 5.0 + dither * 0.9), 0.0, 5.0))] * mix(vec3(1.0), hue, 0.35);
+float ring = fract(z * 0.5 - t * 0.55), spoke = floor(a * 11.0);
+if (hash1(spoke + floor(z * 0.5 - t * 0.55) * 13.0) > 0.86 && ring < 0.30 && r > 0.12 && lost < 0.5) col = vec3(1.0);
+own = 1.0;
+} else if (r < 1.085) { col = mix(vec3(.90, 1.0, 1.0), vec3(.45, .30, .70), lost * 0.8); own = 1.0; }
+else if (r < 1.17 && dither > 0.35) { col = mix(vec3(.30, .85, 1.0), vec3(.95, .28, .85), step(0.0, sin(a * 4.0 + t * 2.0))) * (1.0 - 0.6 * lost); own = 1.0; }
+else {
+float halo = steps(0.62 * power * exp(-(r - 1.0) * 2.0), 6.0) * step(p.y, GROUND);
+col += beam * halo * 0.62;
+own = max(own, halo * 1.5);
+}
+for (int i = 0; i < 22; i++) {
+float n = float(i), life = fract(hash1(n) + t * (0.05 + 0.07 * hash1(n + 3.0)) * (1.0 + 3.0 * rush));
+float turn = floor(hash1(n) + t * (0.05 + 0.07 * hash1(n + 3.0)) * (1.0 + 3.0 * rush));
+float b = 6.283 * hash1(n + turn * 3.7);
+vec2 at = GATE + vec2(cos(b) * 31.0, sin(b) * 57.0) * min(open, 1.0) * 1.05 + vec2(-1.0, 0.2) * life * (24.0 + 74.0 * hash1(n + 6.0)) * (1.0 + rush)
++ vec2(3.0 * sin(t * 1.3 + n), -14.0 * life + 4.0 * sin(t * 0.9 + n * 2.0));
+vec2 d = p - floor(at);
+float big = hash1(n + 1.0) > 0.7 ? 2.0 : 1.0;
+if (d.x >= 0.0 && d.y >= 0.0 && d.x < big && d.y < big && life < 0.72 + 0.28 * dither && p.y < GROUND && lost < 0.5) {
+col = hash1(n + 2.0) > 0.5 ? vec3(.40, .95, 1.0) : vec3(1.0, .42, .88);
+own = 1.0;
+}
+}
+}
+for (int i = 0; i < 8; i++) {
+vec4 w = i < 4 ? who0[i] : who1[i - 4];
+vec4 s = figure(p, w);
+if (s.a > 0.5) {
+col = i == 0 ? dye(s.rgb) : s.rgb;
+col += beam * min(reach, 1.0) * 0.16 * step(0.12, s.g);
+}
+}
+float heat;
+if (shards(p, burst0, heat) > 0.5) col = mix(vec3(1.0, .85, .35), vec3(1.0, .40, .85), step(0.5, fract(heat * 7.0)));
+if (shards(p, burst1, heat) > 0.5) col = mix(vec3(.55, 1.0, .70), vec3(1.0), step(0.6, fract(heat * 7.0)));
+if (shards(p, burst2, heat) > 0.5) col = mix(vec3(.45, .95, 1.0), vec3(1.0, .95, .60), step(0.5, fract(heat * 7.0)));
+if (flash > 0.0) col = mix(col, vec3(1.0, .97, 1.0), step(dither, flash));
+fragColor = vec4(clamp(col, 0.0, 1.0), min(own, 1.0)) * qt_Opacity;
+if (qt_Opacity >= 1.0) fragColor = vec4(clamp(col, 0.0, 1.0), min(own, 1.0));
+}
+"#
+
+const ARCADE_GLSL: str = r#"const vec2 GRID = vec2(180.0, 320.0);
+const vec2 GATE = vec2(166.0, 104.0);
+const float GROUND = 182.0;
+float bayer(vec2 p) {
+ivec2 q = ivec2(p) & 3;
+const float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+return (m[q.y * 4 + q.x] + 0.5) / 16.0;
+}
+float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float noise1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash1(i), hash1(i + 1.0), f); }
+float noise2(vec2 p) {
+vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y);
+}
+"#
+
+const ART_FRAG: str = r#"#version 300 es
+precision highp float;
+uniform sampler2D src;
+uniform vec4 how;
+uniform vec4 lid;
+uniform vec4 fit;
+in vec2 from;
+out vec4 color;
+const vec3 INK = vec3(0.827, 0.796, 0.722), BRIGHT = vec3(0.961, 0.937, 0.886);
+void main() {
+float unit = how.x, radius = how.y, glow = how.z, op = how.w;
+vec2 q = abs(from) - fit.x * 0.5 + radius;
+float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius, mask = clamp(0.5 - sd, 0.0, 1.0);
+vec2 uv = from / fit.x * fit.yz + 0.5;
+if (fit.w > 0.0) uv = (floor(uv * fit.w) + 0.5) / fit.w;
+float far = sd / unit, spill = glow > 0.0 ? glow * exp(-max(far, 0.0) / 30.0) * (1.0 - smoothstep(16.0, 70.0, far)) * smoothstep(0.0, 6.0, far + 4.0) * (1.0 - mask) : 0.0;
+vec3 light = vec3(0.0);
+if (spill > 0.002) {
+vec2 e = clamp(uv, 0.08, 0.92);
+float wide = 0.07 + 0.0012 * max(far, 0.0);
+for (int i = 0; i < 8; i++) { float an = float(i) * 0.785398; light += textureLod(src, clamp(e + vec2(cos(an), sin(an)) * wide, 0.03, 0.97), 4.6).rgb; }
+light = (light + textureLod(src, e, 4.6).rgb) / 9.0;
+}
+light = light * light * 2.1;
+vec4 halo = vec4(light * spill, spill * 0.22) * op;
+if (mask <= 0.0) { color = halo; return; }
+float rim = clamp(sd + 1.5, 0.0, 1.0) * mask, a = mask * op;
+vec3 c = (fit.w > 0.0 ? textureLod(src, uv, log2(float(textureSize(src, 0).x) / fit.w) - 1.0) : texture(src, uv)).rgb * (1.0 + 0.10 * glow) * a;
+float edge = (0.14 + 0.20 * glow) * rim * op * step(fit.w, 0.0);
+c = BRIGHT * edge + c * (1.0 - edge);
+a = edge + a * (1.0 - edge);
+if (lid.w > 0.0) { c += lid.rgb * (mask - a); a = mask; }
+color = vec4(c, a) + halo * (1.0 - a);
+}
+"#
+
+const ART_VERT: str = r#"#version 300 es
+precision highp float;
+uniform vec4 box;
+uniform vec2 screen;
+out vec2 from;
+void main() {
+vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw;
+from = (c - 0.5) * box.zw;
+gl_Position = vec4(p.x / screen.x * 2.0 - 1.0, 1.0 - p.y / screen.y * 2.0, 0.0, 1.0);
+}
+"#
+
+const AURORA_GLSL: str = r#"float hash(float n) { n = fract(n * 0.1031); n *= n + 33.33; n *= n + n; return fract(n); }
+float soft(float x) {
+float i = floor(x), g = x - i; g = g * g * g * (g * (g * 6.0 - 15.0) + 10.0);
+return mix(hash(i + 71.0), hash(i + 72.0), g);
+}
+const float SIZE[5] = float[5](1.45, 1.05, 0.76, 0.54, 0.38);
+const float HANG[5] = float[5](150.0, 262.0, 348.0, 414.0, 462.0);
+void curtains(float u, out vec3 sheets[5], out float air) {
+float slow = t * 0.05, lift = 0.0, light = 0.55 + 0.12 * energy;
+if (song > 0.0) {
+float b = bandAt(u / 3294.0 * 0.94 + 0.03), play = 0.75 * b * b + 0.20 * b;
+for (int q = 0; q < 3; q++) { vec4 n = noteAt(q); for (int j = 0; j < 4; j += 2) if (n[j] >= 0.0) {
+float w = (u - n[j + 1]) / (110.0 + 300.0 * n[j]), one = (1.0 - exp(-n[j] * 16.0)) * exp(-n[j] * 2.0 - w * w);
+play += 1.5 * one; lift += one;
+} }
+for (int q = 0; q < 4; q++) if (rings0[q] >= 0.0) {
+float w = (abs(u - CX) - rings0[q] * 1500.0) / 210.0, one = exp(-w * w - rings0[q] * 1.5);
+play += 0.9 * one; lift += 0.7 * one;
+}
+light += song * play * 1.15; lift *= song;
+}
+float swing = 1.0 + 0.6 * song * loud; air = 0.0;
+for (int k = 0; k < 5; k++) {
+float fk = float(k), size = SIZE[k], v = (u - CX) / size + fk * 1911.0 + 5000.0;
+float w1 = v * 0.0016 + slow * (0.75 - 0.1 * fk), w2 = v * 0.0046 - slow * 1.2 + 1.5 * sin(w1 * 1.4), w3 = v * 0.0118 + slow * 1.9 + 1.7 * sin(w2 * 0.8);
+float s2 = sin(w2), s3 = sin(w3);
+float hem = HANG[k] + size * (78.0 * sin(w1 + fk * 1.9) + swing * (40.0 * s2 + 13.0 * s3) - 50.0 * lift);
+float here = smoothstep(0.12, 0.95, soft(v * 0.00105 - slow * 0.42 + fk * 7.3)) * (0.40 + 0.75 * smoothstep(0.0, 1.0, soft(v * 0.0037 + slow * 0.9 + fk * 3.1)));
+float fold = 0.45 + 0.90 * smoothstep(0.0, 1.2, abs(cos(w2) * 0.75 + cos(w3) * 0.30));
+float r = v + 60.0 * s2 + 16.0 * s3;
+float ray = 0.46 * soft(r * 0.0090 + slow * 1.7) + 0.30 * soft(r * 0.024 - slow * 2.8) + 0.24 * soft(r * 0.056 + slow * 4.2);
+ray = smoothstep(0.12, 0.88, ray);
+float glow = light * fold * here * (0.40 + 0.95 * ray * ray) * (1.0 - 0.13 * fk), fall = 1.0 / (size * (60.0 + 270.0 * ray * ray) * (1.0 + 0.6 * lift));
+air += light * here * (1.0 - 0.13 * fk);
+sheets[k] = vec3(hem, glow, fall);
+}
+}
+"#
+
+const BUGS_FRAG: str = r#"in vec2 at;
+in vec4 tone;
+out vec4 fragColor;
+void main() {
+float a;
+if (tone.a > 0.5) {
+float beat = 0.35 + 0.65 * abs(wsin(t * 41.0));
+float d = length(at);
+float halo = exp(-d * 0.085) * smoothstep(64.0, 40.0, d) * 0.75;
+vec2 wing = vec2(abs(at.x) - 11.0 * beat, at.y + 7.0) / vec2(11.0 * beat + 1.0, 9.0);
+float body = length(at * vec2(1.5, 1.0)) - 6.0;
+a = halo + smoothstep(1.0, 0.7, length(wing)) * 0.5 + smoothstep(1.0, -1.0, body) * 1.2;
+} else {
+a = 1.0 - at.x * at.x;
+}
+fragColor = vec4(tone.rgb * a, 0.0) * qt_Opacity;
+}
+"#
+
+const BUGS_VERT: str = r#"out vec2 at;
+out vec4 tone;
+const int ROWS = 52;
+void main() {
+int row = int(qt_MultiTexCoord0.y * float(4 * ROWS - 1) + 0.5);
+int k = row / ROWS, i = row - k * ROWS;
+float side = qt_MultiTexCoord0.x > 0.5 ? 1.0 : -1.0;
+float on = here(k);
+vec2 head = bug(t, k), p = head;
+at = vec2(0.0);
+tone = vec4(0.0);
+if (i == 0) p = bug(t - 1.15, k);
+else if (i <= ROWS - 7) {
+float back = 1.0 - float(i - 1) / float(ROWS - 8), young = 1.0 - back;
+float s = t - back * 1.15;
+vec2 a = bug(s, k), d = bug(s + 0.012, k) - a;
+d = dot(d, d) > 1e-6 ? normalize(d) : vec2(1.0, 0.0);
+p = a + vec2(-d.y, d.x) * side * (1.5 + 5.0 * young);
+at.x = side;
+tone = vec4(bugColor(k) * young * young * 0.8, 0.0);
+} else if (i > ROWS - 6) {
+at = 64.0 * (i == ROWS - 5 ? vec2(-1.0) : i == ROWS - 4 ? vec2(side, -1.0) : i == ROWS - 3 ? vec2(side, 1.0) : vec2(1.0));
+p += at;
+tone = vec4(bugColor(k), 1.0);
+}
+if (on <= 0.0) p = vec2(-9000.0);
+tone.rgb *= on * (1.0 - stops.z * 0.6);
+gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
+}
+"#
+
+const CLOCK_FRAG: str = r#"in vec2 uv;
+flat in vec4 bugsA;
+flat in vec4 bugsB;
+flat in vec4 there;
+out vec4 fragColor;
+uniform sampler2D digits;
+void main() {
+vec2 p = off + uv * size;
+vec2 sway = vec2(wsin(p.y * 0.013 + t * 0.7) + 0.5 * wsin(p.y * 0.041 - t * 1.1), 0.6 * wsin(p.x * 0.011 - t * 0.6)) * (2.6 + song * (6.0 * loud + 16.0 * kick));
+float ink = texture(digits, uv + sway / size).a;
+float under = texture(digits, uv + (sway - vec2(5.0, 9.0)) / size).a;
+vec2 spots[4] = vec2[4](bugsA.xy, bugsA.zw, bugsB.xy, bugsB.zw);
+vec3 lamp = vec3(0.0);
+for (int k = 0; k < 4; k++) {
+vec2 a = spots[k] - p;
+lamp += mix(vec3(1.0), bugColor(k), 0.45) * there[k] / (1.0 + dot(a, a) / 42000.0);
+}
+vec3 bone = vec3(0.93, 0.89, 0.80) * min(vec3(0.74 + 0.3 * song * kick) + lamp * 0.55, vec3(1.12));
+bone *= 1.0 - 0.22 * uv.y;
+float a = ink + (1.0 - ink) * under * 0.6;
+fragColor = vec4(min(bone, vec3(1.0)) * ink, a) * qt_Opacity;
+}
+"#
+
+const CLOCK_VERT: str = r#"out vec2 uv;
+flat out vec4 bugsA;
+flat out vec4 bugsB;
+flat out vec4 there;
+void main() {
+uv = qt_MultiTexCoord0;
+gl_Position = qt_Matrix * qt_Vertex;
+bugsA = vec4(bug(t, 0), bug(t, 1));
+bugsB = vec4(bug(t, 2), bug(t, 3));
+there = vec4(here(0), here(1), here(2), here(3));
+}
+"#
+
+const CLOCKWORK_FRAG: str = r#"in vec2 qt_TexCoord0;
+out vec4 fragColor;
+float gearSDF(vec2 q, float rPitch, float rInner, float teeth, float angle) {
+float r = length(q);
+float a = atan(q.y, q.x) - angle;
+float toothH = clamp(rPitch * 0.095, 7.0, 14.0);
+float tooth = smoothstep(-0.32, 0.32, cos(a * teeth)) * toothH;
+float outer = r - (rPitch - toothH * 0.45 + tooth);
+float rim = max(outer, rInner - r);
+float spoke = max(abs(sin(a * 2.5)) * r - 7.5, max(r - rInner - 4.0, rInner * 0.34 - r));
+float hub = r - rInner * 0.38;
+float arbor = rInner * 0.14 - r;
+return max(min(min(rim, spoke), hub), arbor);
+}
+void drawGear(inout vec3 col, vec2 p, vec2 c, float rPitch, float rInner, float teeth, float angle, vec3 metal, vec3 hiCol, float pulse) {
+vec2 q = p - c;
+if (length(q) > rPitch + 28.0) return;
+float d = gearSDF(q, rPitch, rInner, teeth, angle);
+float fill = smoothstep(2.4, -1.4, d);
+float rimHi = smoothstep(3.8, 0.0, abs(d));
+if (fill > 0.001) {
+float ang = atan(q.y, q.x);
+float brushed = 0.56 + 0.36 * cos(ang * 2.0 - 0.85) + 0.08 * sin(length(q) * 0.6);
+col = mix(col, metal * brushed + hiCol * (0.14 * pulse), fill * 0.94);
+}
+col += hiCol * rimHi * (0.26 + 0.55 * pulse + 0.45 * snap);
+}
+void main() {
+vec2 p = off + qt_TexCoord0 * size;
+vec3 defaultBrass = vec3(0.86, 0.68, 0.36);
+vec3 coverAcc = sampleCoverAccent(defaultBrass);
+vec3 brass = mix(defaultBrass, mix(defaultBrass, coverAcc, 0.55), tint * 0.72);
+vec3 steel = vec3(0.60, 0.68, 0.78);
+vec3 goldHi = mix(vec3(1.0, 0.93, 0.76), coverAcc * 0.5 + vec3(0.6), 0.35 * tint);
+vec3 alertCol = vec3(1.0, 0.22, 0.18);
+brass = mix(brass, mix(brass, alertCol, 0.68), alarm);
+vec3 col = vec3(0.024, 0.022, 0.021) + sampleCoverGlow(p);
+vec2 gr = abs(fract(p / 128.0 - 0.5) - 0.5) / fwidth(p / 128.0);
+float grid = 1.0 - min(min(gr.x, gr.y), 1.0);
+col += vec3(0.14, 0.11, 0.07) * grid * 0.10;
+float omega = PI * 0.5;
+float swingAmp = 0.135 + 0.052 * smoothstep(0.0, 1.0, loud * 1.15);
+float theta = swingAmp * sin(t * omega);
+float phi = t * 0.5235987 + 0.038 * sin(t * PI);
+float trainEnergy = 0.12 + 0.35 * loud;
+float shaftPulseAt = -1.0;
+for (int i = 0; i < 3; i++) {
+float age = waves[i];
+if (age >= 0.0 && age < 1.8) {
+float fade = smoothstep(1.8, 0.05, age);
+trainEnergy += 0.55 * fade * exp(-age * 2.2);
+if (shaftPulseAt < 0.0) shaftPulseAt = age;
+}
+}
+vec2 pivot = vec2(715.0, 130.0);
+vec3 jewelCol = mix(vec3(1.0, 0.56, 0.20), coverAcc, 0.55 * tint);
+jewelCol = mix(jewelCol, alertCol, alarm * 0.8);
+if (side < 0.5) {
+float rodLen = 740.0;
+vec2 bob = pivot + vec2(sin(theta), cos(theta)) * rodLen;
+float arcR = length(p - pivot);
+float arcA = atan(p.x - pivot.x, p.y - pivot.y);
+float arcLine = smoothstep(3.5, 0.0, abs(arcR - rodLen)) * smoothstep(0.26, 0.20, abs(arcA));
+float ticks = smoothstep(0.80, 0.96, cos(arcA * 60.0));
+col += brass * arcLine * (0.14 + 0.24 * ticks);
+float dRod = sdSegment(p, pivot, bob);
+col = mix(col, brass * 0.68, smoothstep(6.5, 1.8, dRod) * 0.90);
+col += goldHi * smoothstep(2.2, 0.0, abs(dRod - 1.5)) * (0.35 + 0.45 * trainEnergy);
+float dBob = length(p - bob);
+float bobDisk = smoothstep(76.0, 71.0, dBob);
+if (bobDisk > 0.001) {
+vec2 n = (p - bob) / 74.0;
+float bevel = 0.52 + 0.48 * clamp(dot(normalize(vec3(n, 0.65)), normalize(vec3(-0.42, -0.58, 0.70))), 0.0, 1.0);
+float lathe = 0.90 + 0.10 * cos(dBob * 0.55);
+col = mix(col, brass * bevel * lathe, bobDisk);
+}
+col += goldHi * smoothstep(3.5, 0.0, abs(dBob - 73.0)) * 0.55;
+col += jewelCol * exp(-dBob * 0.036) * (0.42 + 0.85 * kick + 0.45 * low.x);
+col += goldHi * smoothstep(18.0, 5.0, dBob) * (0.45 + 0.65 * kick);
+}
+vec2 g0 = vec2(715.0, 295.0);
+vec2 g1 = vec2(885.0, 420.0);
+vec2 g2 = vec2(1107.0, 560.0);
+vec2 g3 = vec2(1345.0, 650.0);
+vec2 sun = vec2(2240.0, 650.0);
+if (side > 0.5) {
+float dShaft = sdSegment(p, g3, sun);
+float shaftBody = smoothstep(8.0, 2.5, dShaft);
+col = mix(col, steel * 0.68, shaftBody * 0.90);
+col += goldHi * smoothstep(2.8, 0.0, abs(dShaft - 2.0)) * 0.45;
+for (int i = 0; i < 2; i++) {
+float age = waves[i];
+if (age >= 0.0 && age < 1.3) {
+float px = mix(g3.x, sun.x, clamp(age / 0.85, 0.0, 1.0));
+float dp = length((p - vec2(px, sun.y)) * vec2(0.28, 1.6));
+col += goldHi * exp(-dp * 0.025) * smoothstep(1.3, 0.15, age) * 0.85;
+}
+}
+}
+float a0 = phi;
+float a1 = -phi * (20.0 / 24.0) + 0.13;
+float a2 = phi * (20.0 / 28.0) + 0.06;
+float a3 = -phi * (20.0 / 20.0) + 0.16;
+float a4 = phi * (20.0 / 24.0);
+if (side < 0.5) {
+drawGear(col, p, g0, 96.0, 68.0, 20.0, a0, brass * 0.92, goldHi, trainEnergy);
+drawGear(col, p, g1, 112.0, 80.0, 24.0, a1, steel * 0.86, goldHi, trainEnergy * 0.9);
+}
+drawGear(col, p, g2, 148.0, 108.0, 28.0, a2, brass, goldHi, trainEnergy);
+if (side > 0.5) drawGear(col, p, g3, 104.0, 72.0, 20.0, a3, steel * 0.90, goldHi, trainEnergy * 0.95);
+if (side < 0.5) {
+vec2 ap = rot2(-theta * 1.15) * (p - pivot);
+float forkL = sdSegment(ap, vec2(0.0, 0.0), vec2(-68.0, 64.0));
+float forkR = sdSegment(ap, vec2(0.0, 0.0), vec2(68.0, 64.0));
+float palletL = sdSegment(ap, vec2(-68.0, 64.0), vec2(-56.0, 86.0));
+float palletR = sdSegment(ap, vec2(68.0, 64.0), vec2(56.0, 86.0));
+float dAnchor = min(min(forkL, forkR), min(palletL, palletR));
+col = mix(col, steel * 0.92, smoothstep(6.5, 2.0, dAnchor) * 0.95);
+col += jewelCol * smoothstep(7.0, 2.0, min(palletL, palletR)) * (0.65 + 0.55 * snap);
+float dPiv = length(p - pivot);
+col = mix(col, brass, smoothstep(22.0, 17.0, dPiv));
+col += goldHi * smoothstep(8.0, 3.0, dPiv);
+}
+float dMesh = length(p - mix(g2, g3, 148.0 / (148.0 + 104.0)));
+col += goldHi * exp(-dMesh * 0.028) * (0.14 + 0.95 * snap + 0.45 * kick);
+if (side > 0.5) {
+vec2 oq = p - sun;
+vec2 oqTilt = vec2(oq.x, oq.y * 2.05);
+float er = length(oqTilt);
+drawGear(col, p, sun, 110.0, 76.0, 24.0, a4, brass * 0.9, goldHi, trainEnergy);
+float radii[5] = float[5](210.0, 345.0, 495.0, 665.0, 845.0);
+float ratios[5] = float[5](1.0, -0.625, 0.375, -0.25, 0.15);
+float offsets[5] = float[5](0.4, 2.1, 4.0, 1.2, 5.1);
+for (int i = 0; i < 5; i++) {
+float b = band(i + 1);
+float R = radii[i];
+float track = smoothstep(3.6, 0.0, abs(er - R));
+vec3 trackCol = mix(brass, steel, float(i) * 0.20);
+col += trackCol * track * (0.24 + 0.55 * b + 0.28 * voice);
+float ang = phi * ratios[i] + offsets[i];
+vec2 planetPos = sun + vec2(cos(ang) * R, sin(ang) * R / 2.05);
+vec2 hubEdge = sun + normalize(planetPos - sun) * 52.0;
+float dArm = sdSegment(p, hubEdge, planetPos);
+col += trackCol * smoothstep(3.2, 0.6, dArm) * (0.28 + 0.25 * b);
+float pr = 14.0 + float(i == 2) * 7.0 + 4.0 * b;
+float dp = length(p - planetPos);
+vec3 pCol = mix(mix(goldHi, vec3(0.46, 0.80, 1.0), float(i) / 4.0), coverAcc, 0.52 * tint);
+col += pCol * exp(-dp * 0.042) * (0.42 + 1.05 * b + 0.45 * kick);
+if (dp < pr + 3.0) {
+vec2 pn = (p - planetPos) / pr;
+float shade = 0.45 + 0.55 * clamp(dot(normalize(vec3(pn, 0.7)), normalize(vec3(-0.4, -0.5, 0.75))), 0.0, 1.0);
+col = mix(col, pCol * (0.7 + 0.5 * shade), smoothstep(pr, pr - 3.0, dp));
+}
+}
+float rSun = length(oq);
+float sunGlow = exp(-rSun * 0.0085) * (0.48 + 0.68 * low.x + 0.82 * kick + 0.52 * voice);
+col += mix(brass, goldHi, 0.52) * sunGlow;
+col = mix(col, goldHi, smoothstep(42.0, 32.0, rSun));
+}
+col = mix(vec3(0.020, 0.018, 0.017), col, textVeil(p));
+col += dither(gl_FragCoord.xy);
+fragColor = vec4(col, 1.0) * qt_Opacity;
+}
+"#
+
+const DUST_FRAG: str = r#"in vec2 v_f;
+flat in vec3 v_color;
+flat in float v_k;
+out vec4 fragColor;
+layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+float t;
+float dustGain;
+float totalRows;
+vec2 off;
+vec2 size;
+vec4 grid;
+};
+void main() {
+float d2 = dot(v_f, v_f);
+fragColor = vec4(v_color * exp(-d2 * v_k), 0.0) * qt_Opacity;
+}
+"#
+
+const DUST_VERT: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+float t;
+float dustGain;
+float totalRows;
+vec2 off;
+vec2 size;
+vec4 grid;
+};
+out vec2 v_f;
+flat out vec3 v_color;
+flat out float v_k;
+const vec3 GOLD = vec3(1.0, 0.76, 0.38);
+float hash(vec2 p) {
+p = fract(p * vec2(123.34, 456.21));
+p += dot(p, p + 45.32);
+return fract(p.x * p.y);
+}
+void main() {
+int row = int(floor(qt_MultiTexCoord0.y * totalRows + 0.5));
+int speck = row >> 2;
+int sub = row & 3;
+int col = qt_MultiTexCoord0.x > 0.5 ? 1 : 0;
+int nx0 = int(grid.x);
+int ny0 = int(grid.y);
+int n0Count = nx0 * ny0;
+int layer = speck < n0Count ? 0 : 1;
+int idx = layer == 0 ? speck : speck - n0Count;
+int nx = layer == 0 ? nx0 : int(grid.z);
+int ix = idx % nx;
+int iy = idx / nx;
+float n = float(layer);
+float wide = 150.0 - 55.0 * n;
+float shiftX = t * (15.0 + 9.0 * n);
+float shiftY = t * (11.0 + 8.0 * n);
+float baseCx = floor((off.x + shiftX - 40.0) / wide + n * 17.0);
+float baseCy = floor((off.y + shiftY - 16.0) / wide + n * 17.0);
+vec2 cell = vec2(baseCx + float(ix), baseCy + float(iy));
+float h = hash(cell);
+if (h < 0.62) {
+gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+v_f = vec2(100.0);
+v_color = vec3(0.0);
+v_k = 1.0;
+return;
+}
+float gx = cell.x + 0.5 + 0.6 * (hash(cell + 1.3) - 0.5);
+float gy = cell.y + 0.5 + 0.6 * (hash(cell + 9.2) - 0.5);
+float centerY = (gy - n * 17.0) * wide - shiftY;
+float swayCenter = 30.0 * sin(t * 0.2 + centerY * 0.004);
+float centerX = (gx - n * 17.0) * wide - shiftX - swayCenter;
+float radY = layer == 0 ? 9.5 : 6.5;
+float radX = radY + 1.5;
+float sx = (sub == 0 || sub == 3 || col == 0) ? -1.0 : 1.0;
+float sy = (sub <= 1) ? -1.0 : 1.0;
+float py = centerY + sy * radY;
+float px = centerX + sx * radX;
+float swayAtY = 30.0 * sin(t * 0.2 + py * 0.004);
+v_f = vec2(sx * radX + (swayAtY - swayCenter), sy * radY);
+float tw = 0.5 + 0.5 * sin(t * (0.5 + h) + h * 90.0);
+v_color = GOLD * ((0.25 + 0.75 * tw * tw * tw) * dustGain);
+v_k = 0.16 + 0.2 * n;
+gl_Position = qt_Matrix * vec4(px - off.x, py - off.y, 0.0, 1.0);
+}
+"#
+
+const EYES_FRAG: str = r#"in vec2 uv;
+flat in vec4 bugsA;
+flat in vec4 bugsB;
+flat in vec4 there;
+flat in vec4 mood;
+flat in vec4 great;
+out vec4 fragColor;
+uniform sampler2D cover;
+const float BLOCK = 324.0;
+const vec3 PAPER = vec3(0.024, 0.016, 0.036);
+vec3 wet(float x) {
+x *= 6.0;
+return x < 1.0 ? vec3(0.72, 0.95, 0.12) : x < 2.0 ? vec3(1.0, 0.36, 0.16) : x < 3.0 ? vec3(0.08, 0.78, 0.92)
+: x < 4.0 ? vec3(1.0, 0.72, 0.10) : x < 5.0 ? vec3(0.95, 0.20, 0.62) : vec3(0.42, 0.34, 1.0);
+}
+vec3 hide(vec2 p, float x) {
+float a = wsin(p.x * 0.0031 + 1.3 * wsin(p.y * 0.0027 + t * 0.05) + t * 0.07) , b = wsin(p.y * 0.0037 - 1.1 * sin(p.x * 0.0019) - t * 0.06);
+vec3 one = mix(vec3(0.46, 0.10, 0.24), vec3(0.10, 0.27, 0.38), 0.5 + 0.5 * a);
+return mix(one, vec3(0.34, 0.12, 0.50), 0.30 + 0.30 * b) * (0.75 + 0.5 * x);
+}
+vec3 acid(float x) { return 0.55 + 0.45 * cos(6.2832 * (x + vec3(0.0, 0.36, 0.67))); }
+float heard(int i) { i = clamp(i, 0, 7); return i < 4 ? low[i] : high[i - 4]; }
+float spectrum(float x) {
+float b = abs(x - 1107.0) / (x < 1107.0 ? 1107.0 : 2190.0) * 6.0 + 1.0;
+float i = floor(b), f = b - i;
+return mix(heard(int(i)), heard(int(i) + 1), f * f * (3.0 - 2.0 * f));
+}
+vec3 strings(vec2 p) {
+float y = p.y - lineY;
+if (y < -3.6 * from.y - 30.0 || y > 1.4 * from.y + 14.0 || p.x < from.x - 30.0 || p.x > ends + 30.0) return vec3(0.0);
+float span = ends - from.x, u = clamp((p.x - from.x) / span, 0.0, 1.0);
+float held = min(1.0, min(u, 1.0 - u) * span / 130.0);
+float whip = 0.0;
+for (int i = 0; i < 4; i++) {
+if (waves[i] < 0.0) continue;
+float d = abs(p.x - strikes[i]) - waves[i] * 2400.0;
+whip += exp(-d * d / 16000.0) * exp(-waves[i] * 2.4) * sin(d * 0.034);
+}
+float level = spectrum(p.x);
+float played = smoothstep(head + 14.0, head - 50.0, p.x);
+vec3 sum = vec3(0.0);
+for (int i = 0; i < 5; i++) {
+float n = float(i), b = heard(i + 1);
+float k = (0.0058 + 0.0041 * n) * (1.0 + 0.4 * turn), a = p.x * k + (i % 2 == 0 ? 1.0 : -1.0) * t * (5.0 + 2.6 * n) + n * 1.9;
+float swing = (wsin(a) * (0.25 + b) + 0.5 * wsin(a * 2.7 + t * 9.0) * level) * 0.95 + whip * (1.5 - 0.2 * n);
+float at = held * from.y * (swing * (0.35 + 0.9 * loud) * (swing < 0.0 ? 1.7 : 0.55));
+float slope = held * from.y * wcos(a) * (0.25 + b) * k * 1.4 * (0.35 + 0.9 * loud);
+float d = abs(y - at) / sqrt(1.0 + slope * slope);
+float core = smoothstep(2.4 + 1.6 * kick, 0.6, d), glow = exp(-d * 0.11) * (0.16 + 0.5 * level + 0.45 * kick);
+vec3 hue = mix(acid(n * 0.17 + u * 0.5 - t * 0.05 + turn), vec3(1.0, 0.95, 0.84), 0.25 * played);
+sum += hue * (core + glow) * mix(0.30, 1.0, played) * (1.0 - 0.1 * n);
+}
+float tails = smoothstep(-30.0, 30.0, p.x - from.x) * smoothstep(30.0, -30.0, p.x - ends);
+return sum * tails * smoothstep(-3.6 * from.y - 30.0, -2.6 * from.y - 20.0, y) * smoothstep(1.4 * from.y + 14.0, 0.8 * from.y + 8.0, y);
+}
+float maw(float x) { return sqrt(max(0.0, 1.0 - x * x / 0.95)); }
+float gape(float arch) { return sing.z * (lipsTall / 1060.0 + 0.034 + 0.034 * sing.w + 0.012 * kick) * pow(arch, 0.8); }
+float lips(vec2 g, float arch) {
+float bow = g.y < 0.0 ? 1.0 - 0.34 * exp(-g.x * g.x * 260.0) + 0.20 * exp(-pow((abs(g.x) - 0.13) * 8.0, 2.0)) : 1.15 - 0.25 * g.x * g.x;
+return sing.z * (0.056 * bow * sqrt(arch) + 0.0001);
+}
+void main() {
+vec2 p = off + uv * size;
+float y = uv.y;
+float dark = y < stops.x ? mix(shade.x, shade.y, y / stops.x)
+: y < stops.y ? mix(shade.y, shade.z, (y - stops.x) / (stops.y - stops.x))
+: mix(shade.z, shade.w, (y - stops.y) / (1.0 - stops.y));
+vec3 show = vec3(0.0);
+vec2 push = vec2(0.0);
+if (song > 0.0) {
+for (int i = 0; i < 4; i++) {
+if (waves[i] < 0.0) continue;
+vec2 a = p - vec2(strikes[i], lineY);
+float far = length(a) + 1.0, d = far - waves[i] * (2600.0 - 500.0 * waves[i]), fade = smoothstep(1.4, 0.2, waves[i]);
+float ring = exp(-d * d / 6400.0) * fade;
+push += a / far * ring * 74.0;
+show += acid(strikes[i] * 0.0017 + far * 0.0003) * (ring * 0.20 + exp(-abs(d) * 0.07) * fade * 0.42);
+}
+float level = spectrum(p.x + 46.0 * wsin(p.y * 0.008 + t * 2.0)), up = lineY - p.y;
+float curtain = 0.62 + 0.38 * wsin(p.x * 0.031 + 2.2 * wsin(p.y * 0.006 - t * 1.3) + t * 1.7);
+float tall = up > 0.0 ? exp(-up / (40.0 + 620.0 * level * level)) : exp(up / (30.0 + 90.0 * level));
+show += acid(p.x * 0.00032 + t * 0.03 - up * 0.0004) * tall * curtain * level * (0.50 + 0.5 * kick);
+show += strings(p);
+vec2 e = (p - vec2(head, lineY)) / (19.0 + 13.0 * kick + 5.0 * loud);
+float r = length(e);
+if (r < 3.0) {
+show += vec3(1.0, 0.75, 0.4) * exp(-r * 1.6) * 0.8;
+vec2 look = e - 0.30 * vec2(cos(turn * 44.0), sin(turn * 44.0));
+float w = length(look);
+vec3 ball = mix(vec3(0.02), mix(acid(turn) * (0.7 + 0.3 * sin(atan(look.y, look.x) * 13.0)), vec3(0.97, 0.93, 0.84), smoothstep(0.52, 0.58, w)), smoothstep(0.20 + 0.16 * kick, 0.26 + 0.16 * kick, w));
+show = mix(show, ball, smoothstep(1.0, 0.92, r));
+}
+show *= song;
+push *= song;
+}
+if (dark > 0.985) {
+fragColor = vec4((PAPER + show * 0.5) * (1.0 - stops.z), 1.0) * qt_Opacity;
+return;
+}
+float sway = 15.0 + song * (26.0 * loud + 24.0 * kick) + 34.0 * mood.w;
+vec2 w = p + vec2(62.0, 50.0) * wsin(p.yx * vec2(0.0041, 0.0047) + vec2(t * 0.11, 1.7 - t * 0.09));
+w += vec2(30.0, 34.0) * wsin(w.yx * vec2(0.0123, 0.0111) + vec2(2.1 - t * 0.17, t * 0.14));
+w += sway * vec2(wsin(p.y * 0.0062 + t * 0.7) + 0.5 * wsin(p.y * 0.0231 - t * 1.1),
+wsin(p.x * 0.0057 - t * 0.6) + 0.5 * wsin(p.x * 0.0213 + t * 0.9));
+if (song > 0.0) {
+vec2 a = w - home;
+float turned = song * kick * (turn - 0.5) * 0.16, big = 1.0 - 0.13 * song * kick;
+w = home + big * vec2(a.x - turned * a.y, a.y + turned * a.x) - push;
+}
+if (mood.w > 0.0) {
+vec2 a = w - home;
+float turn = mood.w * 1.5 * exp(-dot(a, a) / 640000.0) * sin((t - 8.2) * 1.4);
+float cs = cos(turn), sn = sin(turn);
+w = home + vec2(cs * a.x - sn * a.y, sn * a.x + cs * a.y);
+}
+int row = int(floor(w.y / BLOCK));
+w.x += (row & 1) == 0 ? 0.0 : BLOCK * 0.5;
+ivec2 block = ivec2(int(floor(w.x / BLOCK)), row);
+vec2 cell = w - vec2(block) * BLOCK;
+float age = t / 21.0 + four(dice(block, 1)).x;
+int life = int(floor(age));
+age = fract(age);
+float lids = smoothstep(0.0, 0.028, age) * smoothstep(1.0, 0.980, age);
+float S = BLOCK;
+uint h = dice(block, life + 10);
+if ((h & 255u) < 176u) {
+S *= 0.5;
+ivec2 s = ivec2(step(vec2(S), cell));
+cell -= vec2(s) * S;
+block = block * 2 + s;
+h = dice(block, life + 400);
+if ((h & 255u) < 84u) {
+S *= 0.5;
+s = ivec2(step(vec2(S), cell));
+cell -= vec2(s) * S;
+block = block * 2 + s;
+h = dice(block, life + 800);
+}
+}
+vec4 r = four(pcg(h));
+vec2 cell_ = cell; float S_ = S;
+vec2 q = cell / (S * 0.5) - 1.0;
+vec2 c = p - q * S * 0.5;
+float band = r.w < 0.25 ? low.y : r.w < 0.5 ? low.z : r.w < 0.75 ? high.x : high.y;
+float tilt = (r.x - 0.5) * 1.5;
+bool mouth = r.w > 0.90 - 0.13 * song && S > 100.0;
+float mine = t * (0.16 + 0.2 * r.y) + r.z * 7.0;
+float blink = smoothstep(0.0, 0.018, fract(mine)) * smoothstep(1.0, 0.985, fract(mine));
+float wake = mix(0.50, 0.80, max(bond, energy)) + 0.2 * r.z;
+wake = max(wake, max(alarm, max(mood.y, mood.z)));
+wake *= 1.0 + song * ((band - 0.35) * 0.9 + 0.5 * kick);
+if (r.y > 0.6) wake *= 1.0 - 0.85 * song * snap;
+float open = wake * blink * lids * 1.12;
+if (news.z >= 0.0)
+open *= smoothstep(40.0, 190.0, abs(length(c - news.xy) - 1250.0 * news.z));
+if (great.y < 10.0) {
+float far = length(c - home) / 1900.0;
+open *= max(1.0 - smoothstep(far * 0.7, far * 0.7 + 0.22, great.y), smoothstep(7.1 + far * 1.1, 7.4 + far * 1.1, great.y));
+}
+bool giant = false;
+float brow = 0.0;
+if (great.w > 0.0) {
+vec2 g = (p - home) / (990.0 * great.w);
+float half_ = max(0.0, 1.0 - g.x * g.x / 0.774);
+float over = abs(g.x) < 0.88 ? max(-0.60 * half_ - g.y, g.y - 0.40 * half_) : length(vec2(abs(g.x) - 0.88, g.y));
+if (over < 0.085) {
+giant = true; mouth = false; brow = over; band = loud;
+q = g; S = 1980.0; tilt = 0.0; c = home; open = great.x * 1.02;
+cell_ = vec2(S_ * 0.5); r = four(dice(ivec2(int(t / 60.0), 5), 60)); r.y = fract(r.y * 0.33);
+}
+}
+bool singer = false;
+if (sing.z > 0.01) {
+vec2 g = (p - sing.xy) / 1060.0;
+float arch = maw(g.x), wide = gape(arch), thick = lips(g, arch);
+if (abs(g.y) < wide + thick && abs(g.x) < 0.974) {
+singer = true; giant = true; mouth = true;
+q = g; S = 2120.0; tilt = 0.0; c = sing.xy; cell_ = vec2(S_ * 0.5);
+brow = max(0.0, abs(g.y) - wide) / thick;
+r = vec4(0.37, 0.5, 0.4, 0.95);
+}
+}
+vec2 spots[4] = vec2[4](bugsA.xy, bugsA.zw, bugsB.xy, bugsB.zw);
+vec3 lamp = vec3(0.0);
+vec2 seen = spots[0];
+float nearest = 1e9;
+for (int k = 0; k < 4; k++) {
+if (there[k] <= 0.0) continue;
+vec2 a = spots[k] - p;
+lamp += bugColor(k) * there[k] / (1.0 + dot(a, a) / 110000.0);
+a = spots[k] - c;
+float near = dot(a, a) / max(there[k], 0.01);
+if (near < nearest) { nearest = near; seen = spots[k]; }
+}
+if (!giant) open *= 1.0 - 0.75 * exp(-nearest / (S * S * 0.16));
+float cs = cos(tilt), sn = sin(tilt);
+q = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+lamp *= 1.0 + song * (0.4 * loud + 1.0 * kick);
+lamp /= 1.0 + 0.45 * song * max(lamp.r, max(lamp.g, lamp.b));
+float px = 2.2 / S;
+vec3 skin = hide(p, giant ? 0.5 : r.y);
+vec3 tint = wet(fract(r.x * 3.7 + r.z));
+if (song > 0.0) {
+vec3 air = texture(cover, c * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+float most = max(air.r, max(air.g, air.b));
+tint = mix(tint, mix(tint, air / max(most, 0.2), 0.5), stops.w);
+skin = mix(skin, air * 0.55 + skin * 0.3, stops.w);
+}
+if (song > 0.0) tint = mix(tint, acid(r.x + turn), song * 0.55);
+tint = mix(tint, vec3(1.0, 0.10, 0.06), alarm * 0.92);
+float m = max(0.0, 1.0 - q.x * q.x / 0.774);
+float top, low_;
+if (mouth) {
+float say = song > 0.5 ? 0.06 + 1.15 * band + 0.5 * kick : 0.10 + 0.34 * energy * abs(wsin(t * 7.0 + r.x * 9.0) * wsin(t * 2.3 + r.z * 5.0));
+say = max(say, mood.z * 0.8) * lids;
+if (great.y < 8.0) say *= 0.2;
+top = 0.16 * m - 0.10 - say * 0.34 * m;
+low_ = 0.16 * m - 0.10 + 0.05 * m + say * 0.60 * m;
+open = 1.0;
+if (singer) {
+float arch = maw(q.x);
+low_ = gape(arch);
+top = -low_;
+m = arch;
+}
+} else {
+low_ = 0.40 * m * (0.55 + 0.45 * clamp(open, 0.0, 1.0));
+top = mix(low_, -0.60 * m, min(open, 1.15));
+}
+float gap = max(top - q.y, q.y - low_);
+float outside = singer ? max(gap, 0.0) : length(vec2(max(abs(q.x) - 0.88, 0.0), max(gap, 0.0)));
+float inside = smoothstep(px, -px, singer || abs(q.x) < 0.88 ? gap : outside);
+float folds = 0.5 + 0.5 * sin(outside * 30.0 - 1.1);
+vec3 flesh = skin * (0.30 + 0.70 * mix(0.75, folds, exp(-outside * 2.4)));
+float lip = exp(-outside * (singer ? 30.0 : mouth ? 11.0 : 24.0));
+flesh += (mouth ? vec3(0.62, 0.05, 0.16) : skin + vec3(0.22, 0.10, 0.10)) * lip * 0.8;
+flesh *= smoothstep(1.02, 0.78, length(max(abs(cell_ / (S_ * 0.5) - 1.0) - 0.45, 0.0)) / 0.55) * 0.72 + 0.28;
+if (singer) {
+float round_ = sin(PI * clamp(brow * 0.9 + 0.08, 0.0, 1.0));
+float crease = 0.80 + 0.20 * sin(q.x * 210.0 + 5.0 * sin(q.x * 37.0) + 3.0 * brow) * round_;
+flesh = mix(vec3(0.30, 0.018, 0.055), vec3(0.17, 0.03, 0.10), brow) * crease * (0.25 + 1.1 * round_);
+float wetline = exp(-pow((brow - (q.y < 0.0 ? 0.62 : 0.36)) * 7.0, 2.0));
+flesh += vec3(0.50, 0.34, 0.36) * wetline * (0.10 + 0.16 * crease) * (0.6 + 0.6 * sing.w);
+flesh *= smoothstep(1.0, 0.80, brow) * (0.9 + 0.5 * sing.w);
+}
+else if (giant) flesh *= smoothstep(0.085, 0.05, brow);
+vec3 glow = (giant ? 0.42 : 0.19) + lamp * 1.15;
+vec3 color = flesh * glow;
+if (inside > 0.0) {
+vec3 wetness;
+if (singer) {
+float upper = step(q.y, 0.0), n = q.x * (upper > 0.5 ? 19.0 : 23.0) + 0.35 * sin(q.x * 31.0) + upper * 0.5;
+vec4 which = four(dice(ivec2(int(floor(n)), int(upper) + 9), 5));
+float across = fract(n) * 2.0 - 1.0, rounded = 1.0 - pow(abs(across), 5.0);
+float reach = which.x < 0.10 ? 0.004 : (0.020 + 0.022 * which.y * which.y + 0.008 * sing.w) * sqrt(m) * (0.55 + 0.45 * rounded) * (1.0 - 0.35 * which.z * abs(across));
+float deep = upper > 0.5 ? q.y - top : low_ - q.y;
+float tooth = smoothstep(px, -px, deep - reach) * smoothstep(0.96, 0.84, abs(across));
+vec3 enamel = mix(vec3(0.80, 0.72, 0.52), vec3(0.62, 0.48, 0.26), which.w) * (0.25 + 0.75 * smoothstep(0.0, 0.016, deep)) * (1.0 - 0.45 * across * across);
+vec3 throat = mix(vec3(0.055, 0.0, 0.018), vec3(0.012, 0.0, 0.006), smoothstep(0.0, 0.09, deep)) + acid(turn) * 0.07 * sing.w * exp(-q.y * q.y * 90.0) * m;
+wetness = mix(throat, enamel * (glow * 0.8 + 0.22 + 0.3 * sing.w) * (0.35 + 0.65 * m), tooth);
+} else if (mouth) {
+float down = (q.y - top) / max(low_ - top, 1e-3);
+wetness = mix(vec3(0.16, 0.0, 0.04), vec3(0.02, 0.0, 0.01), smoothstep(0.0, 0.5, down));
+float tongue = smoothstep(0.03, -0.03, length(vec2(q.x * 0.9, q.y - low_ + 0.02)) - 0.26);
+wetness = mix(wetness, vec3(0.85, 0.16, 0.28), tongue);
+float n = q.x * 6.5 + r.x * 3.0, tooth = fract(n), which = four(dice(ivec2(int(floor(n)), block.x), 5)).x;
+float side = smoothstep(0.02, 0.14, tooth) * smoothstep(0.98, 0.86, tooth);
+float reach = (0.085 + 0.075 * which) * m;
+float teeth = side * smoothstep(px, -px, q.y - top - reach * (0.75 + 0.25 * side));
+float n2 = n * 1.2 + 0.4, tooth2 = fract(n2);
+teeth = max(teeth, smoothstep(0.02, 0.14, tooth2) * smoothstep(0.98, 0.86, tooth2) * smoothstep(px, -px, low_ - q.y - 0.07 * m));
+wetness = mix(wetness, which > 0.86 ? vec3(1.0, 0.72, 0.16) : vec3(0.93, 0.88, 0.72), teeth);
+wetness *= glow * 1.25;
+} else {
+vec2 e = q / 0.94;
+float r2 = min(dot(e, e), 0.999);
+vec3 n = vec3(e, sqrt(1.0 - r2));
+vec2 to = seen - c;
+vec2 look = to / sqrt(dot(to, to) + (giant ? 250000.0 : 32000.0));
+float spin = t * 7.0 + (c.x + c.y) * 0.004;
+look = mix(look, vec2(wcos(spin), wsin(spin)) * 0.9, mood.x);
+vec2 wild = four(dice(block, int(t * 2.6 + r.x * 4.0) + 5000)).xy * 2.0 - 1.0;
+look = mix(look, wild, mood.z);
+look = mix(look, vec2(cos(turn * 44.0), sin(turn * 44.0)), song * smoothstep(0.10, 0.45, kick));
+look *= 1.0 - max(max(mood.y, alarm), giant ? great.z : 0.0);
+look = vec2(cs * look.x - sn * look.y, sn * look.x + cs * look.y) * vec2(0.62, 0.46);
+vec3 g = vec3(look, sqrt(1.0 - dot(look, look)));
+vec3 gx = normalize(vec3(g.z, 0.0, -g.x)), gy = cross(g, gx);
+vec2 i = vec2(dot(n, gx), dot(n, gy));
+float d = length(i);
+float R = giant ? 0.42 : 0.40 + 0.12 * r.z;
+vec3 ball = mix(vec3(0.94, 0.90, 0.80), vec3(0.78, 0.30, 0.28), smoothstep(0.35, 1.0, r2));
+if (d < R + px * 2.0) {
+float a = atan(i.y, i.x);
+float deep = d / R;
+float fiber = 0.5 + 0.5 * wsin(a * 24.0 + 2.2 * wsin(a * 7.0 + r.x * 20.0) + deep * 5.0);
+if (giant) fiber = fiber * 0.6 + 0.4 * (0.5 + 0.5 * wsin(a * 71.0 + 3.0 * wsin(a * 13.0) - deep * 11.0 + t));
+vec3 iris = mix(tint.brg * 0.5 + tint * 0.6, tint, smoothstep(0.35, 0.75, deep)) * (0.42 + 0.75 * fiber);
+iris *= smoothstep(1.02, 0.80, deep) * 0.9 + 0.1;
+float kind = giant ? 0.0 : r.z;
+vec2 slit = kind < 0.55 ? vec2(1.0) : kind < 0.8 ? vec2(2.7, 0.72) : vec2(0.75, 2.5);
+float wide = R * (0.34 + 0.14 * r.x + song * (0.30 * band + 0.26 * kick) + 0.16 * alarm - 0.12 * clamp(lamp.g, 0.0, 1.0));
+float pupil = smoothstep(-px, px * 1.5, length(i * slit) - wide);
+iris *= pupil;
+ball = mix(ball, iris * 1.25, smoothstep(R + px, R - px, d));
+color = iris * (0.30 + 0.5 * alarm + song * (0.25 + 0.7 * band + 0.6 * kick)) * smoothstep(R + px, R - px, d);
+} else color = vec3(0.0);
+float lidShadow = smoothstep(0.0, giant ? 0.22 : 0.30, q.y - top) * 0.75 + 0.25;
+wetness = color + ball * glow * 0.92 * lidShadow * (0.35 + 0.65 * n.z);
+vec2 l2 = seen - p;
+vec3 toBug = normalize(vec3(l2, giant ? 420.0 : 130.0));
+toBug.xy = vec2(cs * toBug.x - sn * toBug.y, sn * toBug.x + cs * toBug.y);
+float gloss = max(0.0, dot(n, normalize(toBug + vec3(0.0, 0.0, 1.0))));
+gloss *= gloss; gloss *= gloss; gloss *= gloss; gloss *= gloss; gloss *= gloss;
+wetness += (giant ? gloss * gloss * gloss : gloss * gloss) * vec3(1.0, 0.97, 0.86) * (0.25 + 1.1 * min(1.0, lamp.g));
+}
+color = mix(flesh * glow, wetness, inside);
+}
+if (news.z >= 0.0) {
+float ring = (length(p - news.xy) - 1250.0 * news.z) / 60.0;
+color += (news.w > 1.5 ? vec3(1.0, 0.12, 0.2) : vec3(0.75, 1.0, 0.3)) * exp(-ring * ring) * 0.35 * smoothstep(4.2, 1.2, news.z);
+}
+color = color / (1.0 + 0.25 * max(color.r, max(color.g, color.b)));
+color *= 1.0 + song * 0.35 * kick;
+if (singer) { dark *= 0.25; show *= 0.35 + 0.65 * (1.0 - inside); }
+color = (mix(color, PAPER, dark) + show * (1.0 - 0.45 * dark)) * (1.0 - stops.z);
+fragColor = vec4(color, 1.0) * qt_Opacity;
+}
+"#
+
+const EYES_GLSL: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+float t;
+float bond;
+float energy;
+float song;
+float alarm;
+vec2 off;
+vec2 size;
+vec2 home;
+vec4 low;
+vec4 high;
+vec4 news;
+vec4 shade;
+vec4 stops;
+vec4 waves;
+vec4 strikes;
+vec2 from;
+float lineY;
+float ends;
+float head;
+float kick;
+float snap;
+float turn;
+float loud;
+vec4 sing;
+float lipsTall;
+};
+const float PI = 3.14159265;
+float turns(float x) { return x - 6.2831853 * floor(x * 0.15915494); }
+vec2 turns(vec2 x) { return x - 6.2831853 * floor(x * 0.15915494); }
+float wsin(float x) { return sin(turns(x)); }
+vec2 wsin(vec2 x) { return sin(turns(x)); }
+float wcos(float x) { return cos(turns(x)); }
+uint pcg(uint v) {
+v = v * 747796405u + 2891336453u;
+uint w = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+return (w >> 22u) ^ w;
+}
+uint dice(ivec2 c, int k) { return pcg(uint(c.x + 4096) + pcg(uint(c.y + 4096) + pcg(uint(k)))); }
+vec4 four(uint h) { return vec4(uvec4(h, h >> 8u, h >> 16u, h >> 24u) & 255u) / 255.0; }
+vec2 perch(int i, int k) {
+vec2 h = four(dice(ivec2(i, k), 900)).xy;
+float x = 70.0 + 3150.0 * h.x;
+vec2 wide = vec2(x, mix(x > 1060.0 ? 370.0 : 80.0, 1140.0, h.y));
+vec2 here = home + (h - 0.5) * vec2(min(size.x, 1700.0) * 0.86, 820.0);
+return mix(here, wide, bond);
+}
+vec2 bug(float s, int k) {
+s = s * (0.58 + 0.09 * float(k)) + float(k) * 13.7;
+int i = int(floor(s));
+float f = fract(s), way = smoothstep(0.12, 0.86, f);
+vec2 p = mix(perch(i, k), perch(i + 1, k), way);
+float flight = sin(PI * way);
+p += vec2(wsin(s * 8.3), wcos(s * 6.7)) * 26.0;
+p += vec2(wcos(s * 17.0), wsin(s * 17.0)) * 74.0 * flight;
+p += song * (30.0 * loud + 60.0 * kick) * vec2(wsin(s * 31.0 + float(k) * 2.0), wcos(s * 27.0 + float(k)));
+return p;
+}
+float here(int k) { return k == 0 ? 1.0 : max(song, smoothstep(float(k), float(k) + 0.8, energy * 4.0)); }
+vec3 bugColor(int k) {
+return k == 0 ? vec3(0.86, 1.0, 0.36) : k == 1 ? vec3(1.0, 0.48, 0.36) : k == 2 ? vec3(0.38, 0.92, 1.0) : vec3(1.0, 0.42, 0.86);
+}
+"#
+
+const EYES_VERT: str = r#"out vec2 uv;
+flat out vec4 bugsA;
+flat out vec4 bugsB;
+flat out vec4 there;
+flat out vec4 mood;
+flat out vec4 great;
+void main() {
+uv = qt_MultiTexCoord0;
+gl_Position = qt_Matrix * qt_Vertex;
+bugsA = vec4(bug(t, 0), bug(t, 1));
+bugsB = vec4(bug(t, 2), bug(t, 3));
+there = vec4(here(0), here(1), here(2), here(3));
+float slot = floor(t / 15.0), in_ = t - slot * 15.0;
+float fit = smoothstep(8.2, 9.0, in_) * smoothstep(13.6, 12.8, in_);
+int kind = int(dice(ivec2(int(slot), 3), 77) % 4u);
+mood = vec4(kind == 0 ? fit : 0.0, kind == 1 ? fit : 0.0, kind == 2 ? fit : 0.0, kind == 3 ? fit : 0.0);
+float m = mod(t, 60.0);
+float open = smoothstep(0.9, 1.7, m) * smoothstep(7.4, 6.8, m);
+float blink = 1.0 - smoothstep(0.16, 0.0, abs(m - 4.1)) - smoothstep(0.12, 0.0, abs(m - 4.5));
+great = vec4(open * blink, m, smoothstep(2.6, 2.9, m) * smoothstep(5.9, 5.6, m), smoothstep(0.75, 0.95, m) * smoothstep(7.7, 7.4, m));
+if (t > 3599.4) great.y = 0.9;
+}
+"#
+
+const FISH_FRAG: str = r#"in vec2 skinAt;
+in vec4 normal;
+in vec4 spot;
+flat in float air_;
+in float finned;
+flat in vec4 neon;
+out vec4 fragColor;
+uniform sampler2D grain;
+uniform sampler2D skin;
+void main() {
+vec3 n = normalize(normal.xyz); bool air = air_ > 0.5;
+if (neon.w < 0.0) {
+if (normal.w < 0.0) discard;
+float d_ = dot(n, vec3(0.0, -1.0, 0.1)); if (finned < 0.5 && d_ < 0.0) discard;
+float f_ = abs(d_), g = pow(1.0 - f_, 1.4) * smoothstep(0.0, 0.40, f_);
+fragColor = vec4(neon.rgb * g * 1.5 * -neon.w, 0.0) * qt_Opacity; return;
+}
+vec3 eye = air ? vec3(0.0, -1.0, 0.1) : vec3(0.0, -0.72, 0.69);
+float facing = dot(n, eye);
+if (finned < 0.5 && facing < 0.0) discard;
+if (air && normal.w < 0.0) discard;
+facing = abs(facing); if (finned > 0.5 && dot(n, eye) < 0.0) n = -n;
+vec3 c = texture(skin, skinAt).rgb; c *= c;
+float moon = max(0.0, dot(n, vec3(0.40, -0.30, 0.86))), rim = pow(1.0 - facing, 2.5);
+float down = max(spot.w - HY, 1.0), up = down / sqrt(down * down + F * F), k = 1.0 - up, mirror = k * k; mirror = mirror * mirror * k;
+vec3 light; float a;
+if (air) {
+light = vec3(0.55, 0.66, 0.86) * (0.30 + 1.6 * moon) + hue * 0.16;
+c = c * light * 1.25 + (vec3(0.5, 0.6, 0.75) + hue * 0.5) * (rim * 0.4 + 0.7 * pow(moon, 22.0)); a = 1.0;
+} else {
+vec2 w = spot.xy; float v1 = texture(grain, w * 0.11 + vec2(t * 0.011, -t * 0.007)).r, v2 = texture(grain, w * 0.22 + vec2(-t * 0.016, t * 0.012)).g;
+float thread = max(0.0, 1.0 - abs(v1 + v2 - 1.0) * 4.5); thread *= thread;
+light = vec3(0.30, 0.32, 0.36) * (0.10 + 0.25 * moon) + hue * (0.10 + 0.5 * thread);
+c = c * light + hue * rim * (0.10 + 0.30 * thread);
+c *= 1.0 - 0.45 * smoothstep(1100.0, 1330.0, spot.w);
+a = (1.0 - mirror) * mix(0.85, 0.40, smoothstep(0.3, 1.3, spot.z)) * (1.0 - 0.35 * finned) * (finned > 0.5 ? 1.0 : smoothstep(0.0, 0.30, facing));
+}
+if (neon.w > 0.0) {
+vec3 one = neon.rgb, two = neon.gbr * 0.9 + 0.1, tone = mix(one, two, smoothstep(0.05, 0.60, skinAt.y));
+tone = mix(tone, two.brg, rim * 0.55);
+float scales = dot(texture(skin, skinAt).rgb, vec3(0.3, 0.59, 0.11)), shimmer = 0.75 + 0.35 * sin(t * 9.0 - skinAt.y * 40.0);
+vec3 glowing = c * 0.15 + tone * tone * (0.22 + 0.45 * scales + 0.75 * rim + 0.55 * finned) * shimmer;
+c = mix(c, glowing, neon.w); a = mix(a, max(a, 0.9), neon.w);
+}
+if (air) c *= mix(1.0, 0.5, smoothstep(50.0, 320.0, spot.y));
+c = pow(1.0 - exp(-c * 2.3), vec3(1.0 / 2.2));
+fragColor = vec4(c * a, a) * qt_Opacity;
+}
+"#
+
+const FISH_VERT: str = r#"out vec2 skinAt;
+out vec4 normal;
+out vec4 spot;
+flat out float air_;
+out float finned;
+flat out vec4 neon;
+uniform sampler2D grain;
+uniform sampler2D shape;
+const int WIDE = 17, ROWS = 71, FISH = 24;
+const int LEAPERS = 4;
+const float TURN = 6.2831853;
+float h(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
+const float ROUND = 1.0 / 3600.0;
+float along(float shoal, float s_) { return s_ * 0.78 + 1.9 * sin(s_ * 0.11 + shoal * 2.0) + 0.9 * sin(s_ * 0.29 + shoal); }
+vec2 loop_(float shoal, float d) {
+float a = d / 23.0 + shoal * 3.1;
+return vec2(18.5 * sin(a) + 2.0 * sin(a * 3.0 + shoal), 27.5 + 5.5 * sin(2.0 * a + 0.7 + shoal) + 1.0 * sin(a * 5.0));
+}
+vec3 place(int k, float s) {
+float f = float(k), shoal = float(k % 2), n = float(k / 2);
+float back = 0.6 + 2.8 * h(f + 11.0) + 0.25 * n, side = (h(f + 12.0) - 0.5) * 2.6;
+float d = along(shoal, s) - back;
+vec2 p0 = loop_(shoal, d), p1 = loop_(shoal, d + 0.5), dir = normalize(p1 - p0);
+vec2 calm = p0 + vec2(-dir.y, dir.x) * side + vec2(sin(s * (0.31 + 0.1 * h(f)) + f), cos(s * (0.27 + 0.1 * h(f + 1.0)) + f)) * 0.35;
+float deep = 0.45 + 0.35 * h(f + 13.0) + 0.12 * sin(s * 0.21 + f);
+if (dance <= 0.0) return vec3(calm, deep);
+bool tall = shoal < 0.5;
+vec2 mid = tall ? vec2(-8.8, 17.0) : vec2(6.5, 26.0);
+float r = (tall ? 1.1 : 1.4) + (tall ? 1.9 : 2.6) * h(f + 14.0), w = 0.95 / r * (1.0 + 0.25 * h(f + 15.0));
+float age = rings0.x < 0.0 ? 9.0 : rings0.x, scatter = exp(-age * 3.2) * (1.0 - exp(-age * 30.0)) * song;
+float ang = w * s + TURN * h(f + 16.0);
+r *= 1.0 - 0.22 * low.x; r += (0.6 + 1.2 * h(f + 17.0)) * scatter;
+vec3 mill = vec3(mid + vec2(cos(ang), sin(ang) * 0.85) * r, 0.30 + 0.25 * h(f + 18.0) + 0.10 * sin(ang * 2.0) - 0.12 * low.y);
+return mix(vec3(calm, deep), mill, dance);
+}
+void main() {
+int k = (gl_VertexID / WIDE) / ROWS, shell_ = k >= FISH ? 1 : 0; if (shell_ == 1) k -= LEAPERS;
+int row = (gl_VertexID / WIDE) % ROWS, col = gl_VertexID % WIDE * 2;
+vec3 at3 = vec3(0.0); vec2 L = k >= FISH - LEAPERS ? leapOf(FISH - 1 - k) : vec2(-1.0); float since = L.x;
+bool gone = k >= FISH - LEAPERS ? since < 0.0 || since > 1.6 || (shell_ == 1 && song <= 0.0) : false;
+if (k < FISH - LEAPERS) { at3 = place(k, t); float sx = CX + F * at3.x / at3.y; gone = sx < off.x - 140.0 || sx > off.x + size.x + 140.0; }
+if (gone) { gl_Position = vec4(-3.0, -3.0, 0.0, 1.0); skinAt = vec2(0.0); normal = spot = neon = vec4(0.0); finned = air_ = 0.0; return; }
+vec3 hi = texelFetch(shape, ivec2(col, row), 0).rgb, lo = texelFetch(shape, ivec2(col, row + ROWS), 0).rgb;
+vec3 q = (hi * 255.0 * 256.0 + lo * 255.0) / 65535.0 - 0.5; q.yz *= 0.5;
+vec3 n = texelFetch(shape, ivec2(col, row + 2 * ROWS), 0).rgb * 2.0 - 1.0, v = texelFetch(shape, ivec2(col, row + 3 * ROWS), 0).rgb;
+skinAt = vec2(float(col) / 32.0, (v.r * 255.0 * 256.0 + v.g * 255.0) / 65535.0); finned = v.b;
+bool leaper = k >= FISH - LEAPERS;
+float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = L.x, where = L.y;
+float head, pitch = 0.0, roll, air = 0.0, speed = 1.0, sway = 1.0;
+vec3 next = vec3(0.0);
+if (!leaper) {
+next = place(k, t + 0.2); vec2 go = next.xy - at3.xy; speed = length(go) / 0.2; head = atan(go.y, go.x);
+vec3 prev = place(k, t - 0.2); vec2 was = at3.xy - prev.xy; float turn = was.x * go.y - was.y * go.x; turn /= max(dot(go, go), 1e-4);
+pitch = clamp((at3.z - next.z) * 2.5, -0.4, 0.4);
+roll = clamp(turn * 0.8, -0.6, 0.6) + 0.06 * sin(t * 0.9 + f * 1.7);
+sway = clamp(speed / 0.9, 0.35, 2.2);
+} else {
+float a = age - 0.10, y = leapY(where), way = leapWay(where);
+at3 = vec3((leapX(where) - CX) / F * y + way * 1.6 * a, y, -(-0.30 + 4.2 * a - 4.9 * a * a));
+head = way > 0.0 ? 0.0 : 3.14159; pitch = atan(4.2 - 9.8 * a, 1.6) * 0.95; roll = way * (0.15 + 0.5 * a);
+air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = mix(0.70, 1.10, song);
+sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
+if (age < 0.0 || age > 1.6) long_ = 0.0;
+}
+float back = 0.5 - q.x, beat = leaper ? age * 22.0 : spin(TURN * (1.6 + 1.1 * sway)) + f * 1.7;
+float swing = (0.008 + 0.075 * back * back) * sway;
+float phase = beat - back * 5.6; q.y += swing * sin(phase);
+float slope = swing * 5.6 * cos(phase); n = normalize(vec3(n.x - slope * n.y, n.y + slope * n.x, n.z));
+if (finned > 0.5 && abs(q.y) > 0.045) q.z += 0.012 * sin(spin(5.0) + f);
+float cr = cos(roll), sr = sin(roll), cp = cos(pitch), sp = sin(pitch), ch = cos(head), sh = sin(head);
+q = vec3(q.x, cr * q.y - sr * q.z, sr * q.y + cr * q.z); n = vec3(n.x, cr * n.y - sr * n.z, sr * n.y + cr * n.z);
+q = vec3(cp * q.x - sp * q.z, q.y, sp * q.x + cp * q.z); n = vec3(cp * n.x - sp * n.z, n.y, sp * n.x + cp * n.z);
+q = vec3(ch * q.x - sh * q.y, sh * q.x + ch * q.y, q.z) * long_;
+n = vec3(ch * n.x - sh * n.y, sh * n.x + ch * n.y, n.z);
+if (shell_ == 1) q += n * max(0.05, 2.2 * at3.y / F);
+vec3 w3 = vec3(at3.x + q.x, at3.y + q.y, (air > 0.5 ? -at3.z : -at3.z * 0.72) + q.z);
+vec2 p = vec2(CX + F * w3.x / w3.y, HY + F * (EYE - w3.z) / w3.y);
+if (air > 0.5) { normal = vec4(n, w3.z); spot = vec4(w3.xy, 0.0, p.y); }
+else {
+float depth = at3.z;
+vec2 tip = textureLod(grain, w3.xy * 0.045 + vec2(t * 0.013, t * 0.009), 0.0).rg + textureLod(grain, w3.xy * 0.120 - vec2(t * 0.026, -t * 0.033), 0.0).gr - 1.0;
+p += tip * vec2(6.0, 8.0) * (0.4 + depth) * (F / w3.y) * 0.05;
+normal = vec4(n, -depth); spot = vec4(w3.xy, depth, p.y);
+}
+air_ = air;
+neon = vec4(leapNeon(where), leaper ? song : 0.0) * vec4(1.0, 1.0, 1.0, shell_ == 1 ? -1.0 : 1.0);
+if (long_ == 0.0 || (shell_ == 1 && air < 0.5)) p = vec2(-9.0);
+gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
+}
+"#
+
+const FLAT_FRAG: str = r#"#version 300 es
+precision highp float;
+uniform sampler2D sheet;
+in vec2 at, here;
+flat in vec4 color, kind;
+flat in vec2 size;
+out vec4 seen;
+void main() {
+float a = color.a;
+if (kind.x < 0.5) a *= texture(sheet, at).r;
+else if (kind.x < 1.5) {
+if (kind.y > 0.0) {
+vec2 q = abs(here - size * 0.5) - size * 0.5 + kind.y;
+a *= clamp(0.5 - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0) + kind.y, 0.0, 1.0);
+}
+} else if (kind.x < 2.5) {
+float x = here.x / size.x;
+a *= x < 0.92 ? x / 0.92 : (1.0 - x) / 0.08;
+} else {
+float y = here.y / size.y;
+a *= y < kind.y ? kind.z * y / kind.y : mix(kind.z, kind.w, (y - kind.y) / (1.0 - kind.y));
+}
+seen = vec4(color.rgb * a, a);
+}
+"#
+
+const FLAT_VERT: str = r#"#version 300 es
+layout(location = 0) in vec4 box;
+layout(location = 1) in vec4 from;
+layout(location = 2) in vec4 ink;
+layout(location = 3) in vec4 how;
+uniform vec4 screen;
+out vec2 at, here;
+flat out vec4 color, kind;
+flat out vec2 size;
+void main() {
+vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw;
+at = (from.xy + c * from.zw) / 2048.0;
+here = c * box.zw;
+size = box.zw;
+color = ink;
+kind = how;
+gl_Position = vec4(p.x / screen.x * 2.0 - 1.0, (1.0 - p.y / screen.y * 2.0) * screen.z, 0.0, 1.0);
+}
+"#
+
+const GROUND_FRAG: str = r#"#version 300 es
+precision highp float;
+uniform sampler2D cover;
+uniform float t, fade, warm;
+in vec2 place;
+out vec4 color;
+void main() {
+vec2 far = (place - vec2(420.0, 60.0)) / vec2(1500.0, 1150.0);
+vec3 c = vec3(0.036, 0.029, 0.029) + vec3(0.030, 0.026, 0.024) * exp(-dot(far, far) * 1.6);
+if (fade > 0.0) {
+float a = t * 6.2831853 / 90.0;
+vec2 uv = 0.5 + (place / vec2(3294.0, 1920.0) - 0.5) * 0.80 + 0.045 * vec2(sin(a), cos(a * 2.0)), r = vec2(0.055, 0.094);
+vec3 b = (texture(cover, uv).rgb * 2.0 + texture(cover, uv + r).rgb + texture(cover, uv - r).rgb
++ texture(cover, uv + vec2(r.x, -r.y)).rgb + texture(cover, uv - vec2(r.x, -r.y)).rgb) / 6.0;
+float l = dot(b, vec3(0.3, 0.59, 0.11));
+b = max(vec3(0.0), l + (b - l) * 1.35);
+float most = 0.105 * mix(1.0, 0.55, smoothstep(700.0, 1250.0, place.y));
+c = mix(c, b * most / (0.22 + l) * smoothstep(0.0, 0.25, l + 0.08) + 0.016, fade);
+}
+float d = length((place - vec2(880.0, 540.0)) / vec2(460.0, 470.0));
+if (warm > 0.0 && d < 1.0) {
+d = 1.0 - d * d;
+c += warm * d * d * mix(vec3(0.20, 0.10, 0.06), textureLod(cover, vec2(0.5, 0.45), 0.0).rgb * 0.22 + 0.03, fade);
+}
+float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+color = vec4(c + grain / 255.0, 1.0);
+}
+"#
+
+const GROUND_VERT: str = r#"#version 300 es
+precision highp float;
+uniform vec2 off, size;
+out vec2 place;
+void main() {
+vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+place = off + vec2(p.x + 1.0, 1.0 - p.y) * 0.5 * size;
+gl_Position = vec4(p, 0.0, 1.0);
+}
+"#
+
+const LEAP_VERT: str = r#"out vec2 across;
+flat out vec4 ink;
+float h(float n) { return fract(sin(mod(n, 613.0) * 12.9898 + 4.1) * 43758.5453); }
+void main() {
+int v = gl_VertexID, id = v / 8, row = (v / 2) % 4, set = id / 70;
+vec2 side = vec2(v % 2, row / 2) * 2.0 - 1.0; float open = row == 0 || row == 3 ? 0.0 : 1.0;
+vec2 L = leapOf(set / 2); float age = L.x, where = L.y; bool in_ = set % 2 == 1;
+float y = leapY(where), way = leapWay(where);
+float when = in_ ? 0.95 : 0.12, a = age < 0.0 ? -1.0 : age - when, s = float(id) * 3.7 + floor(where);
+vec2 from = vec2((leapX(where) - CX) / F * y + way * 1.6 * (when - 0.10), y); float unit = F / y;
+float push = (in_ ? 3.0 : 2.2) * (0.35 + 0.75 * h(s)), lean = (h(s + 2.0) - 0.5) * 2.0;
+vec2 go = vec2(lean * 0.9 + way * 0.5, -push), at = vec2(CX + F * from.x / y, HY + F * EYE / y) + unit * (go * a + vec2(0.0, 4.9) * a * a) + vec2(0.0, (h(s + 5.0) - 0.5) * 0.06 * unit) + vec2((h(s + 6.0) - 0.5) * 0.35 * unit, 0.0);
+vec2 d = go + vec2(0.0, 9.8) * a; float fast = length(d); d /= max(fast, 0.01);
+float w = (0.6 + 0.8 * h(s + 3.0)) * unit / 40.0, len = w + unit * fast * 0.013, life = 2.0 * push / 9.8 + 0.06;
+float show = a < 0.0 || a > life ? 0.0 : smoothstep(0.0, 0.04, a) * smoothstep(life, life * 0.7, a) * (0.4 + 0.6 * h(s + 4.0));
+at += (d * side.y * len + vec2(-d.y, d.x) * side.x * w) * (show > 0.0 ? open : 0.0);
+vec3 neon_ = leapNeon(where);
+ink = vec4(mix(vec3(0.60, 0.72, 0.88), neon_ * 1.3, 0.75 * song), show * (1.0 + 0.6 * song));
+across = side; gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
+}
+"#
+
+const LINE_FRAG: str = r#"in vec2 qt_TexCoord0;
+out vec4 fragColor;
+layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+vec2 size;
+float fromX;
+float node;
+float nodeFirst;
+float linked;
+float song;
+float head;
+float pulse;
+float way;
+float near;
+float style;
+float t;
+float kick;
+float snap;
+float voice;
+float loud;
+vec4 low;
+vec4 high;
+vec4 string0;
+vec4 string1;
+vec4 string2;
+vec4 waves;
+vec4 claps;
+vec4 ink;
+vec4 accent;
+vec4 vivid;
+float tint;
+};
+const vec4 PALE = vec4(1.0, 0.965, 0.88, 1.0);
+const vec4 DARK = vec4(0.055, 0.050, 0.048, 1.0);
+const float PI = 3.14159265;
+vec4 light = vec4(0.0);
+void lay(vec4 color, float cover) {
+color *= clamp(cover, 0.0, 1.0) * qt_Opacity;
+light = color + light * (1.0 - color.a);
+}
+float ph(float k) { return mod(t * k, 6.2831853); }
+float hash11(float x) {
+return fract(sin(x * 127.1) * 43758.5453);
+}
+float acousticWave(float wx, float along, float env) {
+float s0 = (string0.x * sin(wx * 0.0042) + string0.y * sin(wx * 0.0084) + string0.z * sin(wx * 0.0126)) * 12.0;
+float s1 = (string1.x * sin(wx * 0.011 + 1.2) + string1.y * sin(wx * 0.017 - 0.7)) * 9.5;
+float s2 = (string2.x * sin(wx * 0.024 + 2.1) + string2.y * sin(wx * 0.032)) * 5.5;
+float bass = (low.x * 0.7 + low.y * 0.9) * sin(wx * 0.0055 - ph(5.2)) * 12.5;
+float mid  = (low.z * 0.7 + low.w * 0.8 + voice * 0.9) * sin(wx * 0.0135 + ph(7.2)) * 8.5;
+float treb = (high.x * 0.5 + high.y * 0.7 + snap * 0.9) * sin(wx * 0.028 - ph(11.5)) * 4.0;
+float kWave = 0.0;
+float dHead = sqrt((wx - fromX - head) * (wx - fromX - head) + 900.0);
+for (int i = 0; i < 2; i++) {
+float age = waves[i];
+if (age >= 0.0 && age < 1.4) {
+float rad = age * 1250.0;
+kWave += sin((dHead - rad) * 0.034) * exp(-(dHead - rad) * (dHead - rad) * 0.00003) * smoothstep(1.4, 0.05, age) * 14.0;
+}
+}
+float anchor = smoothstep(0.0, 0.04, along) * smoothstep(1.0, 0.96, along);
+return 32.0 * tanh((s0 + s1 + s2 + bass + mid + treb + kWave) * anchor * env / 32.0);
+}
+void main() {
+vec2 p = vec2(qt_TexCoord0.x * size.x, (qt_TexCoord0.y - 0.5) * size.y);
+float px = max(fwidth(p.x), 0.75);
+vec4 liveAcc = vec4(mix(accent.rgb, vivid.rgb, vivid.a), 1.0);
+float first = nodeFirst > 0.5 ? node : 0.0;
+float last = nodeFirst > 0.5 ? size.x : node;
+float wx = fromX + p.x;
+float along = clamp((wx - 93.0) / 3117.0, 0.0, 1.0);
+bool inSpan = (p.x >= first && p.x <= last);
+if (style < 0.5) {
+float highY = abs(p.y);
+if (highY > 2.5 && abs(p.x - node) > 24.0 && abs(p.x - (song > 0.5 ? head : pulse)) > 28.0) discard;
+if (highY < 2.0 && inSpan) {
+float locAlong = (p.x - first) / max(last - first, 1.0);
+if (highY < 1.0) lay(linked > 0.5 ? liveAcc * (song > 0.5 ? 0.28 : 0.55) : ink * 0.3 * (nodeFirst > 0.5 ? 1.0 - locAlong : locAlong), 1.0);
+if (song > 0.5 && p.x < head) lay(liveAcc, 1.0);
+float behind = (pulse - p.x) * way;
+if (behind > 0.0 && behind < 420.0) lay(PALE * (1.0 - behind / 420.0), 1.0);
+}
+if (song > 0.5) {
+float d = length(p - vec2(head, 0.0));
+lay(liveAcc * 0.30, exp(-d * d / 130.0));
+lay(PALE, clamp(0.5 - (d - 7.0) / px, 0.0, 1.0));
+}
+if (way != 0.0) lay(PALE, clamp(0.5 - (length(p - vec2(pulse, 0.0)) - 5.0) / px, 0.0, 1.0));
+float d = length(p - vec2(node, 0.0));
+lay(liveAcc * 0.32 * near, clamp(0.5 - (d - 23.0) / px, 0.0, 1.0));
+float r = song > 0.5 ? 5.0 : 9.0;
+vec4 fill = linked > 0.5 ? liveAcc : mix(DARK, ink * 0.5, clamp(0.5 + (d - r + 3.0) / px, 0.0, 1.0));
+lay(fill, clamp(0.5 - (d - r) / px, 0.0, 1.0));
+fragColor = light;
+return;
+}
+bool played = song > 0.5 && p.x <= head;
+float playEnv = song > 0.5 ? (played ? 1.0 : 0.26) : 0.08;
+float yOff = inSpan ? acousticWave(wx, along, playEnv) : 0.0;
+float yOffNext = inSpan ? acousticWave(wx + 2.0, along, playEnv) : 0.0;
+float slope = (yOffNext - yOff) * 0.5, invNorm = inversesqrt(1.0 + slope * slope);
+float headY = song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0;
+if (inSpan) {
+if (style < 1.5) {
+float dLine = abs(p.y - yOff) * invNorm;
+float core = smoothstep(2.6 + 1.4 * kick, 0.6, dLine);
+float glow = exp(-dLine * 0.16) * (played ? 0.55 + 0.55 * loud : 0.16);
+float tickPos = fract(wx / 28.0);
+float isMajor = step(0.8, fract(wx / 140.0));
+float tickH = isMajor > 0.5 ? 8.5 : 4.5;
+float tick = smoothstep(0.08, 0.02, abs(tickPos - 0.5)) * smoothstep(tickH, tickH - 1.5, abs(p.y));
+lay(liveAcc, tick * (played ? 0.52 : 0.16));
+lay(liveAcc, glow);
+lay(mix(liveAcc, PALE, played ? 0.55 + 0.35 * voice : 0.12), core * (played ? 1.0 : 0.38));
+} else if (style < 2.5) {
+float yR = yOff * 1.18 + sin(wx * 0.013 - ph(6.0)) * (3.0 + 7.0 * low.y) * playEnv;
+float yG = yOff;
+float yB = yOff * 0.84 - sin(wx * 0.019 + ph(8.5)) * (3.0 + 7.0 * high.x) * playEnv;
+float dR = abs(p.y - yR) * invNorm, dG = abs(p.y - yG) * invNorm, dB = abs(p.y - yB) * invNorm;
+vec3 c1 = mix(vec3(1.0, 0.32, 0.42), liveAcc.rgb, 0.35 * tint);
+vec3 c2 = mix(vec3(0.32, 0.96, 0.72), liveAcc.rgb, 0.45 * tint);
+vec3 c3 = mix(vec3(0.42, 0.68, 1.00), liveAcc.rgb, 0.35 * tint);
+vec3 spec = c1 * (smoothstep(2.4, 0.5, dR) + exp(-dR * 0.18) * 0.45)
++ c2 * (smoothstep(2.4, 0.5, dG) + exp(-dG * 0.18) * 0.45)
++ c3 * (smoothstep(2.4, 0.5, dB) + exp(-dB * 0.18) * 0.45);
+lay(vec4(spec, clamp(max(spec.r, max(spec.g, spec.b)), 0.0, 1.0)), played ? 1.0 : 0.34);
+} else if (style < 3.5) {
+float ripple = sin(wx * 0.012 - ph(3.8)) * (2.5 + 5.5 * low.y) * playEnv;
+float dy = (p.y - (yOff * 0.78 + ripple)) * invNorm;
+float thickness = (played ? 2.8 + 1.8 * kick + 1.5 * voice : 1.5);
+float body = smoothstep(thickness + 1.4, max(0.2, thickness - 1.0), abs(dy));
+float spec = smoothstep(1.5, 0.2, abs(dy + thickness * 0.25)) * (0.55 + 0.45 * snap);
+float aura = exp(-abs(dy) * 0.13) * (played ? 0.55 + 0.42 * loud : 0.16);
+aura *= smoothstep(93.0, 190.0, wx);
+lay(liveAcc, aura);
+lay(mix(liveAcc, PALE, 0.35), body * (played ? 0.96 : 0.38));
+lay(vec4(1.0), spec * (played ? 0.85 : 0.20));
+} else if (style < 4.5) {
+float tremor = sin(wx * 0.085 - ph(22.0)) * sin(wx * 0.037 + ph(14.0)) * (5.0 + 14.0 * snap + 10.0 * high.y) * playEnv;
+float dy = abs(p.y - clamp(yOff * 1.10 + tremor, -34.0, 34.0)) * invNorm;
+float trace = smoothstep(2.4 + 1.5 * kick, 0.4, dy);
+float heat = exp(-dy * 0.14) * (played ? 0.62 + 0.55 * kick : 0.15);
+lay(liveAcc, heat);
+lay(mix(liveAcc, PALE, clamp(abs(yOff) / 22.0 + 0.25 * voice, 0.0, 1.0)), trace * (played ? 1.0 : 0.36));
+} else {
+float braid = sin(wx * 0.015 - ph(4.2)) * (4.5 + 6.5 * voice + 4.5 * low.z) * playEnv;
+float dA = abs(p.y - (yOff * 0.78 + braid)) * invNorm;
+float dB = abs(p.y - (yOff * 0.78 - braid)) * invNorm;
+float pulseRun = played ? exp(-abs(fract((wx - t * 680.0) / 420.0) - 0.5) * 14.0) * (0.45 + 0.85 * kick) : 0.0;
+vec4 strandA = mix(liveAcc, vec4(0.37, 0.95, 1.0, 1.0), 0.28);
+vec4 strandB = mix(liveAcc, vec4(1.0, 0.35, 0.72, 1.0), 0.35);
+lay(strandA, (smoothstep(2.2, 0.5, dA) + exp(-dA * 0.16) * 0.42) * (played ? 0.95 : 0.32));
+lay(strandB, (smoothstep(2.0, 0.5, dB) + exp(-dB * 0.16) * 0.36) * (played ? 0.88 : 0.24));
+lay(PALE, smoothstep(3.5, 0.5, min(dA, dB)) * pulseRun);
+}
+if (way != 0.0) {
+float behind = (pulse - p.x) * way;
+if (behind > 0.0 && behind < 420.0) {
+lay(PALE, (1.0 - behind / 420.0) * smoothstep(2.5, 0.5, abs(p.y - yOff)) * 0.85);
+}
+float dp = length(p - vec2(pulse, yOff));
+lay(PALE, smoothstep(6.0, 3.0, dp));
+}
+}
+if (song > 0.5 && abs(p.x - head) < 46.0) {
+vec2 hp = p - vec2(head, headY);
+float hd = length(hp);
+lay(liveAcc, exp(-hd * hd / (220.0 + 280.0 * kick)) * (0.52 + 0.52 * voice + 0.45 * kick));
+if (style < 1.5) {
+float ang = atan(hp.y, hp.x) - t * 2.4;
+float r = 9.0 + 2.5 * smoothstep(-0.3, 0.3, cos(ang * 8.0)) + 2.5 * kick;
+lay(liveAcc, smoothstep(r + 1.2, r - 1.0, hd));
+lay(PALE, smoothstep(4.2, 2.2, hd));
+} else if (style < 2.5) {
+float diam = abs(hp.x) + abs(hp.y) - (11.5 + 4.0 * kick);
+lay(PALE, smoothstep(1.4, -1.0, diam));
+lay(liveAcc, smoothstep(2.8, 0.0, abs(diam - 3.5)) * 0.80);
+} else if (style < 3.5) {
+float r = 9.5 + 3.2 * kick;
+lay(mix(liveAcc, PALE, 0.50), smoothstep(r + 1.2, r - 1.2, hd));
+lay(vec4(1.0), smoothstep(4.0, 1.0, length(hp + vec2(2.6, 2.6))));
+} else if (style < 4.5) {
+float ring = smoothstep(2.2, 0.0, abs(hd - (13.0 + 5.0 * kick)));
+lay(liveAcc, ring * 0.92);
+lay(PALE, smoothstep(6.5 + 2.5 * kick, 3.0, hd));
+} else {
+float ring = smoothstep(2.2, 0.0, abs(hd - (12.5 + 5.5 * voice)));
+lay(liveAcc, ring * 0.92);
+lay(PALE, smoothstep(7.0 + 3.0 * kick, 2.5, hd));
+}
+}
+float dNode = length(p - vec2(node, 0.0));
+lay(liveAcc * 0.35 * near, clamp(0.5 - (dNode - 23.0) / px, 0.0, 1.0));
+float nr = song > 0.5 ? 5.5 : 8.5;
+vec4 nFill = linked > 0.5 ? liveAcc : mix(DARK, ink * 0.5, clamp(0.5 + (dNode - nr + 3.0) / px, 0.0, 1.0));
+lay(nFill, clamp(0.5 - (dNode - nr) / px, 0.0, 1.0));
+fragColor = light;
+}
+"#
+
+const PORTAL_FRAG: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+#ifdef TURN
+float t;
+float open;
+float k;
+#endif
+};
+in vec2 qt_TexCoord0;
+out vec4 fragColor;
+uniform sampler2D scene;
+#ifdef TURN
+uniform sampler2D plain;
+#endif
+vec3 point(vec2 p) { return textureLod(scene, (floor(p) + 0.5) / GRID, 0.0).rgb; }
+void main() {
+vec2 p = qt_TexCoord0 * GRID, local = fract(p);
+vec3 col = point(p);
+float seam = max(step(local.x, 0.17), step(local.y, 0.17));
+vec3 near = textureLod(scene, qt_TexCoord0, 1.6).rgb, wide = textureLod(scene, qt_TexCoord0, 3.4).rgb;
+vec3 spill = max(near - 0.42, 0.0) * 0.34 + max(wide - 0.18, 0.0) * 0.46;
+float upper = 1.0 - 0.75 * smoothstep(GROUND + 2.0, GROUND + 14.0, p.y);
+col = col * (1.0 - 0.13 * seam * upper) + spill * upper;
+#ifdef TURN
+vec2 r = floor(p / 3.0) * 3.0 + 1.5 - GATE;
+float d = length(r * vec2(1.0, 0.86)) / 240.0;
+float e = k * 1.35 - d - 0.05 * noise1(atan(r.y, r.x) * 6.0 + t);
+if (e < 0.0) {
+float level = max(open * smoothstep(0.42, 0.05, d) * 0.8, k > 0.0 ? smoothstep(-0.42, 0.0, e) : 0.0);
+float many = level < 0.06 ? 0.0 : level < 0.34 ? 1.0 : level < 0.68 ? 2.0 : 4.0;
+vec2 q = p;
+if (many > 0.0) {
+float slip = step(0.80, hash2(vec2(floor(p.y / (2.0 * many)), floor(t * 9.0)))) * level;
+q = (floor(p / many) + 0.5) * many + vec2(floor(slip * (hash1(floor(p.y / (2.0 * many)) + floor(t * 9.0)) - 0.5) * 26.0), 0.0);
+q += normalize(q - GATE) * floor(level * level * 16.0 * hash2(floor(p / many) + floor(t * 12.0)));
+}
+vec3 old = textureLod(plain, vec2(0.0, 1.0) + vec2(1.0, -1.0) * clamp(q / GRID, 0.0, 1.0), 0.0).rgb;
+if (many > 0.0) {
+float n = 6.0;
+old = mix(old, floor(old * n + bayer(floor(p))) / n, min(1.0, level * 2.0)) * (1.0 + 0.5 * level);
+old += vec3(.30, .16, .55) * level * level * 0.6;
+}
+vec4 light = textureLod(scene, (floor(p) + 0.5) / GRID, 0.0);
+col = mix(old, light.rgb, clamp(light.a, 0.0, 1.0)) + spill * smoothstep(0.42, 0.1, d) * min(open, 1.0) * 0.8;
+if (k > 0.0 && e > -0.035) col = mix(col, vec3(.35, .92, 1.0), step(bayer(floor(p)), 1.0 + e / 0.035));
+} else {
+float many = e < 0.07 ? 5.0 : e < 0.16 ? 3.0 : e < 0.26 ? 2.0 : 1.0;
+if (many > 1.0) col = point((floor(p / many) + 0.5) * many) * 1.25 + 0.05;
+if (e < 0.05) col = mix(col, e < 0.018 ? vec3(1.0) : vec3(1.0, .42, .90), step(bayer(floor(p)), 1.0 - e / 0.05));
+}
+#endif
+fragColor = vec4(col, 1.0) * qt_Opacity;
+}
+"#
+
+const PRISM_FRAG: str = r#"in vec2 qt_TexCoord0;
+out vec4 fragColor;
+float sdEquilateralTriangle(vec2 p, float r) {
+const float k = 1.7320508;
+p.x = abs(p.x) - r;
+p.y = p.y + r / k;
+if (p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
+p.x -= clamp(p.x, -2.0 * r, 0.0);
+return -length(p) * sign(p.y);
+}
+vec3 spectrumColor(float u) {
+vec3 c = 0.55 + 0.45 * cos(TAU * (u * 0.82 + vec3(0.00, 0.14, 0.34)));
+return pow(max(c, 0.0), vec3(1.15));
+}
+void main() {
+vec2 p = off + qt_TexCoord0 * size;
+vec3 col = vec3(0.016, 0.018, 0.026) + sampleCoverGlow(p);
+vec3 artTint = sampleCoverTint(p);
+vec2 bench = abs(fract(p / 160.0 - 0.5) - 0.5) / fwidth(p / 160.0);
+float ret = 1.0 - min(min(bench.x, bench.y), 1.0);
+col += vec3(0.08, 0.11, 0.18) * ret * 0.10;
+vec2 prismC = vec2(1070.0, 740.0);
+float prismTilt = 0.06 * sin(t * 0.45) + 0.14 * claps.x + 0.08 * drum.x;
+float beamX = 820.0;
+float inShaft = smoothstep(prismC.y + 40.0, prismC.y - 30.0, p.y);
+float dxBeam = abs(p.x - beamX);
+float beamCore = smoothstep(10.0 + 7.0 * kick, 0.0, dxBeam) * inShaft;
+float beamHalo = exp(-dxBeam * 0.018) * (0.28 + 0.42 * loud + 0.65 * kick) * inShaft;
+float scanY = mod(t * (260.0 + 280.0 * energy), prismC.y);
+float scanPulse = exp(-abs(p.y - scanY) * 0.016) * exp(-dxBeam * 0.012) * (0.25 + 0.85 * energy);
+vec3 beamCol = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.35, 0.28), alarm * 0.75);
+col += beamCol * (beamCore * 1.35 + beamHalo * 0.65 + scanPulse * 0.75);
+for (int i = 0; i < 2; i++) {
+vec2 lc = vec2(beamX, i == 0 ? 310.0 : 520.0);
+vec2 lq = (p - lc) * vec2(1.0, 3.2);
+float lr = length(lq);
+float lensRim = smoothstep(5.5, 0.0, abs(lr - 105.0));
+float lensBody = smoothstep(105.0, 95.0, lr);
+col += vec3(0.45, 0.78, 1.0) * (lensRim * (0.55 + 0.55 * snap) + lensBody * 0.07);
+}
+float dEntry = sdSegment(p, vec2(beamX, prismC.y), prismC);
+col += beamCol * (smoothstep(12.0 + 8.0 * kick, 0.0, dEntry) * 1.2 + exp(-dEntry * 0.022) * (0.35 + 0.5 * kick));
+float dMir = sdSegment(p, vec2(beamX - 42.0, prismC.y - 42.0), vec2(beamX + 42.0, prismC.y + 42.0));
+col += vec3(0.72, 0.88, 1.0) * smoothstep(6.0, 1.0, dMir) * 0.95;
+vec2 fp = p - prismC;
+if (fp.x > -40.0) {
+float dist = length(fp);
+float ang = atan(fp.y, fp.x) - prismTilt * 0.45;
+float spread = 0.46 + 0.16 * song + 0.12 * kick;
+float u = (ang / spread) * 0.5 + 0.5;
+vec3 fan = vec3(0.0);
+for (int i = 0; i < 8; i++) {
+float fi = (float(i) + 0.5) / 8.0;
+float rayAng = (fi - 0.5) * spread * 1.75;
+float lyricPart = sung * 0.09 * sign(fi - 0.5) * smoothstep(120.0, 900.0, fp.x);
+float da = abs(ang - (rayAng + lyricPart));
+float b = band(i);
+float width = 0.011 + 0.014 * b + 0.008 * kick;
+float rayCore = exp(-pow(da / width, 2.0));
+float rayMist = exp(-da * 14.0) * 0.28;
+float caustic = 0.78 + 0.22 * sin(dist * 0.018 - t * (3.2 + float(i) * 0.45) + float(i));
+float pulse = 0.0;
+for (int w = 0; w < 2; w++) {
+if (waves[w] >= 0.0 && waves[w] < 1.8) {
+pulse += exp(-abs(dist - waves[w] * 1450.0) * 0.008) * smoothstep(1.8, 0.1, waves[w]);
+}
+}
+vec3 rc = mix(spectrumColor(fi), spectrumColor(fi) * artTint * 1.25, 0.35 * tint);
+rc = mix(rc, vec3(1.0, 0.22, 0.16), alarm * 0.78);
+float env = smoothstep(-20.0, 120.0, fp.x) * (0.42 + 1.15 * b + 0.55 * voice + 0.75 * pulse);
+fan += rc * (rayCore * 0.85 + rayMist) * caustic * env;
+}
+float nCaustic = vnoise(vec2(dist * 0.004 - t * 0.35, ang * 9.0));
+float envFan = smoothstep(-20.0, 140.0, fp.x) * smoothstep(0.62, 0.15, abs(ang));
+col += fan + spectrumColor(clamp(u, 0.0, 1.0)) * nCaustic * envFan * (0.09 + 0.16 * snap);
+}
+vec2 pq = rot2(prismTilt - 0.523598) * (p - prismC);
+float dPrism = sdEquilateralTriangle(pq, 215.0);
+float inside = smoothstep(2.0, -4.0, dPrism);
+float edge = smoothstep(7.0, 0.0, abs(dPrism));
+float innerFacet = smoothstep(5.0, 0.0, abs(dPrism + 28.0)) * inside;
+if (inside > 0.001) {
+vec3 glass = mix(vec3(0.08, 0.12, 0.20), vec3(0.26, 0.34, 0.48), smoothstep(0.0, 1.0, (pq.x + 180.0) / 360.0));
+float disp = smoothstep(-140.0, 140.0, p.x - prismC.x);
+vec3 innerSpec = mix(vec3(0.95, 0.98, 1.0), spectrumColor(fract(0.5 + (p.y - prismC.y) / 360.0)), disp);
+col = mix(col, glass + innerSpec * (0.28 + 0.35 * loud + 0.4 * kick), inside * 0.86);
+}
+col += vec3(0.82, 0.92, 1.0) * (edge * (0.85 + 0.5 * snap) + innerFacet * 0.45);
+col = mix(vec3(0.012, 0.014, 0.020), col, textVeil(p));
+col += dither(gl_FragCoord.xy);
+fragColor = vec4(col, 1.0) * qt_Opacity;
+}
+"#
+
+const RIBBON_FRAG: str = r#"#version 300 es
+precision highp float;
+precision highp int;
+uniform float song, head, power, dim;
+uniform sampler2D yarn;
+in vec3 place;
+flat in int lane;
+in vec4 shape, slope, way, fall;
+flat in vec3 front, back;
+out vec4 color;
+const vec3 LAMP = vec3(-0.470, -0.590, 0.656), HALF = vec3(-0.258, -0.324, 0.910);
+const vec3 SKY = vec3(0.800, 0.180, 0.572), HALF2 = vec3(0.451, 0.102, 0.887);
+vec3 cloth(float s, float c, float n, float hollow, float fine) {
+float thick = shape.x, bow = hollow * (1.0 - s * s);
+float x = s * c - bow * n, z = s * n + bow * c;
+vec3 run = normalize(vec3(way.xy + way.zw * (slope.z - thick * z * slope.x), slope.y + thick * x * slope.x));
+vec3 over = vec3(way.zw * (c + 2.0 * hollow * s * n), n - 2.0 * hollow * s * c);
+vec3 up = normalize(cross(run, over));
+bool face = up.z * (way.x * way.w - way.y * way.z) > 0.0;
+if (up.z < 0.0) up = -up;
+bool shows = c + 2.0 * hollow * s * n > 0.0;
+vec3 dye = shows ? front : back;
+float thread = s * thick * 0.95 / slope.w;
+float rough = (texture(yarn, vec2(place.y / 5760.0, (thread + float(lane) * 23.0) / 64.0)).r - 0.5) * fine;
+vec3 weft = normalize(over);
+up = normalize(up + weft * rough * 0.16);
+float lit = dot(up, LAMP), cool = dot(up, SKY), facing = max(up.z, 0.0);
+float day = clamp(lit * 0.72 + 0.28, 0.0, 1.0); day *= day;
+vec3 c3 = dye * (0.022 + 0.44 * day + 0.10 * max(0.0, cool) * vec3(0.7, 0.85, 1.25));
+float lies = dot(run, HALF), a = max(0.0, 1.0 - lies * lies), open_ = smoothstep(0.35, 0.95, dot(up, HALF));
+a *= a; a *= a; a *= a; a *= a;
+float b = a * a; b *= b;
+float lies2 = dot(run, HALF2), e = max(0.0, 1.0 - lies2 * lies2); e *= e; e *= e; e *= e; e *= smoothstep(0.55, 1.0, dot(up, HALF2));
+float gloss = max(0.0, dot(up, HALF)); gloss *= gloss; gloss *= gloss; gloss *= gloss; gloss *= gloss;
+c3 += (dye * 0.85 + 0.018) * 1.25 * a * open_ * (1.0 + 1.1 * rough);
+c3 += (dye * 0.55 + 0.16) * 0.50 * b * gloss * (1.0 + 2.2 * rough);
+c3 += (dye * 0.70 + vec3(0.012, 0.018, 0.034)) * 0.20 * e;
+c3 += dye * dye * 0.30 * max(0.0, -dot(up, LAMP) + 0.15);
+float rim = 1.0 - facing; rim *= rim * rim;
+c3 += (dye + 0.02) * 0.22 * rim;
+c3 *= 1.0 - (shows ? 0.0 : 0.30 * (1.0 - s * s));
+float border = smoothstep(3.6, 2.4, thick * (1.0 - abs(s))) * fine;
+c3 *= 1.0 - 0.22 * border;
+return c3;
+}
+void main() {
+float thick = shape.x, c = shape.y, n = shape.z, hollow = shape.w, unit = 1.0 / sqrt(c * c + n * n);
+c *= unit; n *= unit;
+float x = place.x / thick, one = fwidth(place.x) / thick;
+float A = hollow * n, turn = -c / (2.0 * A + (A < 0.0 ? -1e-5 : 1e-5)), from = -abs(c), to = abs(c);
+if (abs(turn) < 1.0) { float far = -A - c * c / (4.0 * A + (A < 0.0 ? -1e-5 : 1e-5)); from = min(from, far); to = max(to, far); }
+float outside = max(from - x, x - to), body = clamp(0.5 - outside / one, 0.0, 1.0);
+float under = (max(from - x + fall.x / thick, x - fall.x / thick - to)) * thick;
+float shadow = 0.72 * smoothstep(fall.y * 1.8, -fall.y * 0.9, under);
+shadow = max(shadow, 0.34 * smoothstep(9.0, 0.0, outside * thick));
+if (body <= 0.0) {
+if (shadow <= 0.003) discard;
+color = vec4(0.0, 0.0, 0.0, shadow);
+return;
+}
+x = clamp(x, from, to);
+float C = -A - x, q = -0.5 * (c + (c < 0.0 ? -1.0 : 1.0) * sqrt(max(0.0, c * c - 4.0 * A * C)));
+float s1 = C / (abs(q) < 1e-5 ? 1e-5 : q), s2 = abs(A) < 1e-4 ? 9.0 : q / A;
+float z1 = s1 * n + hollow * (1.0 - s1 * s1) * c, z2 = s2 * n + hollow * (1.0 - s2 * s2) * c;
+bool in1 = abs(s1) <= 1.0 + one, in2 = abs(s2) <= 1.0 + one;
+float s = in1 && (!in2 || z1 >= z2) ? s1 : in2 ? s2 : s1, other = s == s1 ? s2 : s1;
+float fine = clamp(1.6 - one * thick * 0.9 / max(0.15, abs(c)), 0.0, 1.0);
+vec3 seen = cloth(clamp(s, -1.0, 1.0), c, n, hollow, fine);
+if (in1 && in2) {
+float edge = clamp((1.0 - abs(s)) * max(0.05, abs(c + 2.0 * hollow * s * n)) / one + 0.5, 0.0, 1.0);
+if (edge < 1.0) seen = mix(cloth(clamp(other, -1.0, 1.0), c, n, hollow, fine) * 0.55, seen, edge);
+}
+seen *= mix(1.0, 0.30, (1.0 - fall.w) * song);
+seen += seen * fall.z * 3.6 + (shape.y > 0.0 ? front : back) * fall.z * 0.34;
+float here = abs(place.y - head) * place.z;
+if (here < 160.0) seen += song * vec3(1.0, 0.92, 0.78) * (0.9 * smoothstep(4.5, 1.5, here) + 0.16 * exp(-here / 30.0) * fall.w);
+seen *= power;
+seen = seen * (1.0 + seen * 0.03) / (1.0 + seen);
+seen = sqrt(seen);
+float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+seen += grain / 255.0;
+color = vec4(seen * body, max(body, shadow)) * dim;
+}
+"#
+
+const RIBBON_VERT: str = r#"#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D cloth;
+uniform sampler2D cover;
+uniform vec2 off, size, span;
+uniform float t, open, song, head, tint, alarm;
+uniform float loud[8];
+uniform int rows;
+out vec3 place;
+flat out int lane;
+out vec4 shape;
+out vec4 slope;
+out vec4 way;
+out vec4 fall;
+flat out vec3 front, back;
+const float PI = 3.14159265, NEAR = 40.0, PITCH = 70.0, ARM = 320.0;
+const vec2 HUB = vec2(1107.0, 310.0);
+vec3 light(vec3 c) { return c * c; }
+vec3 silk(int i) {
+vec3 c = i < 4 ? (i < 2 ? (i == 0 ? vec3(0.95, 0.90, 0.80) : vec3(0.97, 0.73, 0.27)) : (i == 2 ? vec3(0.95, 0.47, 0.17) : vec3(0.88, 0.23, 0.15)))
+: (i < 6 ? (i == 4 ? vec3(0.70, 0.11, 0.29) : vec3(0.43, 0.14, 0.47)) : (i == 6 ? vec3(0.16, 0.24, 0.63) : vec3(0.05, 0.52, 0.57)));
+if (tint > 0.0) {
+const vec3 EYE = vec3(0.3, 0.59, 0.11);
+vec3 a = textureLod(cover, vec2(0.08 + 0.12 * float(i), i % 2 == 0 ? 0.3 : 0.68), 0.0).rgb;
+float l = dot(a, EYE), rich = max(a.r, max(a.g, a.b)) - min(a.r, min(a.g, a.b));
+a = max(vec3(0.0), l + (a - l) * 1.9);
+a *= (0.06 + dot(c, EYE)) / max(0.05, dot(a, EYE));
+a = mix(a, vec3(1.0, 0.95, 0.86) * dot(a, EYE), 0.45 * smoothstep(0.45, 0.85, dot(a, EYE)));
+c = mix(c, min(a, vec3(1.0)), tint * 0.68 * smoothstep(0.03, 0.14, rich));
+float top = max(c.r, max(c.g, c.b)), pale = min(c.r, min(c.g, c.b)), want = (i == 0 ? 0.25 : 0.62) * top;
+c = mix(c, top - (top - c) * want / max(0.02, top - pale), tint * step(top - pale, want));
+}
+return light(mix(c, i % 2 == 0 ? vec3(1.0, 0.36, 0.22) : vec3(0.62, 0.07, 0.09), alarm * 0.85));
+}
+float ease(float f) { return f * f * f * (f * (f * 6.0 - 15.0) + 10.0); }
+void main() {
+lane = gl_InstanceID;
+int i = gl_VertexID / 2;
+float l = float(lane), hand = gl_VertexID % 2 == 0 ? -1.0 : 1.0;
+float u = mix(span.x, span.y, float(i) / float(rows - 1));
+float x = clamp((u + 60.0) / 20.0, 1.0, 157.0), f = fract(x);
+int n = int(x);
+float g = 1.0 - f, f2 = f * f, g2 = g * g;
+vec4 w = vec4(g2 * g, 4.0 - 3.0 * f2 * (1.0 + g), 4.0 - 3.0 * g2 * (1.0 + f), f2 * f) / 6.0;
+vec4 d = vec4(-g2, f * (3.0 * f - 4.0), g * (4.0 - 3.0 * g), f2) / 40.0;
+vec4 a = texelFetch(cloth, ivec2(lane, n - 1), 0), b = texelFetch(cloth, ivec2(lane, n), 0);
+vec4 c = texelFetch(cloth, ivec2(lane, n + 1), 0), e = texelFetch(cloth, ivec2(lane, n + 2), 0);
+vec4 now = a * w.x + b * w.y + c * w.z + e * w.w, lean = a * d.x + b * d.y + c * d.z + e * d.w;
+float apart = smoothstep(0.0, 1.0, (u - 815.0) / 430.0), wide = open * apart, pitch = mix(PITCH, 42.0, wide);
+float r = mix(NEAR + PITCH * (l + 0.5), lane < 4 ? 30.0 + 42.0 * l : 590.0 + 42.0 * (l - 4.0), wide) + now.x;
+float q = t * 240.0 / 3600.0 - u / 3400.0 - l * 0.052 - 0.03 * sin(l * 2.4 + 1.0), part = min(1.0, fract(q) * 3.4);
+float turned = PI * (floor(q) + ease(part)) + now.z;
+float turning = (part < 1.0 ? -PI * 30.0 * part * part * (1.0 - part) * (1.0 - part) * 3.4 / 3400.0 : 0.0) + lean.z;
+float nearer = 1.0 + 0.62 * now.y / (260.0 + abs(now.y));
+float thick = pitch * mix(0.435, lane > 4 ? 0.41 : lane < 2 ? 0.34 : 0.385, song) * nearer * (1.0 + 0.05 * loud[lane] * song);
+thick = min(thick, r * 0.72);
+if (lane == 7) thick = min(thick, mix(54.0, 30.0, wide));
+float angle = clamp((u - HUB.y) / ARM, 0.0, PI * 0.5);
+vec2 along = vec2(sin(angle), cos(angle)), out_ = vec2(-along.y, along.x);
+vec2 p = HUB + out_ * r + along * (u < HUB.y ? u - HUB.y : u - HUB.y - angle * ARM);
+float height = 11.0 + max(0.0, now.y + 26.0) * 0.20;
+float sideways = dot(vec2(0.52, 0.85), out_) * height, soft = 5.0 + height * 0.70;
+float hollow = 0.23 + 0.07 * sin(l * 1.7 + u * 0.0021);
+float reach = thick * (abs(cos(turned)) + hollow * abs(sin(turned))) + max(9.0, hand * sideways + soft * 1.8);
+p += out_ * hand * reach;
+lane = gl_InstanceID;
+place = vec3(hand * reach, u, angle > 0.0 && angle < PI * 0.5 ? r / ARM : 1.0);
+shape = vec4(thick, cos(turned), sin(turned), hollow);
+slope = vec4(turning, lean.y, lean.x, nearer);
+way = vec4(along, out_);
+fall = vec4(sideways, soft, now.w, song > 0.0 ? smoothstep(6.0, -6.0, u - head) : 1.0);
+front = silk(lane);
+back = silk(7 - lane);
+vec2 at = (p - off) / size * 2.0 - 1.0;
+gl_Position = vec4(at.x, -at.y, 0.0, 1.0);
+}
+"#
+
+const SCENE_GLSL: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+float t;
+float song;
+float sung;
+float voice;
+float kick;
+float snap;
+float level;
+vec4 box;
+vec4 board;
+vec4 low;
+vec4 high;
+vec4 drum;
+vec4 rings0;
+vec4 rings1;
+vec4 leaps;
+vec4 leaps2;
+vec3 hue; float skyLeft;
+vec3 hue2; float skyRight;
+vec3 clear; float bass;
+vec3 core; float more;
+vec3 tops; float most;
+vec3 airy; float push;
+vec3 between; float lathers;
+vec4 deep;
+vec4 glints;
+vec4 veils;
+vec4 hazeLeft, hazeRight;
+vec4 landLeft, landRight, landLake;
+vec4 wet;
+vec4 drops0;
+vec4 drops1;
+vec4 drops2;
+vec4 area;
+vec2 off;
+vec2 size;
+float loud;
+float energy;
+float dance;
+};
+float spin(float k) { return mod(t * k, 6.2831853); }
+const float EYE = 6.0, F = 2146.0, CX = 1647.0, HY = 880.0;
+float bandAt(float x) {
+float f = clamp(x, 0.0, 1.0) * 7.0, i = floor(f), g = f - i; g = g * g * (3.0 - 2.0 * g);
+int a = int(i), b = min(a + 1, 7);
+return mix(a < 4 ? low[a] : high[a - 4], b < 4 ? low[b] : high[b - 4], g);
+}
+vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
+const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0);
+float leapX(float where) { return floor(where); }
+float leapY(float where) { return fract(where) * 400.0; }
+vec2 leapOf(int i) { return i == 0 ? leaps.xy : i == 1 ? leaps.zw : i == 2 ? leaps2.xy : leaps2.zw; }
+vec3 leapNeon(float where) {
+float h = fract(where * 0.6180339 + 0.37);
+vec3 c = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+return mix(c, vec3(1.0), 0.12);
+}
+float leapWay(float where) { return fract(sin(floor(where) * 12.9898 + 4.1) * 43758.5453) > 0.5 ? 1.0 : -1.0; }
+const vec2 PLUNGE = vec2(-147.0, 250.0);
+"#
+
+const SCENE_VERT: str = r#"out vec2 at;
+out vec3 sheet0, sheet1, sheet2, sheet3, sheet4;
+out float air;
+out vec2 swell;
+vec2 swells(vec2 p) {
+float down = max(p.y - HY, 0.5), dist = EYE * F / down, foot = dist * dist / (F * EYE);
+vec2 q = vec2((p.x - CX) / F * dist, dist) - PLUNGE; float r = length(q) + 0.1, n = 0.0;
+n += 0.016 * exp(-r / 60.0) * sin(r * 0.62 - spin(3.4)) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - spin(2.0)) * smoothstep(9.0, 3.0, foot);
+return q / r * n;
+}
+void main() {
+float row = qt_MultiTexCoord0.y, y = mix(area.y, area.w, area.y < HY ? row : row * row * (1.5 - 0.5 * row));
+vec2 span = area.xz;
+float l0 = span.x - CX, r0 = span.y - CX;
+float u = CX + mix(min(l0 * 1.12, l0 * 0.92), max(r0 * 1.12, r0 * 0.92), qt_MultiTexCoord0.x);
+at = vec2(CX + (u - CX) * ((y > HY ? 2.0 * HY - y : y) + 5200.0) / 5600.0, y);
+swell = y < HY ? vec2(0.0) : swells(at);
+vec3 sheets[5]; curtains(u, sheets, air); sheet0 = sheets[0]; sheet1 = sheets[1]; sheet2 = sheets[2]; sheet3 = sheets[3]; sheet4 = sheets[4];
+gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
+}
+"#
+
+const SPLASH_GLSL: str = r#"const int SPLASHES = 64;
+const vec4 SPLASH[64] = vec4[64](
+vec4(293.5, 932.0, 247.9, 0.40),
+vec4(340.9, 931.0, 252.7, 0.60),
+vec4(191.7, 933.1, 242.6, 0.28),
+vec4(402.3, 592.3, 353.1, 1.60),
+vec4(269.1, 827.5, 303.7, 1.60),
+vec4(221.2, 933.4, 241.3, 0.29),
+vec4(214.7, 933.2, 241.8, 0.32),
+vec4(398.5, 815.7, 322.8, 1.51),
+vec4(362.8, 930.6, 254.5, 0.47),
+vec4(269.6, 607.5, 336.9, 1.60),
+vec4(286.3, 932.1, 247.2, 0.42),
+vec4(245.8, 607.0, 333.5, 1.60),
+vec4(443.7, 929.5, 260.3, 0.39),
+vec4(180.1, 933.3, 241.5, 0.32),
+vec4(258.8, 932.7, 244.5, 0.35),
+vec4(360.3, 930.7, 254.2, 0.49),
+vec4(248.1, 932.8, 243.9, 0.32),
+vec4(361.6, 930.6, 254.4, 0.47),
+vec4(286.0, 291.6, 415.9, 0.55),
+vec4(359.0, 819.2, 317.3, 1.60),
+vec4(212.1, 910.4, 256.6, 0.46),
+vec4(297.0, 931.9, 248.3, 0.44),
+vec4(276.7, 816.2, 311.4, 1.56),
+vec4(235.1, 811.8, 310.1, 1.60),
+vec4(248.1, 611.6, 331.6, 1.60),
+vec4(350.7, 605.6, 345.8, 1.60),
+vec4(241.3, 604.9, 335.0, 1.60),
+vec4(312.7, 931.4, 250.6, 0.38),
+vec4(330.8, 931.2, 251.4, 0.61),
+vec4(212.5, 909.9, 257.1, 0.39),
+vec4(282.8, 600.2, 341.7, 1.60),
+vec4(233.4, 808.9, 311.6, 1.60),
+vec4(361.1, 930.6, 254.4, 0.46),
+vec4(356.2, 821.0, 313.9, 1.60),
+vec4(330.3, 931.3, 251.2, 0.59),
+vec4(313.2, 931.4, 250.7, 0.37),
+vec4(284.3, 609.0, 337.0, 1.60),
+vec4(293.5, 816.2, 312.8, 1.56),
+vec4(361.7, 930.6, 254.4, 0.46),
+vec4(456.4, 929.3, 261.2, 0.45),
+vec4(322.6, 931.3, 250.8, 0.58),
+vec4(256.4, 932.7, 244.4, 0.37),
+vec4(385.3, 842.7, 298.3, 0.42),
+vec4(362.6, 930.6, 254.5, 0.45),
+vec4(345.8, 930.8, 253.3, 0.55),
+vec4(306.4, 811.3, 316.4, 1.60),
+vec4(328.1, 931.5, 249.8, 0.59),
+vec4(274.2, 932.3, 246.0, 0.34),
+vec4(396.4, 929.7, 259.1, 0.72),
+vec4(349.8, 930.8, 253.4, 0.52),
+vec4(366.7, 930.5, 254.9, 0.44),
+vec4(336.2, 603.1, 345.7, 1.60),
+vec4(225.6, 933.9, 239.0, 0.41),
+vec4(522.3, 929.5, 259.9, 0.38),
+vec4(265.6, 932.5, 245.1, 0.36),
+vec4(345.5, 930.8, 253.4, 0.57),
+vec4(365.0, 930.5, 254.7, 0.46),
+vec4(344.0, 930.8, 253.2, 0.54),
+vec4(347.6, 930.8, 253.4, 0.54),
+vec4(276.2, 932.3, 246.3, 0.35),
+vec4(268.5, 932.5, 245.4, 0.33),
+vec4(357.3, 930.7, 254.0, 0.49),
+vec4(342.8, 930.9, 253.0, 0.59),
+vec4(242.4, 933.1, 242.6, 0.25));
+"#
+
+const SPRAY_FRAG: str = r#"in vec2 across;
+flat in vec4 ink;
+out vec4 fragColor;
+void main() {
+float a = max(0.0, 1.0 - dot(across, across)) * ink.a;
+fragColor = vec4(ink.rgb * a, a * 0.35);
+}
+"#
+
+const SPRAY_VERT: str = r#"out vec2 across;
+flat out vec4 ink;
+float h(float n) { return fract(sin(mod(n, 613.0) * 12.9898 + 4.1) * 43758.5453); }
+void main() {
+int v = gl_VertexID, id = v / 8, row = (v / 2) % 4;
+vec2 side = vec2(v % 2, row / 2) * 2.0 - 1.0;
+float open = row == 0 || row == 3 ? 0.0 : 1.0;
+float k = float(id), life = 0.75 + 0.75 * h(k), age, show, turn;
+bool thrown = id >= 420;
+if (!thrown) {
+float run = t / life + h(k + 7.0); turn = floor(run); age = fract(run) * life;
+show = 0.55 + song * 0.5 * low.x;
+} else {
+int b = (id - 420) / 90; age = b < 4 ? rings0[b] : -1.0; life = 1.15; turn = 3.0;
+show = song * 1.1;
+}
+float s = k * 3.7 + mod(turn, 97.0) * 11.3;
+vec4 from = SPLASH[int(h(s) * float(SPLASHES - 1) + 0.5)];
+float unit = F / from.z, push = (2.0 + 4.2 * h(s + 1.0)) * (0.55 + 0.45 * from.w) * (thrown ? 1.25 : 1.0);
+float a = (h(s + 2.0) - 0.5) * 2.3;
+vec2 u = vec2(sin(a) * push * 0.75, -cos(a) * push);
+vec2 p = from.xy + unit * (u * age + vec2(-0.10, 4.9) * age * age);
+vec2 go = u + vec2(-0.2, 9.8) * age; float fast = length(go); go /= max(fast, 0.01);
+float w = 0.75 + 0.75 * h(s + 3.0), len = w + unit * fast * 0.011;
+bool off_ = age < 0.0 || age > life || level > 0.5;
+show *= smoothstep(0.0, 0.06, age) * smoothstep(life, life * 0.45, age) * (0.35 + 0.65 * h(s + 4.0));
+vec2 at = p + (go * side.y * len + vec2(-go.y, go.x) * side.x * w) * open;
+if (off_) at = from.xy;
+across = side;
+vec3 c = vec3(0.52, 0.62, 0.78) * 0.75;
+ink = vec4(c, show);
+gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
+}
+"#
+
+const STAGE_GLSL: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+vec2 off;
+vec2 size;
+float t;
+float bond;
+float energy;
+float alarm;
+float song;
+float sung;
+float tint;
+float pos;
+float kick;
+float snap;
+float voice;
+float loud;
+float lineY;
+float side;
+vec4 low;
+vec4 high;
+vec4 waves;
+vec4 strikes;
+vec4 drum;
+vec4 claps;
+vec4 news;
+vec4 vivid;
+};
+uniform sampler2D cover;
+const float PI = 3.14159265;
+const float TAU = 6.28318531;
+float band(int i) {
+i = clamp(i, 0, 7);
+return i < 4 ? low[i] : high[i - 4];
+}
+float hash21(vec2 p) {
+p = fract(p * vec2(123.34, 456.21));
+p += dot(p, p + 45.32);
+return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+vec2 i = floor(p), f = fract(p);
+f = f * f * (3.0 - 2.0 * f);
+return mix(
+mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+f.y
+);
+}
+float fbm3(vec2 p) {
+float v = 0.0, a = 0.5;
+mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+for (int i = 0; i < 3; i++) {
+v += a * vnoise(p);
+p = m * p * 2.03 + 17.1;
+a *= 0.5;
+}
+return v;
+}
+mat2 rot2(float a) {
+float c = cos(a), s = sin(a);
+return mat2(c, -s, s, c);
+}
+float sdSegment(vec2 p, vec2 a, vec2 b) {
+vec2 pa = p - a, ba = b - a;
+float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+return length(pa - ba * h);
+}
+vec3 sampleCoverTint(vec2 p) {
+if (tint <= 0.001) return vec3(1.0);
+vec2 uv = clamp(p / vec2(3294.0, 1920.0), 0.02, 0.98);
+vec3 c = texture(cover, uv).rgb;
+float l = dot(c, vec3(0.299, 0.587, 0.114));
+c = max(vec3(0.05), l + (c - l) * 1.45);
+c /= max(max(c.r, max(c.g, c.b)), 0.35);
+return mix(vec3(1.0), c, tint * 0.68);
+}
+vec3 sampleCoverAccent(vec3 fallback) { return mix(fallback, vivid.rgb, vivid.a); }
+vec3 sampleCoverGlow(vec2 p) {
+if (tint <= 0.001) return vec3(0.0);
+vec2 uv = clamp(p / vec2(3294.0, 1920.0), 0.02, 0.98);
+vec3 c = texture(cover, uv).rgb;
+float l = dot(c, vec3(0.299, 0.587, 0.114));
+c = max(vec3(0.0), l + (c - l) * 1.35);
+return c * (0.14 * tint) / (0.28 + l);
+}
+float textVeil(vec2 p) {
+float lower = smoothstep(lineY - 60.0, lineY + 120.0, p.y);
+float veil = 1.0 - 0.68 * lower;
+if (side > 0.5 && sung > 0.01) {
+float lx = smoothstep(1180.0, 1340.0, p.x) * smoothstep(3240.0, 3060.0, p.x);
+float ly = smoothstep(430.0, 560.0, p.y) * smoothstep(1060.0, 920.0, p.y);
+veil *= 1.0 - 0.56 * sung * lx * ly;
+}
+if (side < 0.5 && song < 0.5) {
+float cx = smoothstep(610.0, 460.0, p.x);
+float cy = smoothstep(820.0, 620.0, p.y);
+veil *= 1.0 - 0.22 * cx * cy;
+}
+return veil;
+}
+float dither(vec2 frag) {
+return (fract(52.9829189 * fract(dot(frag, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+}
+"#
+
+const SYNAPSE_FRAG: str = r#"in vec2 qt_TexCoord0;
+out vec4 fragColor;
+float axonY(float xNorm, int idx) {
+float fi = float(idx);
+float spread = (fi - 2.5) * 165.0;
+float wave1 = sin(xNorm * (4.2 + fi * 0.65) - t * (0.45 + fi * 0.08) + fi * 1.3) * (38.0 + 28.0 * band(idx + 1));
+float wave2 = cos(xNorm * 8.5 + t * 0.9 + fi * 2.1) * (10.0 + 18.0 * drum[idx % 4]);
+float lyricGap = sung * 52.0 * sign(fi - 2.5) * smoothstep(0.08, 0.45, xNorm);
+return 775.0 + spread * smoothstep(0.0, 0.55, xNorm) + (wave1 + wave2) * smoothstep(0.0, 0.25, xNorm) + lyricGap;
+}
+void main() {
+vec2 p = off + qt_TexCoord0 * size;
+vec3 col = vec3(0.020, 0.016, 0.032) + sampleCoverGlow(p);
+vec3 artTint = sampleCoverTint(p);
+vec3 violet = mix(vec3(0.62, 0.36, 1.0), vec3(0.72, 0.45, 1.0) * artTint, 0.48 * tint);
+vec3 cyan = mix(vec3(0.24, 0.88, 0.98), vec3(0.35, 0.92, 1.0) * artTint, 0.42 * tint);
+vec3 magenta = mix(vec3(1.0, 0.30, 0.68), artTint, 0.45 * tint);
+vec3 alertCol = vec3(1.0, 0.16, 0.24);
+violet = mix(violet, alertCol, alarm * 0.82);
+cyan = mix(cyan, vec3(1.0, 0.42, 0.32), alarm * 0.8);
+float spineX = 810.0 + 22.0 * sin(p.y * 0.0045 + t * 0.55) + 14.0 * drum.x * sin(p.y * 0.009);
+float dCord = abs(p.x - spineX);
+float inSpine = smoothstep(1300.0, 1180.0, p.y);
+float spinePulse = 0.0;
+for (int w = 0; w < 3; w++) {
+if (waves[w] >= 0.0 && waves[w] < 1.8) {
+float pulseY = 1220.0 - waves[w] * 920.0;
+spinePulse += exp(-abs(p.y - pulseY) * 0.0085) * smoothstep(1.8, 0.05, waves[w]);
+}
+}
+col += violet * exp(-dCord * 0.024) * (0.38 + 0.85 * spinePulse + 0.45 * loud) * inSpine;
+col += vec3(0.95, 0.92, 1.0) * smoothstep(9.0 + 5.0 * spinePulse, 0.5, dCord) * 0.95 * inSpine;
+int i = int(clamp(floor((p.y - 59.0) / 82.0), 0.0, 13.0));
+float vy = 100.0 + float(i) * 82.0;
+if (abs(p.y - vy) < 17.0) {
+float vx = 810.0 + 22.0 * sin(vy * 0.0045 + t * 0.55);
+float b = band(i % 8);
+float halfW = 58.0 + 26.0 * sin(float(i) * 0.45) + 22.0 * b + 18.0 * spinePulse;
+vec2 vq = (p - vec2(vx, vy)) / vec2(halfW, 14.0);
+float vr = length(vq);
+float rim = smoothstep(0.18, 0.0, abs(vr - 1.0));
+float body = smoothstep(1.0, 0.72, vr);
+vec3 vCol = mix(violet, cyan, float(i) / 14.0);
+col += vCol * (body * (0.14 + 0.35 * b + 0.4 * spinePulse) + rim * (0.55 + 0.65 * snap));
+}
+vec2 ganglion = vec2(1095.0, 775.0);
+float dTrunk = sdSegment(p, vec2(spineX, 775.0), ganglion);
+col += mix(violet, cyan, 0.5) * (exp(-dTrunk * 0.022) * (0.5 + 0.8 * voice + 0.7 * kick) + smoothstep(10.0, 1.0, dTrunk));
+float dGang = length(p - ganglion);
+float gangPulse = 0.65 + 1.15 * voice + 0.95 * kick + 0.4 * loud;
+col += mix(violet, vec3(0.96, 0.92, 1.0), 0.45) * exp(-dGang * 0.009) * gangPulse * 0.75;
+col += vec3(1.0, 0.96, 1.0) * smoothstep(42.0 + 18.0 * kick, 12.0, dGang) * 0.95;
+if (p.x > 1107.0) {
+float xNorm = clamp((p.x - ganglion.x) / 2180.0, 0.0, 1.0);
+for (int i = 0; i < 6; i++) {
+float fi = float(i);
+float ay = axonY(xNorm, i);
+float da = abs(p.y - ay);
+float b = band(i + 1);
+float threadLit = step(fi / 6.0, energy + 0.34);
+vec3 branchCol = mix(mix(violet, cyan, fi / 5.0), magenta, 0.35 * sin(fi * 1.4 + t * 0.2) + 0.25);
+branchCol = mix(branchCol, alertCol, alarm * 0.8);
+float fire = 0.0;
+for (int w = 0; w < 3; w++) {
+if (waves[w] >= 0.0 && waves[w] < 2.2) {
+float px = waves[w] * (0.78 + 0.14 * mod(fi, 3.0));
+fire += exp(-abs(xNorm - px) * 14.0) * smoothstep(2.2, 0.08, waves[w]);
+}
+}
+float agentPulse = exp(-abs(xNorm - fract(t * (0.18 + fi * 0.05) + fi * 0.31)) * 12.0) * (0.25 + 0.75 * energy) * threadLit;
+float core = smoothstep(3.6 + 2.5 * b + 3.0 * fire, 0.4, da);
+float halo = exp(-da * 0.045) * (0.22 + 0.55 * b + 0.95 * fire + 0.45 * agentPulse);
+col += branchCol * (core * (0.75 + 0.7 * fire) + halo * 0.65);
+col += vec3(1.0, 0.97, 1.0) * core * fire * 0.95;
+for (int n = 1; n <= 3; n++) {
+float nx = 0.22 * float(n) + 0.07 * sin(fi * 2.3 + float(n) * 1.7);
+vec2 nodePos = vec2(ganglion.x + nx * 2180.0, axonY(nx, i));
+float dn = length(p - nodePos);
+float nodeFire = 0.0;
+for (int w = 0; w < 2; w++) {
+if (waves[w] >= 0.0 && waves[w] < 2.2) {
+nodeFire += exp(-abs(nx - waves[w] * (0.78 + 0.14 * mod(fi, 3.0))) * 16.0);
+}
+}
+float rNode = 10.0 + 8.0 * b + 12.0 * nodeFire;
+col += branchCol * exp(-dn * 0.032) * (0.35 + 1.15 * nodeFire + 0.65 * snap * b);
+col += vec3(1.0, 0.96, 1.0) * smoothstep(rNode, rNode * 0.3, dn) * (0.65 + 0.55 * nodeFire);
+}
+}
+}
+col = mix(vec3(0.016, 0.013, 0.025), col, textVeil(p));
+col += dither(gl_FragCoord.xy);
+fragColor = vec4(col, 1.0) * qt_Opacity;
+}
+"#
+
+const TECTONIC_FRAG: str = r#"in vec2 qt_TexCoord0;
+out vec4 fragColor;
+float ridgeHeight(float xNorm, float rowNorm, float timeScroll) {
+float center = exp(-pow((xNorm - 0.5) * 2.55, 2.0));
+float sidePeak = 0.45 * exp(-pow((xNorm - 0.22) * 4.5, 2.0)) + 0.45 * exp(-pow((xNorm - 0.78) * 4.5, 2.0));
+float env = center + sidePeak;
+float n1 = fbm3(vec2(xNorm * 6.5 - timeScroll * 0.42, rowNorm * 3.8 + timeScroll * 0.14));
+float n2 = vnoise(vec2(xNorm * 16.0 - timeScroll * 1.1, rowNorm * 9.0));
+float at = xNorm * 7.0;
+float b = mix(band(int(at)), band(int(at) + 1), smoothstep(0.0, 1.0, fract(at)));
+float quake = 0.0;
+for (int w = 0; w < 2; w++) {
+if (waves[w] >= 0.0 && waves[w] < 2.0) {
+float waveX = waves[w] * 0.65;
+quake += exp(-abs(xNorm - waveX) * 10.0) * smoothstep(2.0, 0.05, waves[w]);
+}
+}
+float h = (38.0 + 135.0 * n1 + 38.0 * n2 * (0.4 + snap)) * env;
+h *= 0.58 + 0.85 * b + 0.65 * kick * center + 0.55 * voice * exp(-pow((xNorm - 0.5) * 4.0, 2.0)) + 0.65 * quake;
+return h;
+}
+void main() {
+vec2 p = off + qt_TexCoord0 * size;
+vec3 col = vec3(0.025, 0.021, 0.023) + sampleCoverGlow(p);
+vec3 artTint = sampleCoverTint(p);
+vec3 magma = mix(vec3(1.0, 0.42, 0.16), vec3(1.0, 0.54, 0.28) * artTint, 0.42 * tint);
+vec3 amber = mix(vec3(1.0, 0.82, 0.48), artTint, 0.35 * tint);
+vec3 alertCol = vec3(1.0, 0.16, 0.18);
+magma = mix(magma, alertCol, alarm * 0.85);
+amber = mix(amber, vec3(1.0, 0.45, 0.42), alarm * 0.8);
+vec2 gr = abs(fract(p / 140.0 - 0.5) - 0.5) / fwidth(p / 140.0);
+float grid = 1.0 - min(min(gr.x, gr.y), 1.0);
+col += vec3(0.14, 0.09, 0.08) * grid * 0.12;
+float riftBaseX = 815.0;
+float yNorm = clamp(p.y / 1220.0, 0.0, 1.0);
+float seg = sin(p.y * 0.028 - t * 6.5) * (16.0 + 72.0 * low.x + 85.0 * kick)
++ sin(p.y * 0.075 + t * 11.0) * (8.0 + 46.0 * low.z + 55.0 * voice)
++ (vnoise(vec2(p.y * 0.045, t * 4.5)) - 0.5) * (24.0 + 95.0 * snap);
+float focus = 0.35 + 0.85 * exp(-pow((p.y - 780.0) / 360.0, 2.0));
+float riftX = riftBaseX + seg * focus * (0.28 + 0.72 * song + 0.4 * energy);
+float dRift = abs(p.x - riftX);
+float inRiftY = smoothstep(1260.0, 1140.0, p.y);
+col += magma * exp(-dRift * 0.022) * (0.45 + 0.85 * kick + 0.45 * loud) * inRiftY;
+col += amber * smoothstep(8.0 + 5.0 * kick, 0.5, dRift) * 1.15 * inRiftY;
+float dBridge = sdSegment(p, vec2(riftX, 820.0), vec2(1260.0, 820.0));
+col += magma * exp(-dBridge * 0.025) * (0.55 + 0.9 * kick);
+col += amber * smoothstep(7.0 + 4.0 * kick, 0.5, dBridge) * 1.1;
+if (p.x > 1107.0 && p.y < lineY + 40.0) {
+float xNorm = clamp((p.x - 1150.0) / 2080.0, 0.0, 1.0);
+float edgeFade = smoothstep(0.0, 0.06, xNorm) * smoothstep(1.0, 0.94, xNorm);
+float timeScroll = t * (0.55 + 0.65 * song);
+vec3 terrain = col;
+for (int i = 0; i < 18; i++) {
+float fi = float(i) / 17.0;
+float baseY = 470.0 + fi * 645.0;
+float h = ridgeHeight(xNorm, fi, timeScroll);
+float ridgeY = baseY - h;
+float dy = p.y - ridgeY;
+if (dy > -12.0) {
+float body = smoothstep(-2.0, 2.5, dy);
+vec3 slopeFill = mix(vec3(0.022, 0.018, 0.020), vec3(0.065, 0.032, 0.028), exp(-max(dy, 0.0) * 0.035) * fi);
+terrain = mix(terrain, slopeFill, body);
+float lineW = 2.6 + 1.6 * fi + 1.5 * kick;
+float crest = smoothstep(lineW, 0.0, abs(dy));
+float glow = exp(-abs(dy) * 0.09) * (0.22 + 0.55 * fi);
+float heat = clamp(h / 180.0, 0.0, 1.0);
+vec3 lineCol = mix(magma * 0.72, amber * 1.25, heat);
+float spark = smoothstep(0.75, 0.98, vnoise(vec2(p.x * 0.04, t * 18.0 + float(i)))) * snap * heat;
+terrain += (lineCol * (crest * 1.15 + glow * 0.45) + vec3(1.0, 0.95, 0.85) * spark * crest * 1.4) * edgeFade;
+}
+}
+col = terrain;
+}
+col = mix(vec3(0.020, 0.017, 0.019), col, textVeil(p));
+col += dither(gl_FragCoord.xy);
+fragColor = vec4(col, 1.0) * qt_Opacity;
+}
+"#
+
+const VIEW_FRAG: str = r#"in vec2 at;
+in vec3 sheet0, sheet1, sheet2, sheet3, sheet4;
+in float air;
+in vec2 swell;
+out vec4 fragColor;
+uniform sampler2D grain;
+uniform sampler2D lit;
+uniform sampler2D tone;
+uniform sampler2D life;
+uniform sampler2D litBelow;
+uniform sampler2D toneBelow;
+uniform sampler2D flow;
+uniform sampler2D words;
+uniform sampler2D bed;
+const vec4 SHEET = vec4(110.0, 220.0, 520.0, 750.0);
+const float GLOW = 0.8;
+vec3 curtains(vec2 p) {
+float x = p.x * 0.00055, y = p.y, g = 0.6 * texture(grain, vec2(x - t * 0.0013, y * 0.0011 + t * 0.0022)).r + 0.4 * texture(grain, vec2(x * 3.1 + t * 0.0021, y * 0.0019 + t * 0.0040)).g;
+g = smoothstep(0.22, 0.78, g);
+vec3 much = vec3(0.0);
+float a = 1.45 - 0.9 * g;
+#define SHEET_(size, s) { float over = s.x - y, up = over / size, high = over * s.z * a, k = smoothstep(0.10, 1.7, high), rise = smoothstep(-28.0, 24.0, up) * s.y, tall = rise * exp(-max(high, 0.0) * 1.2); much += vec3(rise * exp(-max(up, 0.0) / 34.0), tall - tall * k, tall * k); }
+SHEET_(1.45, sheet0) SHEET_(1.05, sheet1) SHEET_(0.76, sheet2) SHEET_(0.54, sheet3) SHEET_(0.38, sheet4)
+much *= vec3((0.16 + 0.40 * g) * more, vec2((0.08 + 0.25 * g) * most));
+float b = (y - 300.0) / 300.0;
+vec3 c = core * much.x + clear * much.y + tops * much.z + airy * (air * exp(-b * b));
+return c / (1.0 + 0.30 * max(c.r, max(c.g, c.b)));
+}
+vec3 plain(vec2 p) {
+float e = clamp((HY - p.y) / HY, 0.0, 1.0);
+float west = exp(-pow((p.x - 2250.0) / 1500.0, 2.0));
+vec3 c = mix(vec3(0.0085, 0.0150, 0.0280), vec3(0.0009, 0.0018, 0.0052), smoothstep(0.0, 0.75, e));
+c += west * exp(-e * 8.5) * vec3(0.034, 0.018, 0.015) + west * exp(-e * 4.2) * vec3(0.006, 0.007, 0.016);
+return c;
+}
+vec3 sky(vec2 p) {
+float e = clamp((HY - p.y) / HY, 0.0, 1.0);
+vec3 c = plain(p);
+float b = (p.y - 330.0 + 0.22 * (p.x - 1500.0)) / 190.0, n = texture(grain, p * vec2(0.00062, 0.00078) + 0.2).r, m = texture(grain, p * vec2(0.0023, 0.0026)).b;
+c += exp(-b * b) * smoothstep(0.30, 0.85, 0.55 * n + 0.45 * m) * vec3(0.0060, 0.0064, 0.0092);
+float veil = smoothstep(0.46, 0.86, 0.6 * texture(grain, vec2(p.x * 0.00028 - t * 0.0006, p.y * 0.0017)).g + 0.4 * m) * smoothstep(0.02, 0.22, e) * smoothstep(0.78, 0.35, e);
+c += veil * (vec3(0.0022, 0.0030, 0.0046) + veils.rgb);
+return c;
+}
+vec3 written(vec2 p) {
+vec2 q = (p - board.xy) / board.zw;
+if (sung <= 0.0 || level < 0.5) return vec3(0.0);
+vec2 e = smoothstep(vec2(-0.02, -0.16), vec2(0.03, 0.05), q) * smoothstep(vec2(1.02, 1.16), vec2(0.97, 0.95), q);
+q = clamp(q, 0.0, 1.0);
+vec3 tone = mix(vec3(0.80, 0.88, 1.0), hue, 0.16);
+vec4 a = texture(words, q), b = textureLod(words, q, 3.6), c = textureLod(words, q, 5.2);
+return e.x * e.y * sung * (a.rgb * a.rgb * tone * 0.74 + (b.rgb * 0.07 + c.rgb * 0.10) * (hue * 0.8 + 0.08) * (0.6 + 0.9 * voice));
+}
+vec3 haze(vec2 p) { return plain(vec2(p.x, HY - 40.0)) * vec3(0.14, 0.17, 0.20) + hazeLeft.rgb * smoothstep(2200.0, 300.0, p.x) + hazeRight.rgb * smoothstep(900.0, 2900.0, p.x); }
+vec3 land(vec4 l, vec4 c, vec2 p) {
+vec3 v = l.rgb / max(l.a, 0.004); v *= v;
+vec3 light = v.r * (vec3(0.054, 0.069, 0.099) + landLake.rgb * exp(-max(HY - p.y, 0.0) / 38.0)) + v.g * landLeft.rgb + v.b * landRight.rgb;
+light = light * light / (light + mix(0.012, 0.06, level)) * mix(1.15, 0.85, level);
+float clear = c.a;
+vec3 k = c.rgb / max(clear, 0.004);
+return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
+}
+vec2 ring(vec2 p, vec2 from, float age, float speed, float wave, float spread) {
+vec2 d = p - from; float r = length(d) + 0.001, x = r - speed * age, s = spread * (0.6 + age);
+float k = x / s;
+if (abs(k) > 2.8) return vec2(0.0);
+return d / r * exp(-k * k) * cos(x * 6.2831853 / wave);
+}
+void main() {
+vec2 p = at, uv = (p - box.xy) / box.zw;
+vec3 col, deeper = vec3(0.0);
+#if !defined(FALL) && defined(LAND)
+if (level < 0.5 && p.x > PATCH.x && p.x < PATCH.z && p.y > PATCH.y && p.y < PATCH.w) discard;
+#endif
+#ifdef LAND
+vec4 f = uv.y < 1.0 ? texture(life, uv) : vec4(0.0);
+float lean = 0.0;
+if (f.r > 0.004) {
+float ph = f.g * 6.2831853, gust = texture(grain, vec2(p.x * 0.00022 - t * 0.021, 0.37)).r;
+float own = bandAt(0.15 + 0.7 * f.g);
+lean = (gust - 0.35) * 0.9 + 0.17 * sin(spin(1.5 + f.g * 0.7) + ph) + 0.06 * sin(spin(4.3) + ph * 3.0 + p.y * 0.05);
+lean += song * (0.62 * mix(drum.y, drum.z, f.g) + 0.30 * drum.w + 0.34 * own * sin(spin(4.4 + 1.6 * f.g) + ph) + 0.10 * snap * sin(spin(23.0) + ph * 5.0));
+lean *= f.r * 34.0;
+}
+vec2 us = uv - vec2(lean, -abs(lean) * 0.10) / box.zw;
+vec4 l = uv.y < 1.0 ? texture(lit, us) : vec4(0.0);
+#else
+vec4 l = vec4(0.0);
+#endif
+if (l.a < 0.996) {
+#ifndef LAKE
+{
+float s = f.b; s *= s;
+float blink = 0.75 + 0.5 * texture(grain, p * 0.013 + vec2(t * 0.011, t * 0.007)).b;
+vec3 a = curtains(p);
+if (level > 0.5 && sung > 0.0) a *= 1.0 - 0.20 * sung * smoothstep(620.0, 480.0, p.y) * smoothstep(1250.0, 1650.0, p.x) * smoothstep(3180.0, 2780.0, p.x);
+col = sky(p) + a + s * blink * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1.6 * max(a.r, max(a.g, a.b))));
+}
+#else
+{
+float down = p.y - HY, dist = EYE * F / down;
+vec2 w = vec2((p.x - CX) / F * dist, dist);
+float foot = dist * dist / (F * EYE);
+float far = 1.0 / (1.0 + foot * 0.9);
+vec2 n = vec2(0.0);
+n += (texture(grain, w * 0.016 + vec2(t * 0.0060, t * 0.0085)).rg - 0.5) * 0.020;
+n += (texture(grain, w * 0.047 - vec2(t * 0.0130, t * 0.0090)).gr - 0.5) * 0.020 * far;
+n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * 0.7;
+vec2 q = w - PLUNGE; float r = length(q);
+float near = exp(-r / 34.0);
+n += swell;
+vec2 calm = n;
+float spread = exp(-r / 170.0) * smoothstep(0.0, 6.0, r) * smoothstep(420.0, 300.0, r);
+float ang = 0.0;
+if (spread > 0.04) {
+ang = atan(q.y, q.x); float go = r - t * 2.2;
+vec3 c1 = texture(grain, vec2(ang * 0.45, go * 0.11)).rgb, c2 = texture(grain, vec2(ang * 1.15 + 0.065, go * 0.31 - t * 0.2)).grb;
+vec2 chop = (c1.xy - 0.5) * 0.9 + (c2.xy - 0.5) * 0.6;
+float broken = smoothstep(0.25, 0.75, c1.z);
+n += (chop * 0.060 + q / r * 0.040 * sin(go * 0.9) * broken) * spread;
+}
+int leapt = leaps.x >= 0.0 || leaps.z >= 0.0 || leaps2.x >= 0.0 || leaps2.z >= 0.0 ? 4 : 0;
+for (int j = 0; j < leapt; j++) { vec2 L = leapOf(j); if (L.x < 0.0) continue;
+float Y = leapY(L.y), way = leapWay(L.y), g = L.x - 0.95; vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
+vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;
+float end_ = smoothstep(3.5, 2.6, L.x);
+n += ring(w, o, L.x - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-L.x * 0.9) * step(0.10, L.x) * end_;
+if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9) * end_;
+}
+float stir = clamp(length(n - calm) * 14.0, 0.0, 1.0) + near * 0.8 + spread * 0.55;
+float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
+float mirror = 0.02 + 0.98 * k2 * k2 * k;
+vec2 wv = w + n * 30.0;
+float v1 = texture(grain, wv * 0.0125 + vec2(t * 0.0016, -t * 0.0012)).r, v2 = texture(grain, wv * 0.0290 + vec2(-t * 0.0030, t * 0.0022) + v1 * 0.10).g;
+float thread = max(1.0 - abs(v1 * 1.1 + v2 * 0.9 - 1.0) * 10.0, 0.0); thread *= thread * thread;
+#ifdef LAND
+float shelf = uv.y < 1.0 ? textureLod(lit, uv, 4.0).a * 0.6 + textureLod(lit, uv, 6.0).a * 0.8 : 0.0;
+float depth = mix(4.0, 0.30, smoothstep(0.0, 0.50, shelf)) + 5.0 * near;
+#else
+float depth = 4.0 + 5.0 * near;
+#endif
+float cosI = EYE / sqrt(EYE * EYE + dist * dist), sinT = sqrt(1.0 - cosI * cosI) / 1.33;
+float path = depth / sqrt(1.0 - sinT * sinT);
+vec2 wb = w + n * (3.0 + 9.0 * depth) * dist / EYE * 0.08;
+float soft = log2(1.0 + depth * 0.6);
+float pebble = texture(grain, wb * 0.42, soft).b, vein = texture(grain, wb * 0.11 + vec2(t * 0.0009, -t * 0.0007), soft * 0.7).r;
+vein = max(1.0 - abs(vein * 2.0 - 1.0) * 5.0, 0.0); vein *= vein;
+float stones = smoothstep(0.40, 0.60, pebble);
+float bedGlow = (0.12 + 0.88 * stones) * (0.30 + 2.2 * vein) * exp(-path * 0.16);
+float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
+spark = smoothstep(0.34, 0.62, spark) * far;
+float pulse = 0.0;
+if (song > 0.0) for (int i = 0; i < 4; i++) { float age = rings0[i]; if (age < 0.0) continue; float x = (r - 45.0 * age) / (6.0 + 10.0 * age); pulse += exp(-x * x) * exp(-age * 0.8) * smoothstep(0.0, 0.1, age); }
+pulse *= song;
+float through = (1.0 - mirror) * 1.35;
+float own = 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass);
+vec3 glow = (mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2)) * own + vec3(0.35, 0.48, 0.55) * (thread * thread * (0.08 + 0.4 * bass))
++ between * (bedGlow * (0.045 + 0.40 * bass + 0.70 * pulse))) * (through * 0.55 * smoothstep(0.0, 90.0, down));
+float cau = smoothstep(0.30, 0.85, 0.55 * v1 + 0.45 * v2);
+glow += airy * (air / 0.007) * (0.0030 + 0.010 * cau + 0.012 * stones * exp(-path * 0.20)) * through * smoothstep(0.0, 60.0, down);
+#ifdef LAND
+if (spread > 0.06 && r < 75.0) {
+vec3 sv = texture(grain, vec2(ang * 3.2, r * 0.010 - t * 0.018)).rgb;
+float foam = smoothstep(0.62, 0.86, sv.g * sv.r * 1.9) * spread * smoothstep(5.0, 25.0, r) * smoothstep(70.0, 30.0, r), c2 = sv.b;
+float boil = 0.0;
+if (r < 80.0) {
+float c1 = texture(grain, vec2(ang * 0.56, (r - t * 1.6) * 0.22)).b; c2 = texture(grain, q * 0.16 + vec2(t * 0.02, -t * 0.03) + c1 * 0.3).r;
+float cells = smoothstep(0.38, 0.62, 0.55 * c1 + 0.45 * c2); boil = exp(-r * r / 90.0);
+foam = max(foam, clamp(boil * (0.55 + 0.8 * c2) + near * cells * (1.0 - smoothstep(0.0, 70.0, r)) * 0.9, 0.0, 1.0));
+}
+vec3 lather = vec3(0.085, 0.10, 0.12) * (0.7 + 0.6 * c2) + hue * (0.10 + lathers * boil);
+glow = glow * (1.0 - 0.85 * foam) + lather * foam * 0.85;
+}
+#endif
+deeper = glow;
+float H2 = level > 0.5 ? 784.0 : 858.0;
+vec2 m = vec2(p.x + n.x * F * 0.30, 2.0 * H2 - p.y - n.y * F * 1.6);
+m.y = H2 - max(abs(H2 - m.y), 3.0);
+vec2 b = (m - box.xy) / vec2(box.z, HY + 12.0 - box.y);
+vec3 shown = vec3(0.0), said = written(m), aur = vec3(0.0);
+b.x = 1.0 - abs(1.0 - abs(b.x));
+vec4 lb = texture(litBelow, b) * step(0.0, b.y);
+if (lb.a < 0.996) {
+vec2 ma = vec2(m.x - n.x * F * 0.18, m.y + (texture(grain, vec2(p.x * 0.004, p.y * 0.0009 - t * 0.010)).g - 0.5) * 60.0);
+aur = curtains(ma) * (1.0 - lb.a);
+shown = plain(m) * (1.0 - lb.a);
+}
+if (lb.a > 0.004) shown += land(lb, texture(toneBelow, b), m) * lb.a;
+shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
+col = mix(deep.rgb, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror);
+float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
+col += glints.rgb * glint;
+for (int j = 0; j < (song > 0.0 ? leapt : 0); j++) { vec2 L = leapOf(j); if (L.x < 0.0 || L.x >= 1.6) continue;
+float Y = leapY(L.y), way = leapWay(L.y); vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
+vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;
+float a_ = L.x - 0.10, high_ = max(-0.30 + 4.2 * a_ - 4.9 * a_ * a_, 0.0);
+vec2 d = (off_ - vec2(way * 1.6 * a_, 0.0)) / (0.8 + 1.3 * high_); d.y *= 0.35;
+col += leapNeon(L.y) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, L.x) * smoothstep(1.6, 1.0, L.x) * (0.5 + 0.5 / (1.0 + high_)) * song * 0.30;
+}
+}
+#endif
+} else col = vec3(0.0);
+#ifdef LAND
+vec4 tn = vec4(1.0);
+if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, land(l, tn, p), l.a); }
+float line_ = level > 0.5 ? 792.0 : 866.0;
+for (int b_ = 0; b_ < 2; b_++) {
+float near_ = float(b_), dy = p.y - line_ - near_ * (level > 0.5 ? 78.0 : 52.0);
+float lay = dy < 0.0 ? exp(dy / mix(24.0, 18.0, near_)) : exp(-dy * dy / (2.0 * mix(30.0, 44.0, near_) * mix(30.0, 44.0, near_)));
+if (lay < 0.015) continue;
+float sc = mix(1.5, 0.6, near_), go = mix(0.7, 1.8, near_);
+vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + near_ * vec2(0.37, 0.61);
+float w1 = texture(grain, m0 * 0.55 + vec2(t * 0.0021, -t * 0.0007) * go).r, w2 = texture(grain, m0 * 0.5 - vec2(t * 0.0013, 0.0) * go).g;
+vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5;
+float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
+float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
+float thick = (0.10 + 0.9 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0);
+float m = (1.0 - exp(-mix(0.75, 0.40, near_) * thick * lay)) * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
+vec3 mist = haze(p) * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) * mix(1.0, 0.8, near_) + vec3(0.010, 0.013, 0.018);
+col = mix(col, mist, min(m, mix(0.28, 0.14, near_)));
+}
+#endif
+#ifdef FALL
+vec2 q = (p - SHEET.xy) / SHEET.zw;
+if (level < 0.5 && q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+ivec2 sz = textureSize(flow, 0), ip = ivec2(q * vec2(sz));
+vec4 a = texelFetch(flow, ip, 0), c = texelFetch(bed, ip, 0);
+if (a.r > 0.004) {
+float s = (a.g * 255.0 * 256.0 + a.b * 255.0) / 65535.0 * 64.0 - t, o = (c.r - 0.5) * 64.0;
+float n1 = texture(grain, vec2(o * 0.060, s * 0.200)).r, n2 = texture(grain, vec2(o * 0.170 + 0.3, s * 0.31 + n1 * 0.10)).g;
+float n3 = texture(grain, vec2(o * 0.42, s * 0.47 + 0.6)).b, n4 = texture(grain, vec2(o * 0.034 + 0.1, s * 0.66)).g;
+float body = 0.36 * n1 + 0.34 * n2 + 0.16 * n3 + 0.14 * n4;
+float fine = texture(grain, vec2(o * 1.30 + 0.17, s * 0.11)).g * texture(grain, vec2(o * 0.55 + 0.6, s * 0.05)).r; float streak = smoothstep(0.30, 0.62, fine * 1.4) * smoothstep(0.30, 0.75, body);
+float surge = 0.0;
+for (int i = 0; i < 8; i++) {
+float age = i < 4 ? rings0[i] : rings1[i - 4];
+if (age < 0.0) continue;
+float x = fract((s + t - age) / 2.6 + 0.5) - 0.5;
+surge += exp(-x * x * 160.0) * exp(-age * 0.9) * smoothstep(0.0, 0.08, age);
+}
+surge *= song;
+float thick = a.r * (0.80 + 0.25 * surge) + 0.06 * c.g;
+float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * surge + 0.05) * smoothstep(0.0, 0.40, a.r) * (0.70 + 0.30 * streak);
+float relief = 0.22 + 1.05 * smoothstep(0.28, 0.80, body) + 0.45 * (n3 - 0.5) + 0.25 * (n2 - n1);
+vec3 white = wet.rgb * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + GLOW * (hue * (streak * (0.75 + 0.9 * push) + 0.12 * relief + 0.40 * surge) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25);
+col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
+}
+}
+{
+vec2 fo = (p - vec2(300.0, 932.0)) / vec2(120.0, 8.0);
+float band = exp(-fo.x * fo.x * 1.5) * exp(-fo.y * fo.y);
+if (band > 0.003) {
+float b1 = texture(grain, vec2(p.x * 0.030 + t * 0.07, p.y * 0.09 - t * 0.4)).b, b2 = texture(grain, vec2(p.x * 0.011 - t * 0.03, p.y * 0.05 + t * 0.2)).r;
+float churn = smoothstep(0.45, 0.80, 0.6 * b1 + 0.4 * b2) * band * (1.0 - l.a * smoothstep(0.944, 0.957, tn.a));
+col = mix(col, vec3(0.16, 0.18, 0.20) * (0.6 + 0.8 * b1) + hue * (0.10 + lathers), clamp(churn, 0.0, 0.9));
+}
+}
+{
+vec2 m0 = (p - vec2(330.0, 930.0)) / vec2(230.0, 260.0); float nearWater = exp(-max(m0.y, 0.0) * 6.0);
+float pile = exp(-m0.x * m0.x * 2.2) * smoothstep(-0.95, -0.05, m0.y) * (m0.y > 0.0 ? exp(-m0.y * 9.0) : 1.0);
+vec2 rim = smoothstep(PATCH.xy, PATCH.xy + 60.0, p) * smoothstep(PATCH.zw, PATCH.zw - 60.0, p); pile *= rim.x * rim.y;
+if (pile > 0.002) {
+vec2 roll = vec2(p.x * 0.0042 - t * 0.010, p.y * 0.0050 + t * 0.045);
+vec2 warp = texture(grain, roll * 0.6 + vec2(t * 0.004, 0.0)).rg - 0.5;
+float d1 = texture(grain, roll + warp * 0.35).b, d2 = texture(grain, roll * 2.3 + warp * 0.6 + vec2(0.4, t * 0.03)).g;
+float dense = smoothstep(0.30, 0.85, 0.62 * d1 + 0.38 * d2) * pile * (0.70 + 0.35 * push);
+float hidden = l.a * smoothstep(0.944, 0.957, tn.a);
+dense *= 1.0 - hidden;
+vec3 air_ = vec3(0.030, 0.038, 0.048)  + hue * (0.06 + 0.10 * nearWater) + hue2 * 0.015;
+col = mix(col, air_, clamp(dense * 0.95, 0.0, 0.85));
+}
+}
+#endif
+#ifndef LAKE
+col += written(p);
+#endif
+col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
+col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.45 * smoothstep(1170.0, 1290.0, p.y));
+col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
+col = 1.0 - exp(-col * 2.3);
+col = pow(col, vec3(1.0 / 2.2));
+col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+fragColor = vec4(col, 1.0) * qt_Opacity;
+}
+"#
+
+const WORLD_FRAG: str = r#"in vec2 qt_TexCoord0;
+flat in vec4 v_scales;
+#if defined(HAS_WAVE)
+flat in vec4 v_minBurst;
+flat in vec4 v_newsBurst;
+flat in vec4 v_burstBounds;
+#endif
+#if defined(MODE_JOINED)
+flat in vec2 v_rotB;
+flat in vec4 v_pEven;
+flat in vec4 v_pOdd;
+#elif defined(MODE_SONG)
+flat in vec4 v_strConst;
+#elif defined(MODE_FULL)
+flat in float v_glowScale;
+#endif
+out vec4 fragColor;
+#if defined(MODE_ALONE) || defined(MODE_FULL)
+uniform sampler2D picture;
+#endif
+#if defined(MODE_JOINED) || defined(MODE_FULL)
+uniform sampler2D together;
+#endif
+#if defined(MODE_SONG) || defined(MODE_FULL)
+uniform sampler2D cover;
+#endif
+const vec3 GOLD = vec3(1.0, 0.76, 0.38);
+const vec3 PALE = vec3(1.0, 0.93, 0.78);
+const vec3 ROSE = vec3(1.0, 0.36, 0.46);
+const vec3 PAPER = vec3(0.071, 0.063, 0.055);
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.y * b.x + a.x * b.y); }
+#if defined(HAS_WAVE)
+void evalWave(vec2 p, vec2 o, vec4 bp, vec2 bnd2, float bendRatio, vec3 tint, inout vec2 bendSum, inout vec3 burstSum) {
+if (bnd2.x > bnd2.y) return;
+vec2 diff = p - o;
+float d2 = dot(diff, diff);
+if (d2 < bnd2.x || d2 > bnd2.y) return;
+float dist = sqrt(d2);
+#if !defined(MODE_SONG)
+if (bp.y > 0.0) {
+float ub = (dist - bp.x) * (1.0 / 90.0);
+if (abs(ub) < 3.0) {
+float str = exp(-ub * ub) * (bp.y * bendRatio);
+vec2 dir = dist > 1.0 ? (diff * (1.0 / dist)) : normalize(diff + 0.001);
+bendSum += dir * (str * ub * -46.0);
+}
+}
+#endif
+float ax = 0.0;
+if (bp.y > 0.0) {
+float da = (dist - bp.x) * (1.0 / 16.0);
+if (abs(da) < 3.0) ax = exp(-da * da) * bp.y;
+}
+float bx = 0.0;
+if (bp.w > 0.0) {
+float db = (dist - bp.z) * (1.0 / 46.0);
+if (abs(db) < 3.05) bx = exp(-db * db) * bp.w;
+}
+if (ax > 0.0 || bx > 0.0) {
+burstSum += tint * (ax * 0.75 + bx * 0.22);
+if (bx > 0.02) burstSum += PALE * step(0.955, hash(floor(p / 7.0))) * bx * 1.3;
+}
+}
+#endif
+#if defined(MODE_ALONE) || defined(MODE_FULL)
+vec3 alone(vec2 q, vec2 uv) {
+vec2 local = q - off;
+float across = (local.x - drips.x) / drips.y;
+float down = (local.y - drips.z) / drips.w;
+if (abs(across) >= 1.15 || down <= 0.0 || down >= 1.0) return texture(picture, uv).rgb;
+float wet = smoothstep(1.15, 0.7, abs(across)) * smoothstep(0.0, 0.10, down) * smoothstep(1.0, 0.75, down);
+if (wet < 0.001) return texture(picture, uv).rgb;
+float streak = noise(vec2(local.x / drips.y * 16.0, 0.0));
+float run = (0.35 + 1.1 * streak) * 0.075 * drips.w / size.y * wet;
+float sway = (noise(vec2(local.y / drips.w * 7.0 - t * 0.5, across * 3.0)) - 0.5) * 0.10 * drips.y / size.x * wet;
+float one = fract(t / 6.0 + streak * 0.37), two = fract(one + 0.5);
+vec3 a = texture(picture, uv + vec2(sway, -run * (one - 0.5))).rgb;
+vec3 b = texture(picture, uv + vec2(sway, -run * (two - 0.5))).rgb;
+vec3 color = mix(a, b, abs(one * 2.0 - 1.0));
+float g = 0.5 + 0.5 * sin(down * 16.0 - t * 1.5 + streak * 40.0);
+float g2 = g * g;
+float g4 = g2 * g2;
+float glint = g4 * g4 * g4 * g2;
+return color * (1.0 + glint * wet * 0.9);
+}
+#endif
+#if defined(MODE_JOINED) || defined(MODE_FULL)
+vec3 joined(vec2 q, vec2 uv) {
+float wind = smoothstep(620.0, 1300.0, q.x - touch.x);
+vec2 suv = uv;
+if (wind > 0.0) {
+vec2 sway = vec2(noise(q / 210.0 + vec2(-t * 0.55, t * 0.13)), noise(q / 180.0 + vec2(-t * 0.6, 7.0))) - 0.5;
+suv = (q + sway * 26.0 * wind - off) / size;
+}
+vec3 color = texture(together, suv).rgb;
+#if defined(MODE_JOINED)
+float gs = v_scales.w;
+#else
+float gs = v_glowScale;
+#endif
+if (gs > 0.0) {
+float far = length(q - touch);
+color *= 1.0 + vec3(1.25, 0.85, 0.45) * exp(-far * (1.0 / 260.0)) * gs;
+}
+return color;
+}
+float pow18(float x) {
+float x2 = x * x;
+float x4 = x2 * x2;
+float x8 = x4 * x4;
+return x8 * x8 * x2;
+}
+#endif
+#if defined(MODE_JOINED)
+vec3 threadsFast(vec2 p) {
+vec2 d = p - touch;
+if (abs(d.y) > 480.0) return vec3(0.0);
+float far = abs(d.x) / (d.x < 0.0 ? 1050.0 : 1750.0);
+if (far > 1.0) return vec3(0.0);
+vec3 light = vec3(0.0);
+float open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
+float middle = -95.0 * far;
+if (abs(d.y - middle) < 0.94 * open + 250.0) {
+float seen = smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far);
+float a0 = far * 4.0 - t * 0.30;
+float da = far * 1.1 - t * 0.05 + 0.9;
+float b0 = far * 13.0 - t * 0.75;
+vec2 ca = vec2(cos(a0), sin(a0));
+vec2 rA = vec2(cos(da), sin(da));
+vec2 cb = vec2(cos(b0), sin(b0));
+float px = d.x * (1.0 / 150.0);
+vec2 cp = vec2(cos(px), sin(px));
+vec2 pe = cmul(cp, v_pEven.xy);
+vec2 po = cmul(cp, v_pOdd.xy);
+float eBase = 0.26 + 0.25 * energy;
+float openSlope = open * (1.0 / 1400.0);
+float kA = 4.0;
+float sumW = 0.0, sumP = 0.0;
+for (int i = 0; i < 7; i++) {
+float y = middle + open * (0.74 * ca.y + 0.20 * cb.y);
+float slope = openSlope * (0.74 * ca.x * kA + 2.6 * cb.x);
+float offDist = abs(d.y - y) * inversesqrt(1.0 + slope * slope);
+float sinP;
+if ((i & 1) == 0) {
+sinP = pe.y;
+pe = cmul(pe, v_pEven.zw);
+} else {
+sinP = po.y;
+po = cmul(po, v_pOdd.zw);
+}
+float pulse = pow18(0.5 + 0.5 * sinP);
+float w = smoothstep(2.3, 0.4, offDist) * (eBase + 1.5 * pulse)
++ (0.03 + 0.34 * pulse) / (1.0 + offDist * offDist * 0.035);
+sumW += w;
+sumP += w * pulse;
+ca = cmul(ca, rA);
+cb = cmul(cb, v_rotB);
+kA += 1.1;
+}
+light = (GOLD * sumW + (PALE - GOLD) * sumP) * seen;
+}
+float r2 = dot(d, d);
+if (r2 < 1550.0 * 1550.0) {
+float r = sqrt(r2);
+float ang = atan(d.y, d.x);
+if (v_scales.x > 0.0 && r < 950.0) {
+float rn = noise(vec2(ang * 4.0 + 10.0, t * 0.9));
+float rays = rn * rn * rn;
+light += (PALE * exp(-r * (1.0 / 34.0)) * 1.5 + GOLD * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x;
+}
+if (v_scales.y > 0.0) {
+vec2 polar = vec2(ang * 9.0, r / 30.0 - t * 2.6);
+float h = hash(floor(polar));
+if (h >= 0.84 - 0.1 * energy) {
+vec2 f = (fract(polar) - 0.5) * vec2(r / 9.0, 30.0);
+light += PALE * exp(-dot(f, f) * 0.12) * exp(-r / 210.0) * 1.6 * v_scales.y;
+}
+}
+}
+return light;
+}
+#endif
+#if defined(MODE_FULL)
+vec3 threads(vec2 p) {
+vec2 d = p - touch;
+float far = abs(d.x) / (d.x < 0.0 ? 1050.0 : 1750.0);
+if (far > 1.0 || abs(d.y) > 480.0) return vec3(0.0);
+float open = 300.0 * pow(far, 0.85) * (1.0 - 0.25 * far);
+float middle = -95.0 * far;
+float seen = smoothstep(1.0, 0.45, far) * smoothstep(0.0, 0.12, bond * 1.12 - far);
+vec3 light = vec3(0.0);
+for (int i = 0; i < 7; i++) {
+float n = float(i);
+float a = far * (4.0 + 1.1 * n) - t * (0.30 + 0.05 * n) + n * 0.9;
+float b = far * 13.0 - t * (0.75 + 0.06 * n) + n * 2.4;
+float y = middle + open * (0.74 * sin(a) + 0.20 * sin(b));
+float slope = open * (0.74 * cos(a) * (4.0 + 1.1 * n) + 0.20 * cos(b) * 13.0) * (1.0 / 1400.0);
+float off = abs(d.y - y) * inversesqrt(1.0 + slope * slope);
+float way = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
+float pulse = pow18(0.5 + 0.5 * sin(d.x * (1.0 / 150.0) - way * t * (1.6 + 0.1 * n + energy) + n * 2.0));
+light += mix(GOLD, PALE, pulse) * (smoothstep(2.3, 0.4, off) * (0.26 + 0.25 * energy + 1.5 * pulse)
++ (0.03 + 0.34 * pulse) / (1.0 + off * off * 0.035));
+}
+light *= seen;
+float r2 = dot(d, d);
+if (r2 < 1550.0 * 1550.0) {
+float r = sqrt(r2);
+float ang = atan(d.y, d.x);
+if (v_scales.x > 0.0 && r < 950.0) {
+float rn = noise(vec2(ang * 4.0 + 10.0, t * 0.9));
+float rays = rn * rn * rn;
+light += (PALE * exp(-r * (1.0 / 34.0)) * 1.5 + GOLD * exp(-r * (1.0 / 120.0)) * (0.35 + 1.3 * rays)) * v_scales.x;
+}
+if (v_scales.y > 0.0) {
+vec2 polar = vec2(ang * 9.0, r / 30.0 - t * 2.6);
+float h = hash(floor(polar));
+if (h >= 0.84 - 0.1 * energy) {
+vec2 f = (fract(polar) - 0.5) * vec2(r / 9.0, 30.0);
+light += PALE * exp(-dot(f, f) * 0.12) * exp(-r / 210.0) * 1.6 * v_scales.y;
+}
+}
+}
+return light;
+}
+#endif
+#if defined(MODE_ALONE) || defined(MODE_FULL)
+float pow26(float x) {
+float x2 = x * x;
+float x4 = x2 * x2;
+float x8 = x4 * x4;
+return x8 * x8 * x8 * x2;
+}
+vec3 crown(vec2 p) {
+vec2 d = p - halo.xy;
+float r2 = dot(d, d);
+float rMax = halo.z * 1.9, rMin = halo.z * 0.5;
+if (r2 > rMax * rMax || r2 < rMin * rMin) return vec3(0.0);
+float r = sqrt(r2);
+float angle = atan(d.y, d.x);
+float sumW = 0.0, sumP = 0.0;
+float eBase = 0.20 + 0.2 * energy;
+for (int i = 0; i < 5; i++) {
+float n = float(i), way = mod(n, 2.0) < 0.5 ? 1.0 : -1.0;
+float wave = 0.055 * sin(angle * (2.0 + n) + way * t * (0.35 + 0.06 * n) + n) + 0.018 * sin(angle * 9.0 - t * 0.9 + n * 2.0);
+float off = abs(r - halo.z * (1.0 + 0.045 * (n - 2.0) + wave));
+float pulse = pow26(0.5 + 0.5 * sin(angle + way * t * (0.5 + 0.08 * n) + n * 1.9));
+float w = smoothstep(2.1, 0.4, off) * (eBase + 1.5 * pulse)
++ (0.025 + 0.30 * pulse) / (1.0 + off * off * 0.03);
+sumW += w;
+sumP += w * pulse;
+}
+return GOLD * sumW + (PALE - GOLD) * sumP;
+}
+#endif
+#if defined(MODE_SONG)
+vec3 stringsFast(vec2 p) {
+float y = p.y - lineY;
+if (abs(y) > 130.0 || p.x < from.x || p.x > ends) return vec3(0.0);
+float invSpan = v_strConst.y;
+float k0 = v_strConst.z;
+float dk = v_strConst.w;
+float s = (p.x - from.x) * invSpan;
+float held = smoothstep(0.0, 0.04, s) * smoothstep(1.0, 0.96, s);
+float played = smoothstep(head + 3.0, head - 3.0, p.x);
+float sPi = s * 3.14159;
+float s131 = s * 1.31;
+float a0 = sPi * k0 - t * 1.2;
+float da = sPi * dk - t * 0.5;
+float b0 = s131 * k0 + t * 2.1;
+float db = s131 * dk + t * 0.3 + 1.0;
+vec2 ca = vec2(cos(a0), sin(a0));
+vec2 rA = vec2(cos(da), sin(da));
+vec2 cb = vec2(cos(b0), sin(b0));
+vec2 rB = vec2(cos(db), sin(db));
+float baseAmp = held * from.y;
+float slopeScale = 0.65 * 3.14159 * invSpan;
+float k = k0;
+float sumW = 0.0, sumM = 0.0;
+for (int i = 0; i < 6; i++) {
+float n = float(i);
+float loud = i < 4 ? low[i] : high[i - 4];
+float amp = baseAmp * loud * (1.0 - n * 0.1);
+float move = (ca.y * 0.65 + cb.y * 0.35) * amp;
+float slope = ca.x * k * slopeScale * amp;
+float d = abs(y - move) * inversesqrt(1.0 + slope * slope);
+float w = (smoothstep(2.2, 0.3, d) * 0.55 + 0.10 * loud / (1.0 + d * d * 0.02)) * (0.30 + loud);
+sumW += w;
+sumM += w * n;
+ca = cmul(ca, rA);
+cb = cmul(cb, rB);
+k += dk;
+}
+vec3 light = GOLD * sumW + (PALE - GOLD) * (sumM * (1.0 / 6.0));
+float past = p.x - head;
+if (low.x > 0.001 && abs(past) < 520.0) {
+vec2 g = vec2((p.x + t * 60.0) / 24.0, y / 24.0 + (y > 0.0 ? -t : t) * 1.6);
+float h = hash(floor(g));
+if (h >= 0.72) {
+vec2 f = fract(g) - 0.5;
+light += PALE * exp(-dot(f, f) * 40.0) * exp(-past * past / 26000.0) * smoothstep(110.0, 10.0, abs(y)) * low.x * 1.5;
+}
+}
+return light * mix(0.35, 1.0, played);
+}
+#endif
+#if defined(MODE_FULL)
+vec3 strings(vec2 p) {
+float y = p.y - lineY;
+if (abs(y) > 130.0 || p.x < from.x || p.x > ends) return vec3(0.0);
+float span = ends - from.x;
+float s = (p.x - from.x) / span;
+float held = smoothstep(0.0, 0.04, s) * smoothstep(1.0, 0.96, s);
+float played = smoothstep(head + 3.0, head - 3.0, p.x);
+vec3 light = vec3(0.0);
+for (int i = 0; i < 6; i++) {
+float n = float(i);
+float loud = i < 4 ? low[i] : high[i - 4];
+float k = (9.0 + n * 7.0) * span * (1.0 / 3117.0) + 2.0;
+float a = s * k * 3.14159 - t * (1.2 + n * 0.5), b = s * k * 1.31 + t * (2.1 + n * 0.3) + n;
+float amp = held * loud * from.y * (1.0 - n * 0.1);
+float move = (sin(a) * 0.65 + sin(b) * 0.35) * amp;
+float slope = cos(a) * 0.65 * k * 3.14159 / span * amp;
+float d = abs(y - move) * inversesqrt(1.0 + slope * slope);
+light += mix(GOLD, PALE, n * (1.0 / 6.0)) * (smoothstep(2.2, 0.3, d) * 0.55 + 0.10 * loud / (1.0 + d * d * 0.02)) * (0.30 + loud);
+}
+float past = p.x - head;
+if (low.x > 0.001 && abs(past) < 520.0) {
+vec2 g = vec2((p.x + t * 60.0) / 24.0, y / 24.0 + (y > 0.0 ? -t : t) * 1.6);
+float h = hash(floor(g));
+if (h >= 0.72) {
+vec2 f = fract(g) - 0.5;
+light += PALE * exp(-dot(f, f) * 40.0) * exp(-past * past / 26000.0) * smoothstep(110.0, 10.0, abs(y)) * low.x * 1.5;
+}
+}
+return light * mix(0.35, 1.0, played);
+}
+#endif
+void main() {
+vec2 p = off + qt_TexCoord0 * size;
+vec3 light = vec3(0.0);
+#if defined(HAS_WAVE)
+vec2 bendOff = vec2(0.0);
+if (v_burstBounds.x <= v_burstBounds.y) {
+evalWave(p, vec2(540.0, v_scales.z), v_minBurst, v_burstBounds.xy, 1.25, GOLD, bendOff, light);
+}
+if (v_burstBounds.z <= v_burstBounds.w) {
+evalWave(p, news.xy, v_newsBurst, v_burstBounds.zw, 1.2 / 1.1, news.w > 1.5 ? ROSE : GOLD, bendOff, light);
+}
+#endif
+vec3 bg;
+#if defined(MODE_SONG)
+bg = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+#else
+#if defined(HAS_WAVE)
+vec2 q = p + bendOff;
+vec2 uv = (bendOff.x != 0.0 || bendOff.y != 0.0) ? (q - off) / size : qt_TexCoord0;
+#else
+vec2 q = p;
+vec2 uv = qt_TexCoord0;
+#endif
+#if defined(MODE_JOINED)
+bg = halo.w > 0.5 ? joined(q, uv) : PAPER;
+#elif defined(MODE_ALONE)
+bg = halo.w > 0.5 ? alone(q, uv) : PAPER;
+#else
+float coverAlpha = stops.w;
+if (coverAlpha >= 1.0) {
+bg = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+} else {
+vec3 paintColor = PAPER;
+if (halo.w > 0.5) {
+if (bond <= 0.0) paintColor = alone(q, uv);
+else if (bond >= 1.0) paintColor = joined(q, uv);
+else {
+float grain = noise(p / 130.0) * 0.6 + noise(p / 34.0) * 0.28 + noise(p / 9.0) * 0.12;
+float front = bond * 1.5 - length(p - touch) / 2300.0 - grain * 0.42;
+paintColor = front > 0.0 ? joined(q, uv) : alone(q, uv);
+paintColor *= smoothstep(0.0, 0.035, abs(front));
+paintColor += vec3(1.0, 0.55, 0.16) * exp(-abs(front) * 75.0) * 1.5 + vec3(1.0, 0.85, 0.6) * exp(-abs(front) * 260.0);
+}
+}
+bg = clamp(paintColor, 0.0, 1.0);
+if (coverAlpha > 0.0) {
+vec3 cov = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
+bg = mix(bg, cov, coverAlpha);
+}
+}
+#endif
+bg = clamp(bg, 0.0, 1.0);
+#endif
+#if defined(MODE_JOINED)
+light += threadsFast(p);
+#elif defined(MODE_ALONE)
+light += crown(p);
+#elif defined(MODE_SONG)
+light += stringsFast(p);
+#else
+if (song < 1.0) {
+vec3 shape = vec3(0.0);
+if (bond > 0.0) shape += threads(p);
+if (v_scales.w > 0.0) shape += crown(p) * v_scales.w;
+light += shape * (1.0 - song);
+}
+if (song > 0.0) light += strings(p) * song;
+#endif
+float y = qt_TexCoord0.y;
+float dark = y < stops.x ? mix(shade.x, shade.y, y / stops.x)
+: y < stops.y ? mix(shade.y, shade.z, (y - stops.x) / (stops.y - stops.x))
+: mix(shade.z, shade.w, (y - stops.y) / (1.0 - stops.y));
+float dim = 1.0 - stops.z;
+vec3 outRgb = (mix(bg, PAPER, dark) + light) * dim;
+fragColor = vec4(outRgb, 1.0) * qt_Opacity;
+}
+"#
+
+const WORLD_GLSL: str = r#"layout(std140) uniform buf {
+mat4 qt_Matrix;
+float qt_Opacity;
+float t;
+float bond;
+float energy;
+float song;
+float head;
+float lineY;
+float ends;
+vec2 off;
+vec2 size;
+vec2 touch;
+vec2 from;
+vec4 halo;
+vec4 low;
+vec4 high;
+vec4 news;
+vec4 shade;
+vec4 stops;
+vec4 drips;
+};
+float hash(vec2 p) {
+p = fract(p * vec2(123.34, 456.21));
+p += dot(p, p + 45.32);
+return fract(p.x * p.y);
+}
+float noise(vec2 p) {
+vec2 i = floor(p), f = fract(p);
+f = f * f * (3.0 - 2.0 * f);
+return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+const float SPEED = 1250.0;
+vec2 ringParams(float age) {
+if (age < 0.0 || age > 4.2) return vec2(0.0);
+float rad = SPEED * age * (1.0 - 0.06 * age);
+float fade = smoothstep(4.2, 1.2, age) * smoothstep(0.0, 0.12, age);
+return vec2(rad, fade);
+}
+float minuteAge() { return mod(t, 60.0); }
+float minutePower() { return mod(t, 3600.0) < 30.0 ? 1.8 : 1.0; }
+#define CLOCK vec2(540.0, mix(915.0, 204.0, song))
+"#
+
+const WORLD_VERT: str = r#"out vec2 qt_TexCoord0;
+flat out vec4 v_scales;
+#if defined(HAS_WAVE)
+flat out vec4 v_minBurst;
+flat out vec4 v_newsBurst;
+flat out vec4 v_burstBounds;
+#endif
+#if defined(MODE_JOINED)
+flat out vec2 v_rotB;
+flat out vec4 v_pEven;
+flat out vec4 v_pOdd;
+#elif defined(MODE_SONG)
+flat out vec4 v_strConst;
+#elif defined(MODE_FULL)
+flat out float v_glowScale;
+#endif
+vec2 cossin(float a) { return vec2(cos(a), sin(a)); }
+#if defined(HAS_WAVE)
+vec2 waveBounds2(vec4 bp, float padA, float padB) {
+float lo = 1e9, hi = 0.0;
+if (bp.y > 0.0) { lo = min(lo, max(0.0, bp.x - padA)); hi = max(hi, bp.x + padA); }
+if (bp.w > 0.0) { lo = min(lo, max(0.0, bp.z - padB)); hi = max(hi, bp.z + padB); }
+if (hi <= 0.0) return vec2(1.0, 0.0);
+return vec2(lo * lo, hi * hi);
+}
+#endif
+void main() {
+qt_TexCoord0 = qt_MultiTexCoord0;
+gl_Position = qt_Matrix * qt_Vertex;
+float clockY = mix(915.0, 204.0, song);
+#if defined(HAS_WAVE)
+float mAge = minuteAge();
+float mPow = minutePower();
+vec2 ma = ringParams(mAge);
+vec2 mb = ringParams(mAge - 0.13);
+v_minBurst = vec4(ma.x, ma.y * mPow * 0.8, mb.x, mb.y * mPow * 0.8);
+vec2 na = ringParams(news.z);
+vec2 nb = ringParams(news.z - 0.13);
+v_newsBurst = vec4(na.x, na.y * 1.1, nb.x, nb.y * 1.1);
+#if defined(MODE_SONG)
+vec2 mb2 = waveBounds2(v_minBurst, 48.0, 140.0);
+vec2 nb2 = waveBounds2(v_newsBurst, 48.0, 140.0);
+#else
+vec2 mb2 = waveBounds2(v_minBurst, 270.0, 140.0);
+vec2 nb2 = waveBounds2(v_newsBurst, 270.0, 140.0);
+#endif
+v_burstBounds = vec4(mb2, nb2);
+#endif
+#if defined(MODE_JOINED) || defined(MODE_FULL)
+float s = 0.5 + 0.5 * sin(t * 6.28318 - 1.6);
+float s2 = s * s;
+float s4 = s2 * s2;
+float beat = 0.75 + 0.5 * noise(vec2(t * 5.0, 1.0)) + 0.5 * (s4 * s4 * s4);
+float glowBeat = beat * smoothstep(0.0, 0.3, bond);
+float sparkFade = smoothstep(0.5, 1.0, bond);
+float flicker = 0.86 + 0.28 * noise(vec2(t * 3.1, 2.0));
+float glowScale = flicker * smoothstep(0.75, 1.0, bond);
+#else
+float glowBeat = 0.0;
+float sparkFade = 0.0;
+#endif
+#if defined(MODE_JOINED)
+v_scales = vec4(glowBeat, sparkFade, clockY, glowScale);
+v_rotB = cossin(2.4 - t * 0.06);
+float pe0 = -t * (1.6 + energy);
+float dpe = 4.0 - t * 0.2;
+v_pEven = vec4(cossin(pe0), cossin(dpe));
+float po0 = t * (1.7 + energy) + 2.0;
+float dpo = 4.0 + t * 0.2;
+v_pOdd = vec4(cossin(po0), cossin(dpo));
+#elif defined(MODE_SONG)
+v_scales = vec4(0.0, 0.0, clockY, 0.0);
+float span = max(1.0, ends - from.x);
+v_strConst = vec4(span, 1.0 / span, 9.0 * span * (1.0 / 3117.0) + 2.0, 7.0 * span * (1.0 / 3117.0));
+#elif defined(MODE_FULL)
+v_scales = vec4(glowBeat, sparkFade, clockY, smoothstep(0.6, 0.0, bond));
+v_glowScale = glowScale;
+#else
+v_scales = vec4(0.0, 0.0, clockY, smoothstep(0.6, 0.0, bond));
+#endif
+}
+"#

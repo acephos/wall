@@ -3,7 +3,7 @@
 /// out all of them, from the same clock and the same music, in steps of one
 /// 240th of a second. Whatever each of them began with dies away within
 /// seconds, so they show the same without telling each other.
-namespace paint
+namespace wall
 
 const LANES: u64 = 8
 const NODES: u64 = 160
@@ -131,6 +131,7 @@ fn Silk.breathe(mut s: Silk, t: f64, song: f32) {
 }
 
 const TAU: f32 = 6.2831855
+const PI: f32 = 3.1415927
 
 /// Takes every step up to `at` (milliseconds since 1970, by the clock both walls share).
 fn Silk.follow(mut s: Silk, at: f64, mut m: Music) {

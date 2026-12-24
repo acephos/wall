@@ -1,0 +1,46 @@
+/// `wall plates FILE PICTURE..`: reads the pictures a look is made with and leaves each as plain points in FILE.0, FILE.1 ..,
+/// so that the wall itself has no need to know any kind of file. PICTURE is a path, with @WIDTHxHEIGHT to have it fill that.
+namespace wall
+
+fn plates(to: str, all: [str]) -> i32 needs { C } {
+    for i in 0..all.len() {
+        let mark = all[i].rfind("@") ?? all[i].len()
+        let path = all[i][0..mark].clone()
+        let (w, h) = if mark < all[i].len() { let s = all[i][mark + 1..all[i].len()]; let x = s.find("x") ?? 0; (std.num.parse_u32(s[0..x]) ?? 0, std.num.parse_u32(s[x + 1..s.len()]) ?? 0) } else { (0u32, 0u32) }
+        if plate(path, w, h, "$to.$i") { say("plate $i") } else { warn("wall: ${path} can't be read"); say("none $i") }
+    }
+    0
+}
+
+fn plate(path: str, w: u32, h: u32, to: str) -> bool needs { C } {
+    let p = try { image.decode(bytes_in(path), image.Caps.default())? } catch { _ => return false }
+    if p.w == 0 || p.h == 0 { return false }
+    let from = (0u64, 0u64)
+    let size = (p.w.to_u64(), p.h.to_u64())
+    if w > 0 && h > 0 {
+        // Large enough to fill all of it; what is too much is cut off on both sides
+        let k = std.f64.max(w.to_f64() / p.w.to_f64(), h.to_f64() / p.h.to_f64())
+        let (a, b) = (std.num.max(w, (p.w.to_f64() * k + 0.5).to_u32()), std.num.max(h, (p.h.to_f64() * k + 0.5).to_u32()))
+        if a != p.w || b != p.h { p = try { image.resample(p, a, b, .Lanczos)? } catch { _ => return false } }
+        from = (((a - w) / 2).to_u64(), ((b - h) / 2).to_u64())
+        size = (w.to_u64(), h.to_u64())
+    }
+    // The colors as far as they are there, the way they are laid over each other
+    let out = std.bytes.Bytes.with_capacity(40 + size.0 * size.1 * 4)
+    out.push_str("plate ${size.0} ${size.1}\n")
+    for y in 0..size.1 {
+        let row = ((y + from.1) * p.w.to_u64() + from.0) * 4
+        for k in 0..size.0 { let a = p.pixels[(row + k * 4 + 3)..(row + k * 4 + 4)][0].to_u32(); for c in 0..3u64 { let t = p.pixels[row + k * 4 + c].to_u32() * a; out.push_byte(((t + (t >> 8) + 128) >> 8).to_u8()) }; out.push_byte(a.to_u8()) }
+    }
+    kept(to, out)
+}
+
+/// Whole or not at all.
+fn kept(to: str, all: std.bytes.Bytes) -> bool needs { C } {
+    let beside = "$to.new"
+    let fd = C.open(z(beside), FRESH, 0x180)
+    if fd < 0 { return false }
+    put(fd, all)
+    C.close(fd)
+    C.rename(z(beside), z(to)) == 0
+}

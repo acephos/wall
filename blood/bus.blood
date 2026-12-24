@@ -2,7 +2,7 @@
 /// (dbus.freedesktop.org/doc/dbus-specification.html)
 namespace wall
 
-struct Bus { fd: i32, serial: u32 = 0 }
+struct Bus { fd: i32, serial: u32 = 0, missed: bool = false } // missed: something was said while we waited for an answer
 
 fn align(mut b: std.bytes.Bytes, to: u64) { while b.len() % to != 0 { b.push_byte(0) } }
 fn put_u32(mut b: std.bytes.Bytes, n: u32) { align(mut b, 4); b.push_u32_le(n) }
@@ -81,6 +81,7 @@ fn Bus.call(mut b: Bus, to: str, path: str, face: str, what: str, kind: str, bod
             let one = r.kind()
             if code == 5 { answers = r.u32() } else if code == 8 { sort = r.kind() } else { r.value(one, 0); () }
         }
+        if head[1] == 4 { b.missed = true }
         if answers != b.serial || (head[1] != 2 && head[1] != 3) { continue }
         if head[1] == 3 { return .None }
         let rest_of = Reader { b: all[start..start + long], at: 0 }

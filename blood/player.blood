@@ -1,0 +1,118 @@
+/// `wall player`: what plays on this computer, one JSON line whenever something about it changes:
+///   {"bus": NAME, "playing": true, "title": .., "artist": .., "album": .., "video": .., "art": .., "length": ms, "position": ms, "at": when}
+/// refryt, which our phones cast to, goes before all others, and is told of also while it is paused.
+namespace wall
+
+struct Track { bus: str, playing: bool = false, title: str = "", artist: str = "", rest: str = "", at: i64 = 0 }
+
+/// The number of a video in its address.
+fn video_of(url: str) -> str {
+    for mark in ["?v=", "&v="] {
+        let id = between(url, mark, "")
+        if id.len() < 11 || (id.len() > 11 && id.byte(11) != '&') { continue }
+        let b: [u8] = id
+        let good = true
+        for i in 0..11u64 { if !(b[i] < 128 && (is_letter(b[i].to_u32()) || is_digit(b[i]))) && b[i] != '-' && b[i] != '_' { good = false } }
+        if good { return id[0..11].clone() }
+    }
+    ""
+}
+
+fn track_of(bus: str, all: Val) -> Track needs { C } {
+    let t = Track { bus: bus.clone(), at: now() }
+    t.playing = all.word("PlaybackStatus") == "Playing"
+    if all.get("Metadata") is .Some(m) {
+        t.title = cut_to(m.word("xesam:title"), 300, false)
+        let by: Vec<str> = []
+        for a in m.items("xesam:artist") { by.push(cut_to(a.s, 200, false)) }
+        t.artist = if by.is_empty() { cut_to(m.word("xesam:artist"), 200, false) } else { std.text.join(by, ", ") }
+        let o = std.bytes.Bytes.new()
+        o.push_byte('{')
+        text(mut o, "album", cut_to(m.word("xesam:album"), 200, false))
+        text(mut o, "video", video_of(m.word("xesam:url")))
+        text(mut o, "art", cut_to(m.word("mpris:artUrl"), 600, false))
+        num(mut o, "length", m.count("mpris:length") / 1000)
+        t.rest = done(o)[1..o.len()].clone()
+    }
+    num_position(mut t, all.count("Position") / 1000)
+    t
+}
+fn num_position(mut t: Track, at: i64) { if !t.rest.is_empty() { t.rest = "${t.rest},\"position\":${std.num.max(at, 0)}" } }
+
+fn Track.line(t: Track) -> str {
+    let o = std.bytes.Bytes.with_capacity(600)
+    o.push_byte('{')
+    text(mut o, "bus", t.bus)
+    flag(mut o, "playing", t.playing)
+    text(mut o, "title", t.title)
+    text(mut o, "artist", t.artist)
+    if !t.rest.is_empty() { o.push_byte(','); o.push_str(t.rest) }
+    num(mut o, "at", t.at)
+    o.push_byte('}')
+    done(o)
+}
+
+fn is_refryt(bus: str) -> bool { std.text.ascii_lower_str(bus).contains("refryt") }
+
+/// The one the wall shows, of all players there are.
+fn Bus.track(mut b: Bus) -> Track needs { C } {
+    let best = Track { bus: "" }
+    let .Some(all) = b.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", "", std.bytes.Bytes.new()) else { return best }
+    for x in all.all {
+        if !x.s.starts_with("$MPRIS.") { continue }
+        let .Some(p) = b.property(x.s, "/org/mpris/MediaPlayer2", "$MPRIS.Player", "") else { continue }
+        let t = track_of(x.s, p)
+        if t.title.is_empty() && t.artist.is_empty() { continue }
+        let own = is_refryt(t.bus)
+        if (t.playing && (own || !best.playing)) || (own && !best.playing) { best = t }
+    }
+    best
+}
+
+fn player(run: str) -> i32 needs { C } {
+    while true {
+        let .Some(b) = bus_at(run) else { rest(2000); continue }
+        for rule in ["type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/mpris/MediaPlayer2'",
+            "type='signal',interface='$MPRIS.Player',member='Seeked'",
+            "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0namespace='$MPRIS'"] {
+            let body = std.bytes.Bytes.new()
+            put_text(mut body, rule)
+            b.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", body)
+            ()
+        }
+        let last = "?"
+        while true {
+            b.missed = false
+            let t = b.track()
+            let at = t.at
+            t.at = 0
+            let new = t.line()
+            t.at = at
+            if new != last { say(t.line()); last = new }
+            if b.missed { continue }
+            // Until the bus says something more; what comes right behind it is taken with it
+            let on = Fds { at: [Fd {}; 12] }
+            on.at[0] = Fd { fd: b.fd }
+            on.at[1] = Fd { fd: 1, events: 0 } // nobody listens to us any more
+            if C.poll(mut on, 2, -1) < 0 { continue }
+            if on.at[1].got != 0 { return 0 }
+            let gone = false
+            let more = true
+            while more && !gone { gone = !b.skip(); on.at[0].got = 0; C.poll(mut on, 1, 2); more = on.at[0].got != 0 }
+            if gone { break }
+        }
+        C.close(b.fd)
+        rest(500)
+    }
+    0
+}
+
+/// Takes one message without looking at it.
+fn Bus.skip(b: Bus) -> bool needs { C } {
+    let head: [u8; 16] = [0; 16]
+    if !filled(b.fd, mut head) || head[0] != 'l' { return false }
+    let long = u32_at(head, 4).to_u64() + (u32_at(head, 12).to_u64() + 7) / 8 * 8
+    if long > 64000000 { return false }
+    let all = std.Vec.filled<u8>(long, 0)
+    filled(b.fd, mut all)
+}

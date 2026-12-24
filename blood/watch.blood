@@ -53,6 +53,14 @@ fn weather(said: str) -> str {
     "{}"
 }
 
+/// One that was told less than two hours ago, after "MS ".
+fn weather_kept(s: str, at: i64) -> str {
+    let i: u64 = 0
+    let .Some(told) = whole(s, mut i) else { return "{}" }
+    if at - told > 7200000 || i + 1 >= s.len() { return "{}" }
+    s[i + 1..s.len()].clone()
+}
+
 /// The battery of the speaker or headset in use, as UPower knows it.
 fn speaker() -> str needs { C } {
     let .Some(b) = bus_at("") else { return "null" }
@@ -155,7 +163,9 @@ fn watch(home: str, run: str) needs { C } {
     let sky = Asked {}
 
     let said_chats = "{\"active\":[],\"total\":0,\"last\":\"\",\"today\":0}"
-    let said_weather = "{}"
+    // The last weather, for a wall that begins anew: the one who knows it does not always answer
+    let sky_at = "$run/acephos-wall-sky"
+    let said_weather = weather_kept(file(sky_at), now())
     let said_machine = "{}"
     let said_note = "\"\""
     let said_work = "{\"jobs\":[],\"ended\":null}"
@@ -260,6 +270,7 @@ fn watch(home: str, run: str) needs { C } {
                 let w = weather(told)
                 if w != "{}" {
                     ask_sky = ms() + WEATHER
+                    replace(sky_at, "${now()} $w")
                     if w != said_weather { said_weather = w; changed = true }
                 }
             }

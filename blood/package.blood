@@ -8,7 +8,11 @@ Package {
             "getdents64", "clock_gettime", "localtime_r", "gmtime_r", "mktime", "sysconf", "getuid", "getpid"
             "inotify_init1", "inotify_add_watch", "pidfd_open", "waitpid", "kill", "pipe2"
             "socket", "connect", "bind", "listen", "accept4", "send", "recv", "setsockopt"
+            "ppoll", "sendmsg", "calloc", "memcpy", "clock_nanosleep"
+            "egl*", "gl*", "gbm_*", "pango_*", "cairo_*"
             "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
         ]
+        linux: Link { }
     }
+    deps: [Dep { name: "image", source: .Blood }]
 }

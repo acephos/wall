@@ -1,0 +1,88 @@
+/// `wall cover ADDRESS FILE`: fetches a song's cover and leaves it as plain points, so that the wall itself never has to
+/// read a picture made by a stranger: "cover WIDTH HEIGHT\n", then its light (64 x 64, RGBA, far out of focus), then the
+/// picture (RGBA).
+namespace wall
+
+const COVER: u32 = 544 // the largest side that is kept
+
+fn cover(address: str, to: str) -> i32 needs { C } {
+    let said = if address.starts_with("https://") {
+        // As the player gives it: small, or a frame of the video
+        let t = talk(["curl", "-sSfL", "--proto", "=https", "-m", "8", "--max-filesize", "12000000", "-A", "Mozilla/5.0", address.clone()], "")
+        let .Some(t) = t else { warn("wall: curl can't be started"); return 1 }
+        let all = std.bytes.Bytes.new()
+        let buf: [u8; 65536] = [0; 65536]
+        while true { let n = C.read(t.out, mut buf); if n <= 0 { break }; all.push_bytes(buf[0..n.to_u64()]); if all.len() > 12000000 { break } }
+        C.close(t.out)
+        C.close(t.errors)
+        if ended(t.pid) != 0 { warn("wall: the cover did not come"); return 1 }
+        std.bytes.Bytes.into_vec(move all)
+    } else if address.starts_with("file:///") { bytes_in(unescaped_path(address[7..address.len()])) } else { return 1 }
+    let picture = try { image.decode(said, image.Caps.default())? } catch { _ => { warn("wall: the cover can't be read"); return 1 } }
+    let (w, h) = (picture.w, picture.h)
+    if w == 0 || h == 0 { return 1 }
+    let most = std.num.max(w, h)
+    let small = if most > COVER * 5 / 4 { try { image.resample(picture, std.num.max(1, w * COVER / most), std.num.max(1, h * COVER / most), .Lanczos)? } catch { _ => return 1 } } else { picture }
+    let (w, h) = (small.w.to_u64(), small.h.to_u64())
+    let out = std.bytes.Bytes.with_capacity(20000 + w * h * 4)
+    out.push_str("cover $w $h\n")
+    out.push_bytes(light(small.pixels, w, h))
+    out.push_bytes(small.pixels)
+    if !kept(to, out) { return 1 }
+    say("ready")
+    0
+}
+
+/// The band across its middle, 64 points wide and high, three times softened.
+fn light(p: [u8], w: u64, h: u64) -> Vec<u8> {
+    // The largest square in it, and of that the part both walls together are wide
+    let side = std.num.min(w, h)
+    let (x0, y0) = ((w - side) / 2, (h - side) / 2 + side * 21 / 100)
+    let tall = std.num.max(1, side * 58 / 100)
+    let out: Vec<u8> = std.Vec.filled(16384, 255)
+    for y in 0..64u64 { for x in 0..64u64 {
+        let (xa, xb) = (x0 + x * side / 64, x0 + std.num.max((x + 1) * side / 64, x * side / 64 + 1))
+        let (ya, yb) = (y0 + y * tall / 64, y0 + std.num.max((y + 1) * tall / 64, y * tall / 64 + 1))
+        let sum: [u64; 3] = [0; 3]
+        let n: u64 = 0
+        for j in ya..std.num.min(yb, h) { for i in xa..std.num.min(xb, w) { let k = (j * w + i) * 4; for c in 0..3u64 { sum[c] += p[k + c].to_u64() }; n += 1 } }
+        for c in 0..3u64 { out[(y * 64 + x) * 4 + c] = (sum[c] / std.num.max(1, n)).to_u8() }
+    } }
+    soften(move out)
+}
+/// Three times the mean of what is around each point.
+fn soften(move p: Vec<u8>) -> Vec<u8> {
+    let now = p
+    for _ in 0..3u64 {
+        for down in [false, true] {
+            let to: Vec<u8> = std.Vec.filled(16384, 255)
+            for y in 0..64i64 { for x in 0..64i64 { for c in 0..3u64 {
+                let sum: u32 = 0
+                for k in -4..5i64 {
+                    let at = if down { std.num.clamp(y + k, 0, 63) * 64 + x } else { y * 64 + std.num.clamp(x + k, 0, 63) }
+                    sum += now[at.to_u64() * 4 + c].to_u32()
+                }
+                to[(y * 64 + x).to_u64() * 4 + c] = (sum / 9).to_u8()
+            } } }
+            now = to
+        }
+    }
+    now
+}
+
+fn unescaped_path(s: str) -> str {
+    let b: [u8] = s
+    let o = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() { if b[i] == '%' && i + 2 < b.len() { o.push_byte((std.num.parse_u64_radix(s[i + 1..i + 3], 16) ?? 63).to_u8()); i += 3 } else { o.push_byte(b[i]); i += 1 } }
+    std.text.from_utf8_lossy(o)
+}
+fn bytes_in(path: str) -> Vec<u8> needs { C } {
+    let all = std.bytes.Bytes.new()
+    let fd = C.open(z(path), READ, 0)
+    if fd < 0 { return [] }
+    let buf: [u8; 65536] = [0; 65536]
+    while all.len() < 40000000 { let n = C.read(fd, mut buf); if n <= 0 { break }; all.push_bytes(buf[0..n.to_u64()]) }
+    C.close(fd)
+    std.bytes.Bytes.into_vec(move all)
+}

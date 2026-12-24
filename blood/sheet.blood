@@ -1,0 +1,188 @@
+/// What lies over the picture: words, bars and lights, as a list of boxes. It is made anew only when
+/// something in it changes, and only the boxes that differ from the last list are drawn again.
+namespace wall
+
+const PART: u64 = 16 // numbers to a box
+
+@derive(Copy) struct Ink { r: f32 = 1.0, g: f32 = 1.0, b: f32 = 1.0 }
+fn ink(hex: u32) -> Ink { Ink { r: (hex >> 16 & 255).to_f32() / 255.0, g: (hex >> 8 & 255).to_f32() / 255.0, b: (hex & 255).to_f32() / 255.0 } }
+fn mix_ink(a: Ink, b: Ink, k: f32) -> Ink { Ink { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k } }
+
+/// Something on its way from one value to another.
+@derive(Copy) struct Glide { from: f32 = 0.0, to: f32 = 0.0, at: f64 = 0.0, long: f32 = 1.0, curve: u8 = 0 }
+const QUICK: u8 = 1  // the desktop's own curve; 0 is a softer one
+const SINE: u8 = 2   // slow at both ends
+const EVENLY: u8 = 3
+fn stand(v: f32) -> Glide { Glide { from: v, to: v } }
+fn Glide.go(mut g: Glide, to: f32, now: f64, long: f32) { if g.to != to { g.from = g.value(now); g.to = to; g.at = now; g.long = long } }
+fn Glide.value(g: Glide, now: f64) -> f32 {
+    let t = ((now - g.at) / g.long.to_f64()).to_f32()
+    if t >= 1.0 { return g.to }
+    if t <= 0.0 { return g.from }
+    let left = 1.0 - t
+    let k = if g.curve == QUICK { left * left * left * left * left } else if g.curve == SINE { 0.5 + 0.5 * (t * PI).cos() } else if g.curve == EVENLY { left } else { left * left * left }
+    g.to + (g.from - g.to) * k
+}
+fn Glide.moves(g: Glide, now: f64) -> bool { g.from != g.to && now < g.at + g.long.to_f64() }
+
+@derive(Copy) struct Area { x: i32 = 0, y: i32 = 0, w: i32 = 0, h: i32 = 0 }
+fn Area.none(a: Area) -> bool { a.w <= 0 || a.h <= 0 }
+fn Area.with(a: Area, b: Area) -> Area {
+    if a.none() { return b }
+    if b.none() { return a }
+    let x = std.num.min(a.x, b.x)
+    let y = std.num.min(a.y, b.y)
+    Area { x, y, w: std.num.max(a.x + a.w, b.x + b.w) - x, h: std.num.max(a.y + a.h, b.y + b.h) - y }
+}
+
+fn Area.within(a: Area, b: Area) -> Area {
+    if a.none() { return a }
+    let x = std.num.max(a.x, b.x)
+    let y = std.num.max(a.y, b.y)
+    Area { x, y, w: std.num.min(a.x + a.w, b.x + b.w) - x, h: std.num.min(a.y + a.h, b.y + b.h) - y }
+}
+fn Area.in(a: Area, b: Area) -> bool { a.none() || (a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h) }
+
+struct Sheet {
+    letters: Letters
+    unit: f32
+    size: (i32, i32)
+    v: Vec<f32>       // the boxes, PART numbers each
+    old: Vec<f32>     // those that are on the screen
+    fade: f32 = 1.0   // for all that is put from now on
+    top: f32 = -9000.0 // nothing is put above and below these, in points
+    end: f32 = 9000.0
+    next: f64 = 0.0   // when something in it changes by itself
+    now: f64 = 0.0
+    program: u32
+    view: i32
+    pile: Pile
+}
+
+/// Boxes as the chip has them.
+struct Pile { set: u32, buffer: u32, many: i32 = 0 }
+fn new_pile() -> Pile needs { G } {
+    let set = Id {}
+    G.sets(1, mut set)
+    G.bind_set(set.v)
+    let buffer = Id {}
+    G.buffers(1, mut buffer)
+    G.bind_buffer(0x8892, buffer.v)
+    for i in 0..4u32 {
+        G.use_part(i)
+        G.part(i, 4, 0x1406, 0, 64, i.to_u64() * 16)
+        G.each(i, 1)
+    }
+    G.bind_set(0)
+    Pile { set: set.v, buffer: buffer.v }
+}
+fn Pile.lay(mut p: Pile, v: Vec<f32>) needs { G } {
+    p.many = (v.len() / PART).to_i32()
+    if p.many == 0 { return }
+    G.bind_buffer(0x8892, p.buffer)
+    G.fill(0x8892, (v.len() * 4).to_i64(), v, 0x88E8)
+}
+/// `up`: 1 on the screen, -1 into a picture that is read from its top.
+fn Pile.draw(p: Pile, s: Sheet, size: (i32, i32), up: f32) needs { G } {
+    if p.many == 0 { return }
+    G.use_program(s.program)
+    G.set4(s.view, size.0.to_f32(), size.1.to_f32(), up, 0.0)
+    G.enable(0x0BE2)
+    G.blend(1, 0x0303)
+    G.bind_set(p.set)
+    G.draw_many(5, 0, 4, p.many)
+    G.bind_set(0)
+}
+
+fn new_sheet(move letters: Letters, size: (i32, i32)) -> Sheet needs { G, P, C } {
+    let program = joined(FLAT_VERT, FLAT_FRAG)
+    G.use_program(program)
+    G.set_whole(G.uniform(program, c"sheet"), 3)
+    let unit = letters.unit
+    Sheet { letters, unit, size, v: [], old: [], program, view: G.uniform(program, c"screen"), pile: new_pile() }
+}
+
+/// Something changes again at `at`.
+fn Sheet.until(mut s: Sheet, at: f64) { if at < s.next { s.next = at } }
+/// The value a glide has now; it is looked at again while it moves.
+fn Sheet.value(mut s: Sheet, g: Glide) -> f32 { if g.moves(s.now) { s.next = s.now }; g.value(s.now) }
+
+fn Sheet.start(mut s: Sheet, now: f64) {
+    s.v.clear()
+    s.now = now
+    s.next = now + 3600000.0
+    s.fade = 1.0
+    s.letters.turn += 1
+    s.letters.again = false
+}
+
+fn Sheet.box(mut s: Sheet, x: f32, y: f32, w: f32, h: f32, from: (f32, f32, f32, f32), c: Ink, a: f32, how: (f32, f32, f32, f32)) {
+    let a = a * s.fade
+    if a < 0.004 || y + h <= s.top || y >= s.end || w <= 0.0 || h <= 0.0 { return }
+    let over = std.f32.max(0.0, s.top - y)
+    let under = std.f32.max(0.0, y + h - s.end)
+    let k = from.3 / h
+    for n in [x, y + over, w, h - over - under, from.0, from.1 + over * k, from.2, from.3 - (over + under) * k, c.r, c.g, c.b, a, how.0, how.1, how.2, how.3] { s.v.push(n) }
+}
+
+/// A piece of words whose box begins at x, y (units); `lean` 1: x is its middle, 2: its right end.
+fn Sheet.put(mut s: Sheet, l: Label, x: f32, y: f32, lean: u8, c: Ink, a: f32) {
+    if l.w == 0 { return }
+    let u = s.unit
+    let from = std.f32.round((x - if lean == 1 { l.wide * 0.5 } else if lean == 2 { l.wide } else { 0.0 }) * u)
+    s.box(from + l.left.to_f32(), std.f32.round(y * u) + l.up.to_f32(), l.w.to_f32(), l.h.to_f32(), (l.x.to_f32(), l.y.to_f32(), l.w.to_f32(), l.h.to_f32()), c, a, (0.0, 0.0, 0.0, 0.0))
+}
+/// The same, grown or shrunk by `kx` and `ky` around the point px, py of its box (units).
+fn Sheet.put_scaled(mut s: Sheet, l: Label, x: f32, y: f32, px: f32, py: f32, kx: f32, ky: f32, c: Ink, a: f32) {
+    if l.w == 0 { return }
+    let u = s.unit
+    let left = (x + px) * u + (l.left.to_f32() - px * u) * kx
+    let up = (y + py) * u + (l.up.to_f32() - py * u) * ky
+    s.box(left, up, l.w.to_f32() * kx, l.h.to_f32() * ky, (l.x.to_f32(), l.y.to_f32(), l.w.to_f32(), l.h.to_f32()), c, a, (0.0, 0.0, 0.0, 0.0))
+}
+/// Sets words and puts them; gives what they take.
+fn Sheet.say(mut s: Sheet, words: str, t: Type, x: f32, y: f32, lean: u8, c: Ink, a: f32) -> Label needs { G, P } {
+    let l = s.letters.set(words, t)
+    s.put(l, x, y, lean, c, a)
+    l
+}
+/// The same standing on the line `foot`, whatever their size.
+fn Sheet.stand(mut s: Sheet, words: str, t: Type, x: f32, foot: f32, lean: u8, c: Ink, a: f32) -> Label needs { G, P } {
+    let l = s.letters.set(words, t)
+    s.put(l, x, foot - l.foot, lean, c, a)
+    l
+}
+/// A bar; its edges lie on whole points.
+fn Sheet.bar(mut s: Sheet, x: f32, y: f32, w: f32, h: f32, round: f32, c: Ink, a: f32) {
+    let u = s.unit
+    let x0 = std.f32.round(x * u)
+    let y0 = std.f32.round(y * u)
+    s.box(x0, y0, std.f32.round((x + w) * u) - x0, std.f32.round((y + h) * u) - y0, (0.0, 0.0, 0.0, 0.0), c, a, (1.0, round * u, 0.0, 0.0))
+}
+
+/// What differs between the new list and the one on the screen.
+fn Sheet.changed(s: Sheet) -> Area {
+    let out = Area {}
+    let n = std.num.max(s.v.len(), s.old.len()) / PART
+    for i in 0..n {
+        let at = i * PART
+        let same = at < s.v.len() && at < s.old.len()
+        if same { for k in at..at + PART { if s.v[k] != s.old[k] { same = false; break } } }
+        if same { continue }
+        if at < s.v.len() { out = out.with(around(s.v, at)) }
+        if at < s.old.len() { out = out.with(around(s.old, at)) }
+    }
+    out
+}
+fn around(v: [f32], at: u64) -> Area {
+    let x = std.f32.floor(v[at]).to_i32()
+    let y = std.f32.floor(v[at + 1]).to_i32()
+    Area { x, y, w: std.f32.ceil(v[at] + v[at + 2]).to_i32() - x, h: std.f32.ceil(v[at + 1] + v[at + 3]).to_i32() - y }
+}
+
+/// Hands the new list to the chip. After that it is the one on the screen.
+fn Sheet.lay(mut s: Sheet) needs { G } {
+    s.pile.lay(s.v)
+    std.mem.swap(mut s.v, mut s.old)
+}
+fn Sheet.draw(s: Sheet) needs { G } { s.pile.draw(s, s.size, 1.0) }

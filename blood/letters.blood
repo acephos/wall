@@ -1,0 +1,220 @@
+/// Words: Pango sets them, in any script, and Cairo draws each piece once. They are kept side by
+/// side on one sheet in the graphics chip, so a picture takes them from there for next to nothing.
+namespace wall
+
+@repr(C) @derive(Copy) struct Box4 { x: i32 = 0, y: i32 = 0, w: i32 = 0, h: i32 = 0 }
+
+shareable extern service P {
+    fn map() -> u64 = "pango_cairo_font_map_get_default"
+    fn add(map: u64, @ptr file: [u8], why: u64) -> i32 = "pango_font_map_add_font_file"
+    fn context(map: u64) -> u64 = "pango_font_map_create_context"
+    fn whole_steps(c: u64, yes: i32) = "pango_context_set_round_glyph_positions"
+    fn options() -> u64 = "cairo_font_options_create"
+    fn fit(o: u64, how: i32) = "cairo_font_options_set_hint_style"
+    fn fit_steps(o: u64, how: i32) = "cairo_font_options_set_hint_metrics"
+    fn edges(o: u64, how: i32) = "cairo_font_options_set_antialias"
+    fn draw_so(c: u64, o: u64) = "pango_cairo_context_set_font_options"
+    fn layout(c: u64) -> u64 = "pango_layout_new"
+    fn words(l: u64, s: [u8]) = "pango_layout_set_text"
+    fn face(@ptr s: [u8]) -> u64 = "pango_font_description_from_string"
+    fn size(f: u64, s: f64) = "pango_font_description_set_absolute_size"
+    fn dress(l: u64, f: u64) = "pango_layout_set_font_description"
+    fn wide(l: u64, w: i32) = "pango_layout_set_width"
+    fn tall(l: u64, h: i32) = "pango_layout_set_height"
+    fn cut(l: u64, how: i32) = "pango_layout_set_ellipsize"
+    fn turn(l: u64, how: i32) = "pango_layout_set_wrap"
+    fn lean(l: u64, how: i32) = "pango_layout_set_alignment"
+    fn step(l: u64, factor: f32) = "pango_layout_set_line_spacing"
+    fn marks() -> u64 = "pango_attr_list_new"
+    fn mark(all: u64, one: u64) = "pango_attr_list_insert"
+    fn unmark(all: u64) = "pango_attr_list_unref"
+    fn apart(by: i32) -> u64 = "pango_attr_letter_spacing_new"
+    fn extra(@ptr s: [u8]) -> u64 = "pango_attr_font_features_new"
+    fn marked(l: u64, all: u64) = "pango_layout_set_attributes"
+    fn reach(l: u64, mut ink: Box4, mut room: Box4) = "pango_layout_get_extents"
+    fn foot(l: u64) -> i32 = "pango_layout_get_baseline"
+    fn lines(l: u64) -> i32 = "pango_layout_get_line_count"
+    fn picture(format: i32, w: i32, h: i32) -> u64 = "cairo_image_surface_create"
+    fn pen(s: u64) -> u64 = "cairo_create"
+    fn go(c: u64, x: f64, y: f64) = "cairo_translate"
+    fn ink(c: u64, r: f64, g: f64, b: f64) = "cairo_set_source_rgb"
+    fn write(c: u64, l: u64) = "pango_cairo_show_layout"
+    fn flush(s: u64) = "cairo_surface_flush"
+    fn points(s: u64) -> u64 = "cairo_image_surface_get_data"
+    fn stride(s: u64) -> i32 = "cairo_image_surface_get_stride"
+    fn drop_pen(c: u64) = "cairo_destroy"
+    fn drop(s: u64) = "cairo_surface_destroy"
+}
+
+// The faces: one file for each weight
+const PLAIN: u8 = 0
+const MEDIUM: u8 = 1
+const STRONG: u8 = 2
+const HEAVY_: u8 = 3
+const SERIF: u8 = 4
+const SIGNS: u8 = 5 // the bar's own, which has the little pictures
+const BLOCKS: u8 = 6
+const FACES: [str; 7] = ["Instrument Sans", "Instrument Sans Medium", "Instrument Sans SemiBold", "Instrument Sans Bold", "Instrument Serif", "monospace", "Jersey 10,"] // the comma: what follows is no size
+const FILES: [str; 6] = ["InstrumentSans-Regular", "InstrumentSans-Medium", "InstrumentSans-SemiBold", "InstrumentSans-Bold", "InstrumentSerif", "Jersey10"]
+
+/// How words are set. Sizes are in units of the wall.
+@derive(Copy) struct Type {
+    size: f32 = 25.0
+    face: u8 = 1
+    apart: f32 = 0.0     // more room between letters, or less
+    even: bool = false   // all digits equally wide
+    room: f32 = 0.0      // how wide it may be before it is cut or turned; 0: as wide as it is
+    lines: i32 = 1
+    lean: u8 = 0         // 0 left, 1 middle, 2 right, for more than one line
+    step: f32 = 1.0      // from line to line, against what the face asks for
+}
+
+/// Words that are drawn: where on the sheet, and where they go when their first line starts at a point.
+@derive(Copy) struct Label {
+    key: u64 = 0
+    x: i32 = 0, y: i32 = 0, w: i32 = 0, h: i32 = 0 // on the sheet, in points
+    rw: i32 = 0, rh: i32 = 0         // the room it has there
+    left: i32 = 0, up: i32 = 0       // from the start of its box to the top left of what is drawn, in points
+    wide: f32 = 0.0, tall: f32 = 0.0 // what it takes, in units
+    foot: f32 = 0.0                  // where the first line stands, from the top
+    used: u64 = 0
+}
+
+const SHEET: i32 = 2048
+
+struct Row { y: i32, h: i32, end: i32 }
+
+struct Letters {
+    unit: f32          // points to a unit
+    line: u64          // the one layout, set anew for each piece
+    faces: Vec<u64>
+    all: Vec<Label>
+    rows: Vec<Row>
+    sheet: u32
+    turn: u64 = 1      // counts the pictures
+    made: u64 = 0      // pieces drawn so far
+    again: bool = false // the sheet was cleared: what this picture took from it before is gone
+}
+
+fn new_letters(unit: f32, home: str) -> Letters needs { G, P } {
+    let map = P.map()
+    for f in FILES { P.add(map, z("$home/fonts/$f.ttf"), 0); () }
+    let c = P.context(map)
+    P.whole_steps(c, 0)
+    let o = P.options()
+    P.fit(o, 1)
+    P.fit_steps(o, 1)
+    P.edges(o, 2)
+    P.draw_so(c, o)
+    let faces: Vec<u64> = []
+    for f in FACES { faces.push(P.face(z(f))) }
+    G.unit(0x84C3)
+    let sheet = texture(0x8229, SHEET, SHEET, 0x2601)
+    Letters { unit, line: P.layout(c), faces, all: [], rows: [], sheet }
+}
+
+@overflow(wrap) fn stir(h: u64, x: u64) -> u64 { let m = (h ^ x) * 0x9E3779B97F4A7C15; m ^ (m >> 29) }
+fn Type.key(t: Type, s: str) -> u64 {
+    let b: [u8] = s
+    let h = stir(b.len(), std.f32.to_bits(t.size).to_u64() | (t.face.to_u64() << 32) | (t.lines.to_u64() << 40) | (t.lean.to_u64() << 48) | (if t.even { 1u64 } else { 0 } << 56))
+    h = stir(h, std.f32.to_bits(t.room).to_u64() | (std.f32.to_bits(t.apart).to_u64() << 32))
+    h = stir(h, std.f32.to_bits(t.step).to_u64())
+    let i: u64 = 0
+    while i + 8 <= b.len() { h = stir(h, u64_at(b, i)); i += 8 }
+    let last: u64 = 0
+    while i < b.len() { last = (last << 8) | b[i].to_u64(); i += 1 }
+    stir(h, last)
+}
+
+/// Where the piece is; it is drawn if it isn't there yet.
+fn Letters.set(mut l: Letters, s: str, t: Type) -> Label needs { G, P } {
+    let key = t.key(s)
+    for i in 0..l.all.len() { if l.all[i].key == key { l.all[i].used = l.turn; return l.all[i] } }
+    l.draw(s, t, key)
+}
+
+fn Letters.draw(mut l: Letters, s: str, t: Type, key: u64) -> Label needs { G, P } {
+    let u = l.unit
+    let at = l.line
+    let f = l.faces[t.face]
+    P.size(f, (t.size * u * 1024.0).to_f64())
+    P.dress(at, f)
+    let marks = P.marks()
+    if t.apart != 0.0 { P.mark(marks, P.apart(std.f32.round(t.apart * u * 1024.0).to_i32())) }
+    if t.even { P.mark(marks, P.extra("tnum=1\0")) }
+    P.marked(at, marks)
+    P.unmark(marks)
+    P.wide(at, if t.room > 0.0 { std.f32.round(t.room * u * 1024.0).to_i32() } else { -1 })
+    P.tall(at, if t.lines > 1 { -t.lines } else { -1 })
+    P.cut(at, if t.room > 0.0 { 3 } else { 0 })
+    P.turn(at, 2)
+    P.lean(at, t.lean.to_i32())
+    P.step(at, if t.step == 1.0 { 0.0 } else { t.step })
+    P.words(at, s)
+    let ink = Box4 {}
+    let room = Box4 {}
+    P.reach(at, mut ink, mut room)
+    let foot = P.foot(at)
+    // The first line stands on a whole point, and starts on one
+    let base = std.f32.ceil(foot.to_f32() / 1024.0).to_i32()
+    let down = base.to_f64() - foot.to_f64() / 1024.0
+    let x0 = (ink.x >> 10) - 1
+    let y0 = ((ink.y + (down * 1024.0).to_i32()) >> 10) - 1
+    let w = ((ink.x + ink.w + 1023) >> 10) + 1 - x0
+    let h = ((ink.y + ink.h + (down * 1024.0).to_i32() + 1023) >> 10) + 1 - y0
+    let out = Label { key, left: x0 - ((room.x + 512) >> 10), up: y0, wide: room.w.to_f32() / 1024.0 / u, tall: room.h.to_f32() / 1024.0 / u, foot: base.to_f32() / u, used: l.turn }
+    if ink.w <= 0 || w > SHEET || h > SHEET { l.all.push(out); return out }
+    let r = l.place(w + 1, h + 1)
+    out.x = r.x
+    out.y = r.y
+    out.w = w
+    out.h = h
+    out.rw = r.w
+    out.rh = r.h
+    let paper = P.picture(2, w, h)
+    let pen = P.pen(paper)
+    P.go(pen, -x0.to_f64(), -y0.to_f64() + down)
+    P.write(pen, at)
+    P.flush(paper)
+    G.unit(0x84C3)
+    G.bind_texture(0x0DE1, l.sheet)
+    G.pack(0x0CF5, 1)
+    G.pack(0x0CF2, P.stride(paper))
+    G.put_from(0x0DE1, 0, r.x, r.y, w, h, 0x1903, 0x1401, P.points(paper))
+    G.pack(0x0CF2, 0)
+    P.drop_pen(pen)
+    P.drop(paper)
+    l.made += 1
+    l.all.push(out)
+    out
+}
+
+/// Room on the sheet: a new place, or that of a piece no picture has needed for a while.
+fn Letters.place(mut l: Letters, w: i32, h: i32) -> Box4 {
+    let best: Option<u64> = .None
+    let waste = 0i32
+    for i in 0..l.all.len() {
+        let a = l.all[i]
+        if a.used + 90 > l.turn || a.rw < w || a.rh < h { continue }
+        let more = a.rw * a.rh - w * h
+        if more * 2 > w * h + 2000 { continue }
+        if best.is_none() || more < waste { best = .Some(i); waste = more }
+    }
+    if best is .Some(i) { let a = l.all[i]; without(mut l.all, i); return Box4 { x: a.x, y: a.y, w: a.rw, h: a.rh } }
+    // Pieces of about the same height share a row
+    for i in 0..l.rows.len() {
+        let r = l.rows[i]
+        if r.h >= h && r.h <= h + h / 4 + 2 && r.end + w <= SHEET { let x = r.end; let y = r.y; l.rows[i].end += w; return Box4 { x, y, w, h: r.h } }
+    }
+    let y: i32 = 0
+    for r in l.rows { y = std.num.max(y, r.y + r.h) }
+    if y + h > SHEET {
+        // Full: what this picture has not asked for goes, and all is laid out anew as it is asked for
+        l.all.clear()
+        l.rows.clear()
+        l.again = true
+        y = 0
+    }
+    l.rows.push(Row { y, h: h + h / 8, end: w })
+    Box4 { x: 0, y, w, h: h + h / 8 }
+}

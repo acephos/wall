@@ -1,0 +1,250 @@
+/// The tall wall and the wide one, laid out from what the wall is at the moment.
+namespace wall
+
+const SIGN: Type = Type { size: 36.0, face: 5 }
+
+/// The weather: its sign, and how warm. `x` is where it begins, or ends. The sign is wider than the room its font gives it.
+fn Sheet.sky(mut s: Sheet, n: News, x: f32, y: f32, right: bool, gap: f32, h: Hues) needs { G, P } {
+    if n.temp.is_empty() { return }
+    let warm = s.letters.set(n.temp, DATE)
+    let sign = s.letters.set(n.icon, SIGN)
+    let room = if sign.w > 0 { (sign.left + sign.w).to_f32() / s.unit + gap } else { 0.0 }
+    let x = if right { x - warm.wide - room } else { x }
+    s.put(sign, x, y + warm.foot - sign.foot, 0, h.accent, 1.0)
+    s.put(warm, x + room, y, 0, h.ink, 1.0)
+}
+
+fn clock_type(size: f32, look: str) -> Type {
+    let classic = look == "mercury" || look == "clockwork" || look == "calm" || look == "eyes"
+    let face = if classic { SERIF } else if look == "prism" { PLAIN } else if look == "tectonic" { HEAVY_ } else if look == "synapse" { MEDIUM } else { STRONG }
+    Type { size, face, apart: -size * if classic { 0.02 } else { 0.035 }, even: !classic }
+}
+/// The time in a box `tall` high, in its middle.
+fn Sheet.time(mut s: Sheet, words: str, t: Type, x: f32, y: f32, tall: f32, lean: u8, c: Ink, a: f32) -> f32 needs { G, P } {
+    let l = s.letters.set(words, t)
+    s.put(l, x, y + (tall - l.tall) / 2.0, lean, c, a)
+    l.wide
+}
+
+/// The tall wall for the looks that leave one side of it free for the time or the song, and the lower part for the chats.
+/// The mountain stands on the left, so on the lake that side is the right one.
+fn Wall.tall(mut w: Wall, mut s: Sheet, at: f64, shared: f64, voice: f32) needs { G, P, C } {
+    let h = hues_of(w.look)
+    let music = w.music()
+    let solo = w.solo()
+    let classic = w.look == "mercury" || w.look == "clockwork"
+    let lake = w.is_lake()
+    let ms = shared.to_i64()
+    let d = day_at(at.to_i64())
+    s.until(at + 60000.0 - at % 60000.0)
+    let labors = w.labors()
+    let failed = w.failed()
+    w.idle.go(if music { 0.0 } else { 1.0 }, s.now, 320.0)
+    w.tune.go(if music { 1.0 } else { 0.0 }, s.now, 320.0)
+    w.lone.go(if solo { 1.0 } else { 0.0 }, s.now, 240.0)
+    let rest = 0.96f32
+    let day = "${WEEK[d.weekday.to_u64()]}"
+    let date = "${d.day} ${YEAR[d.month.to_u64()]}"
+    let hours = two_digits(d.hour)
+    let minutes = two_digits(d.min)
+    let lean = if lake { 2u8 } else { 0 }
+    let side = if lake { 996.0f32 } else { MARGIN } // where its words begin, or end
+
+    let a = s.value(w.idle)
+    if a > 0.01 {
+        s.fade = rest * a
+        let big = clock_type(if classic { 360.0 } else { 326.0 }, w.look)
+        let x = if lake { side } else { MARGIN - if classic { 8.0 } else { 14.0 } }
+        s.time(hours, big, x, 58.0, 268.0, lean, h.bright, 1.0)
+        s.time(minutes, big, x, 342.0, 268.0, lean, h.bright, 1.0)
+        let one = s.say(day, DATE, side, 640.0, lean, h.bright, 1.0).tall
+        s.say(date, DATE, side, 644.0 + one, lean, h.ink, 0.72)
+        s.sky(w.news, side, 666.0 + one * 2.0, lake, 14.0, h)
+    }
+    s.fade = rest
+    let name = if w.look == "ribbons" { LINE_Y - 185.5 } else { LINE_Y - 69.5 }
+    let working = !w.bonded && !music && s.labor(labors, failed, MARGIN, name, 912.0, 0.0, shared, h)
+    w.named.go(if !w.conf.name.is_empty() && !music && !working { 1.0 } else { 0.0 }, s.now, 280.0)
+    s.fade = rest * s.value(w.named)
+    s.say(w.conf.name, Type { size: 36.0, face: STRONG }, MARGIN, name - high(36.0) / 2.0, 0, h.ink, 1.0)
+
+    let b = s.value(w.tune)
+    w.spot = Spot { x: if lake { 604.0 } else { MARGIN }, there: rest * b }
+    if b > 0.01 {
+        s.fade = rest * b
+        let y = 496.0f32
+        if !w.me.title.is_empty() { y += s.say(w.me.title, Type { size: 38.0, face: STRONG, apart: -0.4, room: 392.0, lines: if lake { 2 } else { 3 }, lean }, side, y, lean, h.bright, 1.0).tall + 8.0 }
+        if !w.me.artist.is_empty() { y += s.say(w.me.artist, Type { size: 25.0, face: MEDIUM, room: 392.0, lines: if lake { 1 } else { 2 }, lean }, side, y, lean, h.ink, 0.74).tall + 8.0 }
+        let alone = s.value(w.lone)
+        if lake || alone < 1.0 {
+            s.fade = rest * b * if lake { 1.0 } else { 1.0 - alone }
+            if lake {
+                s.time("$hours:$minutes", clock_type(172.0, w.look), side, y + 30.0, 136.0, 2, h.bright, 1.0)
+                let end = side
+                if !w.news.temp.is_empty() { end -= s.say(w.news.temp, DATE, end, y + 172.0, 2, h.ink, 1.0).wide + 14.0 }
+                s.say("${day[0..3]}, ${d.day} ${YEAR[d.month.to_u64()][0..3]}", DATE, end, y + 172.0, 2, h.ink, 1.0)
+                ()
+            } else {
+                let wide = s.time("$hours:$minutes", clock_type(if classic { 156.0 } else { 132.0 }, w.look), MARGIN - 5.0, 972.0, 110.0, 0, h.bright, 1.0)
+                let line = high(36.0)
+                let top = 1074.0 - if w.news.temp.is_empty() { line } else { line * 2.0 + 8.0 }
+                if w.look == "ribbons" {
+                    s.say("$day, $date", DATE, MARGIN + 912.0, top, 2, h.ink, 1.0)
+                    s.sky(w.news, MARGIN + 912.0, top + line + 4.0, true, 12.0, h)
+                } else { // beside the time, clear of what stands on the right
+                    let x = MARGIN + wide + 40.0
+                    s.say("${day[0..3]}, ${d.day} ${YEAR[d.month.to_u64()][0..3]}", DATE, x, top, 0, h.ink, 1.0)
+                    s.sky(w.news, x, top + line + 4.0, false, 12.0, h)
+                }
+            }
+        }
+        if alone > 0.0 && !lake {
+            s.fade = rest * b * alone
+            let small = s.say("$hours:$minutes", clock_type(if classic { 84.0 } else { 72.0 }, w.look), MARGIN, 792.0, 0, h.bright, 1.0)
+            if !w.news.temp.is_empty() { s.stand(w.news.temp, DATE, MARGIN + small.wide + 20.0, 792.0 + small.foot, 0, h.ink, 0.74); () }
+        }
+    }
+    // The words of the song are here only while the other wall is away
+    s.fade = rest * b
+    w.verse.put(mut s, Boards { x: MARGIN, y: 896.0, w: 912.0, h: 432.0, size: 72.0, middle: false, soft: lake }, w.place(at), w.long(), w.playing(), voice, solo, h)
+    s.fade = rest
+    let top = if w.look == "ribbons" { 860.0 + if solo { 358.0 } else if music { 168.0 } else { 0.0 } } else { 1096.0 + if solo { 122.0 } else { 0.0 } }
+    w.lower(mut s, 84.0 + top, if solo { 24.0 } else { 46.0 }, ms, h)
+}
+
+/// Below the line of the tall wall, from its foot up: the readings, a note, and the chats, as many as there is room for.
+fn Wall.lower(w: Wall, mut s: Sheet, top: f32, clear: f32, ms: i64, h: Hues) needs { G, P } {
+    let page = high_page(w.news)
+    let y = 1844.0 - page
+    s.readings(w.news, MARGIN, y, 912.0, ms, h)
+    y -= 10.0
+    let note = w.note()
+    if !note.is_empty() {
+        let long = note.len() > 110
+        let t = Type { size: if long { 25.0 } else { 38.0 }, face: STRONG, room: 848.0, lines: if long { 4 } else { 3 } }
+        let tall = s.letters.set(note, t).tall
+        y -= 24.0 + tall + 44.0
+        s.bar(MARGIN, y, 912.0, tall + 44.0, 22.0, h.accent, 1.0)
+        s.say(note, t, MARGIN + 32.0, y + 22.0, 0, h.paper, 1.0)
+        ()
+    }
+    let all = w.news.talkers
+    if all.is_empty() {
+        y -= 36.0
+        let last = !w.news.last.is_empty()
+        if last { y -= high(25.0); s.say("Last finished: ${w.news.last}", Type { room: 912.0, ..SMALL }, MARGIN, y, 0, h.ink, 0.62); y -= 6.0 }
+        y -= high(25.0)
+        s.say("Message me from your phone", SMALL, MARGIN, y, 0, h.ink, 0.74)
+        y -= 6.0 + high(52.0)
+        s.say("Ready when you are", Type { size: 52.0, face: STRONG, apart: -0.9 }, MARGIN, y, 0, h.bright, 1.0)
+        return
+    }
+    let free = y - top - clear
+    let most = std.num.min(all.len(), 4)
+    let (count, form) = (std.num.min(most, if note.is_empty() { 1 } else { 0 }), FORMS[6])
+    let found = false
+    let n = most
+    while n > 0 && !found {
+        for f in FORMS {
+            let each = 36.0 + f.lines.to_f32() * f.big * 1.16 + if f.before > 0 { 8.0 + 36.0 * f.before.to_f32() } else { 0.0 }
+            if n.to_f32() * (each + 24.0) <= free { count = n; form = f; found = true; break }
+        }
+        n -= 1
+    }
+    let i = count
+    while i > 0 {
+        i -= 1
+        y -= 24.0 + s.talker_height(all[i], form, 912.0)
+        s.talker(all[i], form, MARGIN, y, 912.0, if i + 1 == count { w.news.total - count.to_i64() } else { 0 }, ms, h)
+    }
+}
+
+/// The wide wall beside it.
+fn Wall.wide(mut w: Wall, mut s: Sheet, at: f64, shared: f64, voice: f32, turn: f32) needs { G, P, C } {
+    let h = hues_of(w.look)
+    let eyes = w.look == "eyes"
+    if eyes { h.hot = rainbow(turn) }
+    let column = w.column()
+    let ms = shared.to_i64()
+    let line = LINE_Y - w.conf.drop
+    let rise: f32 = if w.look == "ribbons" { 58.0 } else { 0.0 }
+    let duet = w.duet()
+    let song = w.lit()
+    let joined = w.far.linked && w.far.shown && w.other().is_none()
+    let d = day_at(at.to_i64())
+    s.until(at + 60000.0 - at % 60000.0)
+    w.dim.go(if column { 0.04 } else if eyes { if song { 0.14 } else { 0.2 } } else if song { 0.24 } else { 0.5 }, s.now, 260.0)
+    let rest = 1.0 - s.value(w.dim)
+    s.fade = rest
+    w.bar = Quad { x: 93.0, y: 38.0, z: LINE_Y, w: 3210.0 }
+    w.eerie.there = 0.0
+    // The main wall shows the time for both
+    w.clock.go(if joined || duet { 0.0 } else { 1.0 }, s.now, 280.0)
+    let a = s.value(w.clock)
+    if a > 0.01 {
+        s.fade = rest * a
+        let classic = w.look == "mercury" || w.look == "clockwork"
+        if column { s.time(hours_of(d), clock_type(if classic { 169.6 } else { 148.8 }, w.look), MARGIN - 9.0, line - 180.0, 124.0, 0, h.ink, 1.0) }
+        else if eyes { w.eerie = Eerie { text: hours_of(d), x: MARGIN, y: line - 416.0, there: rest * a, offx: 1134.0 + MARGIN, offy: w.conf.drop + line - 416.0, homex: 2214.0, homey: w.conf.drop + 440.0 } }
+        else { s.time(hours_of(d), Type { size: 424.0, face: SERIF, apart: -4.0 }, MARGIN - 21.0, line - 416.0, 310.0, 0, h.ink, 1.0) }
+        s.fade = rest
+    }
+    let lake = w.is_lake()
+    let from = s.v.len()
+    let stage = if lake { Boards { x: MARGIN, y: 12.0, w: 1992.0, h: 256.0, soft: true } } else if column { Boards { x: MARGIN, y: 168.0, w: 1992.0, h: 404.0 } } else { Boards { x: MARGIN, y: 56.0, w: 1992.0, h: line - 166.0, middle: eyes } }
+    w.verse.put(mut s, stage, w.place(at), w.long(), w.playing(), voice, duet && w.has_words(), h)
+    // On the lake they are light in the sky, and on the water: its drawing takes them from a picture of their own
+    if lake { w.aside = s.v[from..s.v.len()].to_vec(); s.v.truncate(from) }
+
+    // Level with the main wall's date
+    let middle = line - 96.0 - rise + if rise > 0.0 && duet { 26.0 } else { 0.0 } + 26.5
+    let top = middle - high(25.0) / 2.0
+    let end = MARGIN + 1992.0
+    let x = end
+    if duet {
+        let p = w.place(at)
+        if w.playing() { s.until(at + 1000.0 - p % 1000.0) }
+        x -= s.say("${count_of(p)} / ${count_of(w.long())}", EVEN, x, top, 2, h.ink, if w.bonded { 0.86 } else { 0.6 }).wide
+    } else {
+        if w.bonded { x -= s.say("${w.far.ms} ms", EVEN, x, top, 2, h.ink, 0.55).wide + 16.0 }
+        x -= s.say(if w.bonded { "Linked to ${w.conf.peer_name}" } else { "${w.conf.peer_name} is away" }, EVEN, x, top, 2, h.ink, if w.bonded { 0.86 } else { 0.6 }).wide
+    }
+    let sign = s.letters.set(if duet { MUSIC_SIGN } else if w.bonded { LINKED_SIGN } else { APART_SIGN }, Type { size: 30.0, face: 5 })
+    x -= 16.0 + (sign.left + sign.w).to_f32() / s.unit // by its ink: it is wider than the room its font gives it
+    s.put(sign, x, middle - sign.tall / 2.0, 0, if w.bonded { h.accent } else { h.ink }, if w.bonded { 1.0 } else { 0.6 })
+    let from = MARGIN + if column && !joined && !duet { 420.0 } else { 0.0 } // beside the time
+    let working = s.labor(w.labors(), w.failed(), from, middle, 0.0, x - from - 60.0, shared, h)
+    if !duet && !working {
+        if joined { s.say(w.conf.name, Type { size: 36.0, face: STRONG }, from, middle - high(36.0) / 2.0, 0, h.ink, 1.0); () }
+        else { s.say("${WEEK[d.weekday.to_u64()]}, ${d.day} ${YEAR[d.month.to_u64()]}", DATE, from, middle - high(36.0) / 2.0, 0, h.ink, 1.0); () }
+    }
+
+    // This computer's chats
+    let y = line + if rise > 0.0 || !column { 40.0 } else { 54.0 } - rise
+    let n = std.num.min(w.news.talkers.len(), 2)
+    if n == 0 {
+        s.say("Ready when you are", Type { size: 52.0, face: STRONG, apart: -0.9 }, MARGIN, y, 0, h.bright, 1.0)
+        if !w.news.last.is_empty() { s.say("Last finished: ${w.news.last}", Type { room: 1992.0, ..SMALL }, MARGIN, y + high(52.0) + 10.0, 0, h.ink, 0.74); () }
+    }
+    let each = if n > 1 { 948.0f32 } else { 1992.0 }
+    for i in 0..n {
+        s.talker(w.news.talkers[i], Form { big: if n > 1 { 42.0 } else { 52.0 }, lines: 1, before: if w.look == "ribbons" { 1 } else { 0 } }, MARGIN + i.to_f32() * (each + 96.0), y, each, if i + 1 == n { w.news.total - n.to_i64() } else { 0 }, ms, h)
+    }
+
+    // And its readings: one row, and what matters less in small beside them
+    let many = (w.news.readings.len() + w.news.disks.len()).to_f32()
+    let part = std.f32.floor((1992.0 - 44.0 * many) / (many + 1.0))
+    let foot = 1074.0f32
+    let x = MARGIN
+    for r in w.news.readings { s.reading(r, x, foot, part, h); x += part + 44.0 }
+    for r in w.news.disks { s.reading(r, x, foot, part, h); x += part + 44.0 }
+    let battery = w.news.battery
+    let small = Type { size: 23.0, ..SMALL }
+    let strong = Type { size: 23.0, face: STRONG, even: true }
+    let i = 0.0f32
+    for f in [Fact { name: w.news.fan.clone(), value: w.news.fans.clone() }, Fact { name: "Battery", value: if battery < 0 { "—" } else { "$battery%" }, alert: battery >= 0 && battery <= 15 }, Fact { name: "Up", value: w.news.up.clone() }] {
+        s.say(f.name, small, x, foot + i * 31.0, 0, h.ink, 0.6)
+        s.say(f.value, strong, end, foot + i * 31.0, 2, if f.alert { h.alert } else { h.ink }, 0.92)
+        i += 1.0
+    }
+}

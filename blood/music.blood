@@ -1,7 +1,7 @@
 /// What the music does to the ribbons. The ear on the main computer hears it and
 /// names the moment of every sound; each wall gives the cloth its blow when that
 /// moment comes to the room.
-namespace paint
+namespace wall
 
 @derive(Copy) struct Beat { at: f64 = 0.0, v: [f32; 13] }
 @derive(Copy) struct Blow { at: f64, kind: u8, power: f32, place: f32 }
@@ -14,6 +14,8 @@ const CLAP: u8 = 3
 struct Music {
     heard: Vec<Beat>
     blows: Vec<Blow>
+    past: Vec<Blow> = [] // all of them, for as long as something still swings from them
+    rings: Vec<f64> = [] // the drums that reach the lake
     bands: [f32; 8] // the eight bands as they sound now, the bass first
     soft: [f32; 8]  // the same, followed softly
     song: f32 = 0.0 // 1 while music plays, on its way there in between
@@ -38,10 +40,20 @@ fn dice(at: f64, by: i64) -> f32 { ((at.to_i64() * by % 9973).to_f32()) / 9973.0
 fn Music.hear(mut m: Music, b: Beat) {
     m.heard.push(b)
     if m.heard.len() > 90 { without(mut m.heard, 0) }
-    if b.v[8] > 0.0 { m.blows.push(Blow { at: b.at, kind: DRUM, power: b.v[8], place: 0.0 }) }
-    if b.v[9] > 0.0 { m.blows.push(Blow { at: b.at, kind: NOTE, power: b.v[9], place: b.v[11] }) }
-    if b.v[10] > 0.0 { m.blows.push(Blow { at: b.at, kind: SHARP, power: b.v[10], place: dice(b.at, 7919) }) }
-    if b.v[12] > 0.0 { m.blows.push(Blow { at: b.at, kind: CLAP, power: b.v[12], place: dice(b.at, 6151) }) }
+    if b.v[8] > 0.0 {
+        m.blow_at(Blow { at: b.at, kind: DRUM, power: b.v[8], place: 0.0 })
+        let n = m.rings.len()
+        if n == 0 || b.at - m.rings[n - 1] > 540.0 { m.rings.push(b.at); if n > 9 { without(mut m.rings, 0) } }
+    }
+    if b.v[9] > 0.0 { m.blow_at(Blow { at: b.at, kind: NOTE, power: b.v[9], place: b.v[11] }) }
+    if b.v[10] > 0.0 { m.blow_at(Blow { at: b.at, kind: SHARP, power: b.v[10], place: dice(b.at, 7919) }) }
+    if b.v[12] > 0.0 { m.blow_at(Blow { at: b.at, kind: CLAP, power: b.v[12], place: dice(b.at, 6151) }) }
+}
+fn Music.blow_at(mut m: Music, b: Blow) {
+    m.blows.push(b)
+    if m.blows.len() > 40 { without(mut m.blows, 0) } // only the ribbons use them up
+    m.past.push(b)
+    if m.past.len() > 64 { without(mut m.past, 0) }
 }
 
 /// One step of the song at `now`.

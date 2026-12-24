@@ -1,0 +1,250 @@
+/// The two looks with the time in the middle of the tall wall: the painting, and the wall of eyes.
+namespace wall
+
+/// The same words grown or shrunk around the point cx, cy (units), for as long as they move.
+fn Sheet.about(mut s: Sheet, l: Label, x: f32, y: f32, lean: u8, cx: f32, cy: f32, k: f32, c: Ink, a: f32) {
+    if k == 1.0 { s.put(l, x, y, lean, c, a); return }
+    if l.w == 0 { return }
+    let u = s.unit
+    let left = (x - if lean == 1 { l.wide * 0.5 } else if lean == 2 { l.wide } else { 0.0 }) * u + l.left.to_f32()
+    s.box(cx * u + (left - cx * u) * k, cy * u + (y * u + l.up.to_f32() - cy * u) * k, l.w.to_f32() * k, l.h.to_f32() * k, (l.x.to_f32(), l.y.to_f32(), l.w.to_f32(), l.h.to_f32()), c, a, (0.0, 0.0, 0.0, 0.0))
+}
+
+const ROW: f32 = 330.0 // from the top of the time to the row with the day
+
+fn Wall.centred(mut w: Wall, mut s: Sheet, at: f64, shared: f64, turn: f32) needs { G, P, C } {
+    let h = hues_of(w.look)
+    let eyes = w.look == "eyes"
+    if eyes { h.hot = rainbow(turn) }
+    let music = w.music()
+    let duet = w.duet()
+    let ms = shared.to_i64()
+    let d = day_at(at.to_i64())
+    s.until(at + 60000.0 - at % 60000.0)
+    w.dim.go(if eyes { if music { 0.14 } else { 0.2 } } else if music { 0.24 } else { 0.5 }, s.now, 260.0)
+    let rest = 1.0 - s.value(w.dim)
+    w.lift.curve = QUICK
+    w.lift.go(if duet { 1.0 } else { 0.0 }, s.now, 420.0)
+    w.idle.go(if music && !duet { 0.0 } else { 1.0 }, s.now, 220.0)
+    w.alone.go(if music && !duet { 1.0 } else { 0.0 }, s.now, 220.0)
+    w.under.go(if duet { 1.0 } else { 0.0 }, s.now, 280.0)
+    w.bar = Quad { x: 93.0, y: 38.0, z: LINE_Y, w: 3210.0 }
+    w.spot = Spot { x: 280.0, y: 424.0, side: 520.0, round: 28.0, there: rest * s.value(w.under) }
+    w.eerie.there = 0.0
+    let a = s.value(w.idle)
+    if a > 0.01 {
+        let lift = s.value(w.lift)
+        let y = 84.0 + 676.0 * (1.0 - lift)
+        let k = 1.0 - 0.24 * lift // a little smaller over a cover
+        s.fade = rest * a
+        if eyes { w.eerie = Eerie { text: hours_of(d), x: MARGIN, y, size: k, middle: lift, there: rest * a, offx: 84.0, offy: 676.0 - 592.0 * lift, homex: 540.0, homey: 640.0 } }
+        else { let l = s.letters.set(hours_of(d), Type { size: 424.0, face: SERIF, apart: -4.0 }); s.about(l, 70.0, y + (310.0 - l.tall) / 2.0, 0, 540.0, y, k, h.ink, 1.0) }
+        let end = MARGIN + 912.0
+        let row = y + ROW
+        if w.bonded || !s.labor(w.labors(), w.failed(), MARGIN, row + 22.0, 740.0, 0.0, shared, h) {
+            s.about(s.letters.set("${WEEK[d.weekday.to_u64()]}, ${d.day} ${YEAR[d.month.to_u64()]}", DATE), MARGIN, row, 0, 540.0, y, k, h.ink, 1.0)
+        }
+        if !w.news.temp.is_empty() {
+            let warm = s.letters.set(w.news.temp, DATE)
+            let sign = s.letters.set(w.news.icon, SIGN)
+            s.about(warm, end, row, 2, 540.0, y, k, h.ink, 1.0)
+            s.about(sign, end - warm.wide - 9.0 - (sign.left + sign.w).to_f32() / s.unit, row + warm.foot - sign.foot, 0, 540.0, y, k, h.accent, 1.0)
+        }
+    }
+    w.named.go(if !w.conf.name.is_empty() && !music { 1.0 } else { 0.0 }, s.now, 280.0)
+    s.fade = rest * s.value(w.named)
+    s.say(w.conf.name, Type { size: 36.0, face: STRONG }, MARGIN, 662.5 - high(36.0) / 2.0, 0, h.ink, 1.0)
+    if a > 0.01 { s.fade = rest * a; w.lower(mut s, 1134.0, 46.0, ms, h) }
+
+    // The song under its cover, left out of the dimming, so it stands clear of the cover's light
+    let b = s.value(w.under)
+    if b > 0.01 {
+        s.fade = b
+        let t = Type { size: 52.0, face: STRONG, apart: -0.5 }
+        let l = s.letters.set(w.me.title, t)
+        if l.wide > 912.0 { t.size = std.f32.max(38.0, std.f32.floor(52.0 * 912.0 / l.wide)); t.room = 912.0; l = s.letters.set(w.me.title, t) }
+        s.put(l, 540.0, 978.0 + (66.0 - l.tall) / 2.0, 1, ink(0xfffaf0), 1.0)
+        s.say(w.me.artist, Type { room: 912.0, ..DATE }, 540.0, 1052.0, 1, ink(0xe6c583), 1.0)
+    }
+    let c = s.value(w.alone)
+    if c > 0.01 { s.fade = rest * c; w.hybrid(mut s, at, ms, d, h, rest * c) }
+}
+/// A color by its place on the rainbow, not too strong.
+fn rainbow(x: f32) -> Ink {
+    Ink { r: hue_part(x, 0.0), g: hue_part(x, 2.0 / 3.0), b: hue_part(x, 1.0 / 3.0) }
+}
+fn hue_part(x: f32, by: f32) -> f32 { let k = std.f32.clamp(((x + by) % 1.0 * 6.0 - 3.0).abs() - 1.0, 0.0, 1.0); 1.0 - 0.62 * (1.0 - k) }
+
+/// A song on the tall wall alone: the time small above, the cover with its words, or large without any, and what is being
+/// worked on below.
+fn Wall.hybrid(mut w: Wall, mut s: Sheet, at: f64, ms: i64, d: Day, h: Hues, there: f32) needs { G, P, C } {
+    let (x, wide, end) = (80.0f32, 920.0f32, 1000.0f32)
+    let time = s.letters.set(hours_of(d), Type { size: 148.0, face: SERIF, apart: -1.5 })
+    s.put(time, x, 56.0, 0, h.bright, 1.0)
+    let y = 56.0 + time.tall - 18.0
+    if !w.news.temp.is_empty() {
+        y -= high(36.0)
+        let warm = s.letters.set(w.news.temp, DATE)
+        let sign = s.letters.set(w.news.icon, SIGN)
+        s.put(warm, end, y, 2, h.bright, 1.0)
+        s.put(sign, end - warm.wide - 12.0 - (sign.left + sign.w).to_f32() / s.unit, y + warm.foot - sign.foot, 0, h.accent, 1.0)
+        y -= 10.0
+    }
+    y -= high(36.0)
+    s.say("${WEEK[d.weekday.to_u64()]}, ${d.day} ${YEAR[d.month.to_u64()]}", DATE, end, y, 2, h.ink, 1.0)
+
+    // From its foot up: the readings, the chats, a note, a line
+    let foot = 1856.0 - high_page(w.news)
+    s.readings(w.news, x, foot, wide, ms, h)
+    foot -= 32.0
+    let note = w.note()
+    let form = Form { big: 38.0, lines: 1, before: 0 }
+    let n = std.num.min(w.news.talkers.len(), if note.is_empty() { 2 } else { 1 })
+    let more = w.news.total - n.to_i64()
+    if more > 0 { foot -= high(25.0); s.say(more_of(more), SMALL, x, foot, 0, h.ink, 0.5); foot -= 24.0 }
+    if w.news.talkers.is_empty() && note.is_empty() {
+        if !w.news.last.is_empty() { foot -= high(25.0); s.say("Last finished: ${w.news.last}", Type { room: wide, ..SMALL }, x, foot, 0, h.ink, 0.74); foot -= 10.0 }
+        foot -= high(38.0)
+        s.say("Ready when you are", Type { size: 38.0, face: STRONG, apart: -0.4 }, x, foot, 0, h.bright, 0.9)
+        foot -= 24.0
+    }
+    let i = n
+    while i > 0 { i -= 1; foot -= s.talker_height(w.news.talkers[i], form, wide); s.talker(w.news.talkers[i], form, x, foot, wide, 0, ms, h); foot -= 24.0 }
+    if !note.is_empty() {
+        let t = Type { size: 38.0, face: STRONG, room: wide - 56.0, lines: 3 }
+        let tall = s.letters.set(note, t).tall
+        foot -= tall + 44.0
+        s.bar(x, foot, wide, tall + 44.0, 22.0, h.accent, 1.0)
+        s.say(note, t, x + 28.0, foot + 22.0, 0, h.paper, 1.0)
+        foot -= 24.0
+    }
+    foot += 24.0 - 32.0 - 2.0
+    s.bar(x, foot, wide, 2.0, 0.0, h.ink, 0.16)
+    foot -= 36.0
+
+    let top = 56.0 + time.tall + 44.0
+    let place = w.place(at)
+    let long = w.long()
+    let part = if long > 0.0 { std.f64.min(1.0, place / long).to_f32() } else { 0.0 }
+    if w.playing() { s.until(at + 1000.0 - place % 1000.0) }
+    let words = w.has_words()
+    w.verses.go(if words { 1.0 } else { 0.0 }, s.now, 240.0)
+    let shows = s.value(w.verses)
+    let hold = s.fade
+    if words || shows > 0.5 {
+        s.fade = hold * shows
+        // The cover, and beside it what it is and how far
+        let left = x + 228.0
+        let room = wide - 228.0
+        let title = s.letters.set(w.me.title, Type { size: 52.0, face: STRONG, apart: -0.9, room, lines: 2 })
+        let by = s.letters.set(w.me.artist, Type { room, ..DATE })
+        let tall = title.tall + 10.0 + if w.me.artist.is_empty() { 0.0 } else { by.tall + 10.0 } + 14.0 + 6.0 + 8.0 + high(25.0)
+        let all = std.f32.max(196.0, tall)
+        w.spot = Spot { x, y: top + (all - 196.0) / 2.0, side: 196.0, round: 22.0, there: there * shows }
+        let y = top + (all - tall) / 2.0
+        s.put(title, left, y, 0, h.bright, 1.0)
+        y += title.tall + 10.0
+        if !w.me.artist.is_empty() { s.put(by, left, y, 0, h.ink, 0.74); y += by.tall + 10.0 }
+        w.far_bar(mut s, left, y + 14.0, room, 6.0, part, place, long, h, 8.0)
+        let from = top + all + 36.0
+        w.sing(mut s, x, from, wide, foot - from, place, h)
+    }
+    if !words && shows <= 0.5 {
+        s.fade = hold * (1.0 - shows)
+        let title = s.letters.set(w.me.title, Type { size: 52.0, face: STRONG, apart: -1.0, room: wide, lines: 2, lean: 1 })
+        let by = s.letters.set(w.me.artist, Type { room: wide, ..DATE })
+        let others = 44.0 + title.tall + if w.me.artist.is_empty() { 0.0 } else { 12.0 + by.tall } + 36.0 + 7.0 + 12.0 + high(25.0)
+        let side = std.f32.min(740.0, foot - top - others)
+        let y = top + std.f32.min(60.0, (foot - top - others - side) / 2.0)
+        w.spot = Spot { x: 540.0 - side / 2.0, y, side, round: 34.0, there: there * (1.0 - shows) }
+        y += side + 44.0
+        s.put(title, 540.0, y, 1, h.bright, 1.0)
+        y += title.tall
+        if !w.me.artist.is_empty() { y += 12.0; s.put(by, 540.0, y, 1, h.ink, 0.74); y += by.tall }
+        w.far_bar(mut s, 170.0, y + 36.0, 740.0, 7.0, part, place, long, h, 12.0)
+    }
+    s.fade = hold
+}
+/// How far the song is, as a bar, and in numbers under it.
+fn Wall.far_bar(mut w: Wall, mut s: Sheet, x: f32, y: f32, wide: f32, tall: f32, part: f32, place: f64, long: f64, h: Hues, gap: f32) needs { G, P } {
+    s.bar(x, y, wide, tall, tall / 2.0, h.ink, 0.17)
+    s.bar(x, y, std.f32.max(tall, wide * part), tall, tall / 2.0, h.accent, 1.0)
+    w.bar = Quad { x, y: 17.0, z: y + tall / 2.0, w: x + wide }
+    s.say(count_of(place), EVEN, x, y + tall + gap, 0, h.ink, 0.6)
+    if w.verse.plain && w.has_words() { s.say("Lyrics", EVEN, x + wide / 2.0, y + tall + gap, 1, h.ink, 0.5); () }
+    if long > 0.0 { s.say(count_of(long), EVEN, x + wide, y + tall + gap, 2, h.ink, 0.6); () }
+}
+
+/// The words of the song as a page that glides along with it, the line of the moment larger.
+fn Wall.sing(mut w: Wall, mut s: Sheet, x: f32, y: f32, wide: f32, tall: f32, place: f64, h: Hues) needs { G, P } {
+    let count = w.verse.lines.len()
+    if count == 0 || tall < 100.0 { return }
+    let now = if w.verse.plain { -1 } else { w.verse.current(place) }
+    let hold = (s.top, s.end)
+    s.top = y * s.unit
+    s.end = (y + tall) * s.unit
+    if w.playing() && !w.verse.plain && now + 1 < count.to_i64() { s.until(s.now + std.f64.max(0.0, w.verse.lines[(now + 1).to_u64()].at.to_f64() - 200.0 - place)) }
+    let mid = std.num.max(now, 0).to_u64()
+    if w.verse.plain {
+        // Not timed: gently along with the song
+        let high: Vec<f32> = []
+        let sum = 0.0f32
+        for i in 0..count { let a = w.verse.said(mut s, i, false, wide) + 30.0; high.push(a); sum += a }
+        let over = std.f32.max(0.0, sum - tall + 80.0)
+        let long = w.long()
+        let part = if long > 0.0 { std.f64.clamp((place - 8000.0) / std.f64.max(1.0, long - 16000.0), 0.0, 1.0) } else { 0.0 }
+        let at = y + 48.0 - over * part.to_f32()
+        if w.playing() && over > 0.0 { s.until(s.now + 60.0) }
+        for i in 0..count { if at + high[i] > y && at < y + tall { w.verse.speak(mut s, i, x, at, wide, y, tall, false, 0.84, h); () }; at += high[i] }
+    } else {
+        // It glides on to the next line: from where that stood before
+        if now != w.rolled {
+            let was = w.rolled
+            w.rolled = now
+            if was >= 0 && now == was + 1 {
+                let shift = w.roll.value(s.now) + w.verse.seat_of(mut s, mid, was.to_u64(), wide, tall) - w.verse.seat_of(mut s, mid, mid, wide, tall)
+                w.roll = Glide { from: shift, to: 0.0, at: s.now, long: 260.0, curve: QUICK }
+            } else { w.roll = Glide {} }
+        }
+        let slide = s.value(w.roll)
+        let at = y + w.verse.seat_of(mut s, mid, mid, wide, tall) + slide
+        let up = at
+        let i = mid
+        while i > 0 && up > y { i -= 1; up -= 30.0 + w.verse.said(mut s, i, false, wide); w.verse.speak(mut s, i, x, up, wide, y, tall, false, 0.28, h); () }
+        i = mid
+        while i < count && at < y + tall { let on = i.to_i64() == now; at += 30.0 + w.verse.speak(mut s, i, x, at, wide, y, tall, on, if on { 1.0 } else if i == mid + 1 { 0.56 } else { 0.42 }, h); i += 1 }
+    }
+    s.top = hold.0
+    s.end = hold.1
+}
+fn page_type(on: bool, wide: f32) -> Type { Type { size: if on { 52.0 } else { 38.0 }, face: if on { STRONG } else { MEDIUM }, apart: if on { -0.9 } else { -0.3 }, room: wide, lines: 4, step: 1.24 } }
+/// How high a line of that page is.
+fn Verse.said(v: Verse, mut s: Sheet, i: u64, on: bool, wide: f32) -> f32 needs { G, P } {
+    let l = s.letters.set(v.lines[i].text, page_type(on, wide)).tall
+    if v.lines[i].rom.is_empty() { l } else { l + 8.0 + s.letters.set(v.lines[i].rom, Type { size: 25.0, face: PLAIN, room: wide, lines: 3 }).tall }
+}
+/// Where the top of line `i` stands while `now` is sung: that one a third of the way down, but nothing before the first
+/// line or after the last.
+fn Verse.seat_of(v: Verse, mut s: Sheet, i: u64, now: u64, wide: f32, tall: f32) -> f32 needs { G, P } {
+    let mine = v.said(mut s, now, true, wide)
+    let at = tall * 0.34 - mine / 2.0
+    let first = at
+    let k = now
+    while k > 0 && first > -tall { k -= 1; first -= 30.0 + v.said(mut s, k, false, wide) }
+    if k == 0 && first > 56.0 { at -= first - 56.0; first = 56.0 }
+    let down = at + mine
+    k = now + 1
+    while k < v.lines.len() && down < tall { down += 30.0 + v.said(mut s, k, false, wide); k += 1 }
+    if k == v.lines.len() && down < tall - 80.0 && first < 0.0 { at += std.f32.min(tall - 80.0 - down, -first) }
+    k = now
+    while k < i { at += 30.0 + v.said(mut s, k, k == now, wide); k += 1 }
+    at
+}
+fn Verse.speak(v: Verse, mut s: Sheet, i: u64, x: f32, y: f32, wide: f32, top: f32, tall: f32, on: bool, a: f32, h: Hues) -> f32 needs { G, P } {
+    let high = v.said(mut s, i, on, wide)
+    let seat = y - top + high / 2.0
+    let edge = std.f32.clamp(std.f32.min(seat / 70.0, (tall - seat) / 90.0), 0.0, 1.0) * a
+    let l = s.say(v.lines[i].text, page_type(on, wide), x, y, 0, if on { h.bright } else { h.ink }, edge)
+    if !v.lines[i].rom.is_empty() { s.say(v.lines[i].rom, Type { size: 25.0, face: PLAIN, room: wide, lines: 3 }, x, y + l.tall + 8.0, 0, h.ink, edge * if on { 0.76 } else { 0.55 }); () }
+    high
+}

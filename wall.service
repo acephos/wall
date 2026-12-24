@@ -1,0 +1,20 @@
+[Unit]
+Description=The wall on the empty desktop
+PartOf=graphical-session.target
+After=graphical-session.target
+# It begins anew by itself when the monitor or its place changes
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/share/wall/bin/paint
+Restart=always
+RestartSec=0.3
+RestartSteps=8
+RestartMaxDelaySec=30
+# Freed memory goes back to the system at once
+Environment=MALLOC_ARENA_MAX=1 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_MMAP_THRESHOLD_=131072
+# A smooth picture comes before builds
+CPUWeight=1000
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,210 @@
+/// What moves on both walls at once, for the looks that are one drawing over the whole screen. Both computers keep the same
+/// time, so each works all of it out for itself, from that time and from the sounds the main one hears.
+namespace wall
+
+const LEAPT: f64 = 3.5 // seconds a fish is up and its rings last
+
+/// Four numbers that belong together.
+@derive(Copy) struct Quad { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0, w: f32 = 0.0 }
+
+struct World {
+    t: f32 = 0.0              // seconds into the hour
+    bond: Glide = Glide { curve: SINE }     // 1: the two walls are together
+    energy: Glide = Glide { curve: EVENLY } // how much is being worked on
+    alarm: Glide = Glide {}   // 1: somebody waits for an answer
+    sung: Glide = Glide {}    // 1: the side wall shows the words
+    linked: Glide = Glide {}
+    mouth: Glide = Glide {}   // open behind the line that is sung
+    tall: Glide = Glide {}
+    met: bool = true
+    news: Quad = Quad { z: -1.0, w: 1.0 }
+    wave: bool = false        // one is rolling over the walls
+    pulse: f32 = -1.0         // of the line between them, 0 to 1
+    right: bool = true
+    // The music
+    low: Quad = Quad {}
+    high: Quad = Quad {}
+    soft: [f32; 8]            // the eight bands, followed softly
+    kick: f32 = 0.0
+    snap: f32 = 0.0
+    turn: f32 = 0.0           // a throw of the dice for each drum
+    loud: f32 = 0.0
+    voice: f32 = 0.0
+    calm: f32 = 0.3
+    waves: Quad = Quad { x: -1.0, y: -1.0, z: -1.0, w: -1.0 } // seconds since the last four drums
+    strikes: Quad = Quad {}   // and where they struck
+    drum: Quad = Quad {}
+    claps: Quad = Quad {}
+    strings: [Quad; 3]        // of the low, the middle and the high notes, in four shapes each
+    rings: [f32; 8]           // for the lake: seconds since the last eight drums that reached it
+    drops: [f32; 12]          // the last six notes: seconds since, and where
+    leaps: [f32; 8]           // the last four fish: the same
+}
+fn new_world() -> World { World { soft: [0.0; 8], strings: [Quad {}; 3], rings: [-1.0; 8], drops: [0.0; 12], leaps: [0.0; 8] } }
+
+fn swings(age: f32, hertz: f32, rest: f32) -> f32 { std.f32.exp(-age * rest) * (age * hertz * TAU).sin() }
+/// A part `k` of the way for every 25 ms.
+fn part_of(k: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(std.f32.ln(1.0 - k) * dt / 25.0) }
+/// Whole numbers thrown from a moment, alike on both walls.
+fn throw(at: f64, by: i64, sides: i64) -> f64 { (at.to_i64() * by % sides).to_f64() }
+
+/// The time, and what does not come from the music, for the moment `seen` of the clock both walls share.
+fn World.step(mut o: World, w: Wall, seen: f64, now: f64) {
+    o.t = (seen / 1000.0 % 3600.0).to_f32()
+    let turn = o.t % 6.0
+    o.right = o.t % 12.0 < 6.0
+    o.pulse = if turn >= 2.6 { -1.0 } else if o.right { turn / 2.6 } else { 1.0 - turn / 2.6 }
+    o.bond.go(if w.bonded { 1.0 } else { 0.0 }, now, 3200.0)
+    o.linked.go(if w.bonded { 1.0 } else { 0.0 }, now, 280.0)
+    let busy = w.news.total + w.far.busy + w.news.labors.len().to_i64() + if w.far.linked { w.far.labors.len().to_i64() } else { 0 }
+    o.energy.go(std.f32.min(1.0, busy.to_f32() / 4.0), now, 1200.0)
+    o.alarm.go(if w.alarm() { 1.0 } else { 0.0 }, now, 900.0)
+    o.sung.go(if w.conf.side && w.duet() && w.has_words() { 1.0 } else { 0.0 }, now, 420.0)
+    let last = if w.far.linked && w.far.news.at > w.mine.at { w.far.news } else { w.mine }
+    let since = (seen - last.at) / 1000.0
+    o.news = Quad { x: last.x, y: LINE_Y, z: if since < 5.0 { std.f64.max(since, -1.0).to_f32() } else { -1.0 }, w: last.kind.to_f32() }
+    o.wave = o.t % 60.0 < 4.35 || (o.news.z >= 0.0 && o.news.z <= 4.35)
+}
+fn World.crosses(o: World, w: Wall, now: f64) -> bool { o.wave || o.news.z >= 0.0 || o.bond.moves(now) || (w.bonded && !w.lit() && o.pulse >= 0.0) }
+
+/// What sounds in the room at `seen`.
+fn World.hear(mut o: World, mut m: Music, seen: f64, dt: f32) {
+    while m.heard.len() > 1 && m.heard[1].at <= seen { without(mut m.heard, 0) }
+    let live = m.heard.len() > 0 && m.heard[0].at <= seen && seen - m.heard[0].at < 300.0
+    let dies = std.f32.exp(-0.105 * dt / 25.0)
+    for i in 0..8u64 {
+        if !live { m.bands[i] *= dies; continue }
+        let v = m.heard[0].v[i]
+        if m.heard.len() > 1 { v += (m.heard[1].v[i] - v) * ((seen - m.heard[0].at) / std.f64.max(1.0, m.heard[1].at - m.heard[0].at)).to_f32() }
+        m.bands[i] = v
+    }
+    let b = m.bands
+    o.low = Quad { x: b[0], y: b[1], z: b[2], w: b[3] }
+    o.high = Quad { x: b[4], y: b[5], z: b[6], w: b[7] }
+    for i in 0..8u64 { o.soft[i] += (b[i] - o.soft[i]) * part_of(if b[i] > o.soft[i] { 0.34 } else { 0.12 }, dt); m.soft[i] = o.soft[i] }
+
+    // Everything that was struck keeps swinging until it dies away: the exact answer of a damped string to a blow
+    let ages: [f32; 4] = [-1.0; 4]
+    let at: [f32; 4] = [0.0; 4]
+    let lifted: [f32; 4] = [0.0; 4]
+    let shape: [Quad; 3] = [Quad {}; 3]
+    let fold: [f32; 4] = [0.0; 4]
+    let (hits, wrung): (u64, u64) = (0, 0)
+    let rang = -1.0f32
+    let ring = 0.0f32
+    o.kick = 0.0
+    let i = m.past.len()
+    while i > 0 { // the last ones first
+        i -= 1
+        let p = m.past[i]
+        let age = ((seen - p.at) / 1000.0).to_f32()
+        if age < 0.0 { continue }
+        if p.kind == DRUM {
+            if hits == 0 { o.kick = p.power * std.f32.exp(-age * 6.0); o.turn = (throw(p.at, 104729, 9973) / 9973.0).to_f32() }
+            if hits < 4 { if age < 2.0 { ages[hits] = age; at[hits] = 60.0 + throw(p.at, 7919, 3173).to_f32() }; hits += 1 }
+            if age <= 2.0 {
+                lifted[0] += swings(age, 2.53, 5.2)
+                lifted[1] += swings(age, 2.31, 5.2)
+                lifted[2] += swings(age, 1.9, 5.2)
+                lifted[3] += swings(age, 2.7, 4.6)
+            }
+        } else if p.kind == NOTE && age <= 2.0 {
+            let k = std.num.min(2, (p.place * 3.0).to_u64())
+            // A higher note has it swing in shorter waves, and faster
+            shape[k].x += 0.74 * std.f32.max(0.0, 1.0 - p.place * 2.0) * swings(age, 4.6, 3.4)
+            shape[k].y += 0.74 * (1.0 - (p.place * 2.0 - 1.0).abs()) * swings(age, 6.0, 3.4)
+            shape[k].z += 0.74 * std.f32.max(0.0, p.place * 2.0 - 1.0) * swings(age, 7.4, 3.4)
+            shape[k].w += 0.18 * swings(age, 11.3, 6.5)
+        } else if p.kind == CLAP && wrung < 2 {
+            if age < 2.0 { fold[wrung * 2] = 2.3 * swings(age, 2.1, 4.4); fold[wrung * 2 + 1] = 150.0 + throw(p.at, 6151, 2700).to_f32() }
+            wrung += 1
+        } else if p.kind == SHARP && rang < 0.0 { rang = age; if age <= 2.0 { ring = p.power * std.f32.exp(-age * 7.0) } }
+    }
+    o.waves = Quad { x: ages[0], y: ages[1], z: ages[2], w: ages[3] }
+    o.strikes = Quad { x: at[0], y: at[1], z: at[2], w: at[3] }
+    o.drum = Quad { x: lifted[0], y: lifted[1], z: lifted[2], w: lifted[3] }
+    o.strings = shape
+    o.claps = Quad { x: fold[0], y: fold[1], z: fold[2], w: fold[3] }
+    o.snap += (ring - o.snap) * part_of(if ring > o.snap { 0.62 } else { 0.5 }, dt)
+    let sung = (b[3] + b[4] + b[5]) / 3.0
+    o.calm += (sung - o.calm) * part_of(0.02, dt)
+    let want = std.f32.clamp((sung - o.calm * 0.5) / std.f32.max(0.12, o.calm) * 0.7, 0.0, 1.0)
+    o.voice += (want - o.voice) * part_of(if want > o.voice { 0.8 } else { 0.35 }, dt)
+    m.voice = o.voice
+    let most = std.f32.max(std.f32.max(b[1], b[2]), std.f32.max(b[3], b[4]))
+    o.loud += (most - o.loud) * part_of(0.12, dt)
+}
+
+/// The rings and drops on the lake: drums run over it for seconds, so not every one of them does.
+fn World.ripple(mut o: World, m: Music, seen: f64) {
+    let r: [f32; 8] = [-1.0; 8]
+    let d: [f32; 12] = [-1.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, 0.0]
+    let n: u64 = 0
+    let i = m.rings.len()
+    while i > 0 && n < 8 { i -= 1; let age = ((seen - m.rings[i]) / 1000.0).to_f32(); if age >= 0.0 { r[n] = if age < 4.4 { age } else { -1.0 }; n += 1 } }
+    n = 0
+    i = m.past.len()
+    while i > 0 && n < 12 {
+        i -= 1
+        let p = m.past[i]
+        let age = ((seen - p.at) / 1000.0).to_f32()
+        if p.kind != NOTE || age < 0.0 { continue }
+        d[n] = if age < 2.4 { age } else { -1.0 }
+        d[n + 1] = 30.0 + 2980.0 * p.place + throw(p.at, 7919, 220).to_f32()
+        n += 2
+    }
+    o.rings = r
+    o.drops = d
+}
+
+// How far out the open water reaches, every 45 units from x = 15 (from the land maps, kept short of the shore and of the
+// fall's pool); the tall wall to 1080, the wide from 1149
+const TALL_WATER: [f64; 24] = [55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 55.0, 90.0, 84.0, 84.0, 73.0, 73.0, 73.0, 79.0, 80.0]
+const WIDE_WATER: [f64; 48] = [80.0, 80.0, 73.0, 73.0, 73.0, 83.0, 320.0, 320.0, 320.0, 227.0, 148.0, 148.0, 117.0, 117.0, 117.0, 122.0, 122.0, 320.0, 320.0, 162.0, 162.0, 162.0, 182.0, 216.0, 72.0, 72.0, 65.0, 65.0, 63.0, 63.0, 57.0, 55.0, 55.0, 55.0, 55.0, 61.0, 61.0, 82.0, 82.0, 81.0, 81.0, 80.0, 80.0, 80.0, 80.0, 80.0, 79.0, 79.0]
+fn leap_spot(n: i64) -> f32 {
+    let x = (n % 3010).to_f64()
+    let tall = x < 960.0
+    x = if tall { 60.0 + x } else { 230.0 + x }
+    let i = std.f64.round((x - if tall { 15.0 } else { 1149.0 }) / 45.0).to_i64()
+    let far = if tall { TALL_WATER[std.num.clamp(i, 0, 23).to_u64()] } else { WIDE_WATER[std.num.clamp(i, 0, 47).to_u64()] }
+    let near: f64 = if tall { 12.5 } else { 21.0 }
+    let far = std.f64.max(far, near + 4.0)
+    // as even over the screen as over the lake: far ones are smaller, closer together
+    let y = near * std.f64.exp(std.f64.ln(far / near) * (n * 7919 % 9973).to_f64() / 9973.0)
+    (std.f64.floor(x) + std.f64.min(y, 399.0) / 400.0).to_f32()
+}
+/// A fish leaps now and then by the clock, and with many of the drums. Four can be in the air and ringing at once. Time is
+/// cut in turns of 1.2 s and a turn takes only its first leap: that never changes once seen, so none is cut short or starts
+/// halfway, and the 3.5 s a leap lasts never spans more than four turns.
+fn World.leap(mut o: World, m: Music, seen: f64) {
+    let turns: [i64; 6] = [-1; 6]
+    let ages: [f64; 6] = [-1.0; 6]
+    let spots: [f32; 6] = [0.0; 6]
+    let n: u64 = 0
+    let wish: Vec<(f64, f32)> = []
+    if m.song > 0.0 { for at in m.rings {
+        let age = (seen - at) / 1000.0
+        if age >= 0.0 && age < LEAPT && at.to_i64() * 7919 % 101 < 60 { wish.push((age, leap_spot(at.to_i64() * 104729 % 99991))) }
+    } }
+    let turn = (seen / 4000.0).to_i64()
+    for k in [turn, turn - 1] {
+        let since = (seen - (k * 4000 + 300 + k * 6151 % 2800).to_f64()) / 1000.0
+        if since >= 0.0 && since < LEAPT { wish.push((since, leap_spot(k * 7919 % 99991))) }
+    }
+    for x in wish {
+        let slot = ((seen - x.0 * 1000.0) / 1200.0).to_i64()
+        let k: u64 = 0
+        while k < n && turns[k] != slot { k += 1 }
+        if k < 6 && (k == n || ages[k] < x.0) { turns[k] = slot; ages[k] = x.0; spots[k] = x.1; if k == n { n += 1 } }
+    }
+    let out: [f32; 8] = [-1.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, 0.0]
+    for k in 0..4u64 { // the latest first
+        let best: Option<u64> = .None
+        for j in 0..n { if ages[j] >= 0.0 && (if best is .Some(b) { ages[j] < ages[b] } else { true }) { best = .Some(j) } }
+        let .Some(b) = best else { break }
+        out[k * 2] = ages[b].to_f32()
+        out[k * 2 + 1] = spots[b]
+        ages[b] = -1.0
+    }
+    o.leaps = out
+}

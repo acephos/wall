@@ -1,0 +1,513 @@
+/// The wall itself: one program that draws the empty desktop, and the one place where everything it hears comes together.
+/// What a monitor shows is worked out for the moment it shows it.
+namespace wall
+
+/// Follows what it is told to, most of the way within `ms`.
+@derive(Copy) struct Ease { at: f32 = 0.0, to: f32 = 0.0 }
+fn Ease.step(mut e: Ease, dt: f32, ms: f32) { e.at += (e.to - e.at) * (1.0 - std.f32.exp(-3.0 * dt / ms)); if (e.to - e.at).abs() < 0.002 { e.at = e.to } }
+
+fn clock(which: i32) -> f64 needs { G } {
+    let t = Time {}
+    let _ = G.clock(which, mut t)
+    t.s.to_f64() * 1000.0 + t.ns.to_f64() / 1000000.0
+}
+
+/// All that a picture is made with, for the monitor it is on.
+struct Show {
+    desk: Desk
+    glass: Glass
+    screen: Screen
+    drawing: Drawing
+    silk: Silk
+    music: Music
+    sheet: Sheet
+    art: Art
+    up: bool = false          // it is on the screen
+    aim: f64 = 0.0            // when the next picture is to come on
+    drawn: f64 = 0.0          // and when the last one did
+    ground: f64 = 0.0         // the moment the ground behind it all was drawn for
+    still: i32 = 0            // pictures since that changed
+    past: [Area; 4]           // which words have changed in the last pictures
+    alarm: Ease = Ease {}
+    tint: Ease = Ease {}
+    stage: Stage
+    world: World
+    root: str                 // where its pictures are
+    look: str = ""            // the look of the last picture
+    under: Pile               // what lies between the look and the words
+    over: Pile
+    said: Pile                // the words of the song, for the lake
+    toil: Toil = Toil {}
+    arcade: Arcade            // the wall while its owner plays
+    games: Pile               // and its words
+}
+
+/// A build or a test fills the line across both walls while it runs. How far is judged by how long it usually takes.
+struct Toil { on: bool = false, there: Glide = Glide {}, reach: Glide = Glide {}, known: bool = false }
+
+/// The helpers, by what they do.
+struct Crew { all: Vec<Hand>, sent: str = "", words: str = "" }
+const WATCH: u64 = 0
+const LINK: u64 = 1
+const EAR: u64 = 2
+const PLAYER: u64 = 3
+const LYRICS: u64 = 4
+const COVERS: u64 = 5
+const PLATES: u64 = 6
+const HANDS: u64 = 7
+
+fn shown() -> u8 needs { G, P, C } {
+    let home = env("HOME")
+    let run = { let r = env("XDG_RUNTIME_DIR"); if r.is_empty() { "/run/user/1000" } else { r } }
+    let root = above(above(real("/proc/self/exe")))
+    let conf_at = { let c = env("WALL_CONF"); if c.is_empty() { "$home/.config/omarchy/wall.json" } else { c } }
+    let conf_said = file(conf_at)
+    let conf = conf_of(conf_said) ?? Conf {}
+    let w = Wall { look: conf.look.clone(), conf, home: home.clone(), run: run.clone() }
+    let crew = Crew { all: [] }
+    for i in 0..HANDS { crew.all.push(new_hand()); crew.all[i].once = i >= LYRICS }
+    let tool = { let t = env("WALL_TOOL"); if t.is_empty() { "$root/bin/wall" } else { t } } // another one stands in for it in tests
+
+    let hypr = hypr_at(run)
+    if hypr.fd < 0 { warn("wall: the desktop does not answer"); return 1 }
+    let (monitor, covered) = hypr.look(w.conf.monitor)
+    while monitor.is_empty() { // a wall needs one: until there is one
+        let (moved, _) = hypr.next()
+        if hypr.fd < 0 { return 1 }
+        if moved { let (m, c) = hypr.look(w.conf.monitor); monitor = m; covered = c }
+    }
+    let .Some(desk) = new_desk(run) else { warn("wall: no desktop"); return 1 }
+    if !desk.cover(monitor) { warn("wall: no place on $monitor ${desk.why}"); return 1 }
+    let size = desk.size
+    let game_at = if w.conf.game_file.is_empty() { "$home/.local/state/duo/game.json" } else { w.conf.game_file.clone() }
+    let .Some(glass) = new_glass(w.conf.chip, size, desk.ways) else { return 1 }
+    let screen = if w.conf.side { side(w.conf.drop) } else { TALL }
+    let unit = size.0.to_f32() / screen.w
+    let drawing = new_drawing()
+    let sheet = new_sheet(new_letters(unit, root), size)
+    let s = Show { desk, glass, screen, drawing, silk: new_silk(), music: new_music(), sheet, art: new_art(size), up: true, past: [Area {}; 4], stage: new_stage(), world: new_world(), root, under: new_pile(), over: new_pile(), said: new_pile(), arcade: new_arcade(clock(0)), games: new_pile() }
+    if w.main() { w.play = play_of(file(game_at)) }
+    if covered { s.hide() }
+
+    warn("wall: on $monitor, ${size.0} x ${size.1}, drawn by ${w.conf.chip}")
+    // What we listen to: the desktop, its news, the files, and the helpers
+    let files = C.ear(0x80800)
+    C.listen_at(files, z(above(conf_at)), 0x88)
+    C.listen_at(files, z(above(game_at)), 0x88)
+    let on = Fds { at: [Fd {}; 12] }
+    on.at[0].fd = s.desk.fd
+    on.at[1].fd = hypr.fd
+    on.at[2].fd = files
+    let tells = !env("WALL_TELLS").is_empty() // how many pictures it shows, for whoever makes it faster
+    let (count, since) = (0.0f64, clock(1))
+    let news = true            // something was heard: the helpers and the other wall may need to know
+    let check: f64 = 0.0       // look at the desktop once more
+    let turn: i64 = 0          // which file the next cover goes into
+    let loads = ""             // and which cover that is
+    let calm = clock(0) + 15000.0 // from then on the other looks are made ready, so that a switch to them is at once
+    while !s.desk.over {
+        let at = clock(0)
+        let pause = w.step(at)
+        if w.kick > 0.0 && at >= w.kick {
+            w.kick = 0.0
+            if w.music() && w.me.key() != w.asked {
+                w.asked = w.me.key()
+                w.words_cover = ""
+                w.waiting = true
+                w.fresh = true
+                crew.all[LYRICS].stop()
+                crew.all[LYRICS].again = 0.0
+                crew.all[LYRICS].mind(true, [tool.clone(), "lyrics", w.me.title.clone(), w.me.artist.clone(), w.me.album.clone(), "${(w.me.length / 1000.0 + 0.5).to_i64()}", w.me.video.clone()], false, at)
+            }
+        }
+        if check > 0.0 && at >= check { check = 0.0; let (m, open) = hypr.look(w.conf.monitor); if m != monitor { break }; s.stand(!open, monitor); news = true }
+        if check > 0.0 { pause = std.f64.min(pause, check - at) }
+        if w.art_at > 0.0 && w.ready == w.art && s.art.front.of != w.art {
+            if at >= w.art_at { s.art.go(at); w.fresh = true } else { pause = std.f64.min(pause, w.art_at - at) }
+        }
+        if at >= calm && !w.lit() && s.stage.next < MANY { let i = s.stage.next; s.stage.make(i); s.stage.next += 1; calm = at + 150.0; news = true; () }
+        if s.stage.next < MANY && !w.lit() { pause = std.f64.min(pause, std.f64.max(1.0, calm - at)) }
+        if news || w.fresh || pause <= 0.0 {
+            news = false
+            // Who has to be at work
+            crew.all[WATCH].mind(s.up, [tool.clone(), "watch"], false, at)
+            let c = w.conf.clone()
+            let port = "${c.port}"
+            let words = if c.listen.is_empty() { [tool.clone(), "call", c.peer.clone(), port].to_vec() } else { [tool.clone(), "listen", c.listen.clone(), port, c.peer.clone()].to_vec() }
+            if crew.all[LINK].mind(!c.peer.is_empty(), words, true, at) { crew.sent = ""; crew.words = "" }
+            crew.all[PLAYER].mind(w.main(), [tool.clone(), "player"], false, at)
+            crew.all[EAR].mind(s.up && w.main() && w.me.playing, [tool.clone(), "ear", w.me.bus.clone()], false, at)
+            if !w.art.is_empty() && w.ready != w.art && loads != w.art { crew.all[COVERS].stop(); crew.all[COVERS].again = 0.0; turn = (turn + 1) % 2; loads = w.art.clone() }
+            crew.all[COVERS].mind(!w.art.is_empty() && w.ready != w.art, [tool.clone(), "cover", w.art.clone(), "$run/acephos-wall-cover-$turn"], false, at)
+            if crew.all[PLATES].pid < 0 {
+                let now = needs_of(if w.play.state == "home" { w.look } else { "arcade" }, w, s.root, size)
+                let later: Vec<Want> = []
+                if s.stage.next == MANY { for l in ["mercury", "calm", "arcade"] { for x in needs_of(l, w, s.root, size) { later.push(x.clone()) } } }
+                if s.stage.ask(now) || s.stage.ask(later) { crew.all[PLATES].again = 0.0 }
+            }
+            let list = [tool.clone(), "plates", "$run/acephos-wall-plate"].to_vec()
+            for x in s.stage.list { list.push(x.path.clone()) }
+            crew.all[PLATES].mind(!s.stage.list.is_empty(), list, false, at)
+            // What the other wall has to know: the words first, so it has them when the state says they are there
+            if crew.all[LINK].pid >= 0 {
+                if w.main() { let l = w.words_line(); if l != crew.words { crew.all[LINK].tell(l); crew.words = l } }
+                let l = w.line(s.up)
+                if l != crew.sent { crew.all[LINK].tell(l); crew.sent = l }
+            }
+            for i in 0..HANDS { on.at[3 + i].fd = crew.all[i].out }
+        }
+        for i in 0..HANDS { let h = crew.all[i]; if h.pid < 0 && h.again > at { pause = std.f64.min(pause, h.again - at); news = true } }
+
+        // Until something is heard, or the next picture is due
+        let due = s.up && s.glass.free()
+        let long = if due { std.f64.min(pause, s.left()) } else { pause }
+        long = std.f64.clamp(long, 0.0, 60000.0)
+        let sec = (long / 1000.0).to_i64()
+        C.ppoll(mut on, 10, Time { s: sec, ns: ((long - sec.to_f64() * 1000.0) * 1000000.0).to_i64() }, 0)
+        if on.at[0].got != 0 {
+            s.desk.listen()
+            while s.desk.freed.len() > 0 { let bo = s.desk.freed[0]; without(mut s.desk.freed, 0); G.gbm_release(s.glass.pool, bo) }
+            if s.desk.gone { s.hide(); check = clock(0) + 200.0 }
+        }
+        if on.at[1].got != 0 {
+            let (moved, raised) = hypr.next()
+            if hypr.fd < 0 { break }
+            if raised && s.up { s.desk.rise() }
+            if moved {
+                let (m, open) = hypr.look(w.conf.monitor)
+                if m != monitor { break }
+                s.stand(!open, monitor)
+                check = clock(0) + 40.0 // what is closing may still be counted
+                news = true
+            }
+        }
+        if on.at[2].got != 0 {
+            let buf: [u8; 4096] = [0; 4096]
+            C.read(files, mut buf)
+            if w.main() { let p = play_of(file(game_at)); if p.state != w.play.state || p.pc != w.play.pc || p.began != w.play.began { w.play = p; w.fresh = true; news = true; s.aim = 0.0 } }
+            let said = file(conf_at)
+            if said != conf_said && conf_of(said) is .Some(new) {
+                conf_said = said
+                let old = w.conf.clone()
+                w.conf = new.clone()
+                // Another place, another chip: all begins anew
+                if new.side != old.side || new.monitor != old.monitor || new.drop != old.drop || new.chip != old.chip || new.game_file != old.game_file { break }
+                if new.look != old.look && w.main() { w.order(new.look, clock(0), crew.all[LINK]) }
+                w.fresh = true
+                news = true
+            }
+        }
+        for i in 0..HANDS {
+            if on.at[3 + i].got == 0 || on.at[3 + i].fd < 0 { continue }
+            on.at[3 + i].got = 0
+            let at = clock(0)
+            let lines = crew.all[i].hear(at)
+            on.at[3 + i].fd = crew.all[i].out
+            for line in lines {
+                if i == WATCH { if news_of(line) is .Some(n) { w.hear_news(n, at); news = true } }
+                else if i == LINK {
+                    let look = w.hear_far(line, at, mut s.music)
+                    if !look.is_empty() { w.order(look, at, crew.all[LINK]); change(home, "look", "\"$look\""); () }
+                    if !line.starts_with("{\"beats\"") { news = true }
+                }
+                else if i == EAR { let more = w.hear_ear(line, at, mut s.music); if !more.is_empty() { crew.all[LINK].tell(more) } }
+                else if i == PLAYER { w.hear_player(player_of(json(line)), at); news = true }
+                else if i == LYRICS { w.hear_words(line, at); news = true }
+                else if i == PLATES { let n: u64 = 6; if line.starts_with("plate ") { s.stage.take((whole(line, mut n) ?? 99).to_u64(), "$run/acephos-wall-plate.${line[6..line.len()]}"); w.fresh = true } }
+                else if line == "ready" && loads == w.art {
+                    if s.art.load(loads, "$run/acephos-wall-cover-$turn", w.main()) { w.ready = loads.clone(); w.arm_art(at) }
+                    news = true
+                }
+            }
+            if crew.all[i].pid < 0 {
+                news = true
+                if i == LINK { w.far = Far {}; w.fresh = true; if w.bonded && w.apart == 0.0 { w.apart = at + 6000.0 } }
+                if i == PLATES { s.stage.taken() }
+                if i == LYRICS && w.waiting { w.hear_words("{}", at) }
+            }
+        }
+        if s.up && s.left() <= 0.2 && s.glass.free() {
+            s.picture(mut w)
+            if tells { count += 1.0; let now = clock(1); if now - since >= 5000.0 { warn("${w.look}: ${(count * 10000.0 / (now - since)).to_i64()} pictures in 10 s"); count = 0.0; since = now } }
+        }
+    }
+    if s.desk.why != "" { warn("wall: the desktop says: ${s.desk.why}") }
+    for i in 0..HANDS { crew.all[i].stop() }
+    0
+}
+
+/// On the screen, or out of sight.
+fn Show.stand(mut s: Show, up: bool, monitor: str) needs { G } {
+    if up == s.up { return }
+    if !up { s.hide(); return }
+    if !s.desk.cover(monitor) { return }
+    s.up = true
+    s.aim = 0.0
+    s.drawn = 0.0
+    s.desk.shown = 0
+    s.still = 0
+}
+fn Show.hide(mut s: Show) needs { G } {
+    s.desk.leave()
+    while s.desk.freed.len() > 0 { let bo = s.desk.freed[0]; without(mut s.desk.freed, 0); G.gbm_release(s.glass.pool, bo) }
+    s.up = false
+}
+
+fn Show.beat(s: Show) -> f64 { s.desk.beat.to_f64() / 1000000.0 }
+/// How long before a picture comes on it has to be begun.
+fn Show.lead(s: Show) -> f64 { let b = s.beat(); b + std.f64.min(5.0, b * 0.6) }
+fn Show.left(s: Show) -> f64 needs { G } { s.aim - s.lead() - clock(1) }
+
+/// Draws the next picture and hands it over.
+fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
+    if s.aim == 0.0 { s.aim = clock(1) + s.lead() }
+    // The moment it will be seen, by this computer's clock and by the one both walls share
+    let at = s.aim + clock(0) - clock(1)
+    let ahead = if w.conf.side { w.skew } else { 0.0 }
+    let seen = at + ahead
+    let dt = std.f64.clamp(s.aim - s.drawn, 1.0, 100.0).to_f32()
+    s.drawn = s.aim
+    let unit = s.sheet.unit
+    let (tw, th) = s.desk.size
+    let cloth = w.look == "ribbons"
+    if s.look != w.look { s.look = w.look.clone(); s.still = -1; w.fresh = true; s.stage.digits_of = ""; s.under.many = 0; s.over.many = 0; s.said.many = 0; if s.art.turn < 0.0 && s.art.next.len() > 0 { s.art.turn = at - 1000.0 } }
+
+    let lit: f32 = if w.lit() { 1.0 } else { 0.0 }
+    let across = w.has_words() && w.duet()
+    let song = Ease { at: s.music.song, to: lit }
+    song.step(dt, if w.column() { 380.0 } else { 700.0 })
+    s.music.song = song.at
+    let open = Ease { at: s.music.open, to: if across { 1.0 } else { 0.0 } }
+    open.step(dt, 500.0)
+    s.music.open = open.at
+    s.alarm.to = if w.alarm() { 1.0 } else { 0.0 }
+    s.alarm.step(dt, 900.0)
+    if s.art.front.of.is_empty() { s.tint.to = 0.0 } else { s.tint.to = lit }
+    s.tint.step(dt, 420.0)
+
+    // The ground: the cover's light drifts over it, slowly
+    s.still += 1
+    if s.art.shine(at, s.tint.at, !cloth) {
+        G.unit(0x84C1)
+        G.bind_texture(0x0DE1, s.drawing.cover)
+        G.put_picture(0x0DE1, 0, 0, 0, 64, 64, 0x1908, 0x1401, s.art.shown)
+        s.still = 0
+    }
+    if s.tint.at != s.tint.to || (s.tint.at > 0.0 && seen - s.ground > 500.0) { s.still = 0 }
+    if s.still == 0 { s.ground = seen }
+
+    let game = w.main() && (w.play.state != "home" || s.arcade.shown())
+    let full = s.arcade.shown() && !s.arcade.turning() // nothing of the usual wall can be seen
+    if cloth && !full { s.silk.follow(seen, mut s.music); s.drawing.lay(s.silk) }
+    if !cloth || game {
+        s.world.step(w, seen, at)
+        if s.music.song > 0.0 || lit > 0.0 { s.world.hear(mut s.music, seen, dt) }
+        if w.is_lake() { s.world.ripple(s.music, seen); s.world.leap(s.music, seen) }
+    }
+    if game {
+        s.arcade.step(w.play, day_at(at.to_i64()), at, s.world, s.music.song)
+        s.still = -1
+        if full && s.arcade.turning() { w.fresh = true }
+        full = s.arcade.shown() && !s.arcade.turning()
+    }
+    let fresh = w.fresh
+    // The words, when something in them has changed
+    let words = Area {}
+    if full { w.fresh = false; s.sheet.next = at + 3600000.0 }
+    else if w.fresh || s.sheet.next <= at {
+        w.fresh = false
+        for _ in 0..2u64 {
+            s.sheet.start(at)
+            if w.conf.side { w.wide(mut s.sheet, at, seen, s.music.voice, s.world.turn) } else if w.column() { w.tall(mut s.sheet, at, seen, s.music.voice) } else { w.centred(mut s.sheet, at, seen, s.world.turn) }
+            if !s.sheet.letters.again { break }
+        }
+        words = s.sheet.changed()
+        if !words.none() { s.sheet.lay() }
+        if w.is_lake() && w.conf.side { s.write_on_lake(w) }
+    }
+    if w.main() && !full { words = words.with(s.art.changed(dt, s.music, w.spot, unit)) }
+    let whole = Area { x: 0, y: 0, w: tw, h: th }
+    words = words.within(whole)
+    s.past = [words, s.past[0], s.past[1], s.past[2]]
+
+    let parts = [whole, Area {}]
+    if s.arcade.shown() { G.disable(0x0C11); s.play_on(mut w, at, seen, fresh, full) }
+    else if cloth {
+        // What lies outside the ribbons' reach stays as it was, if this picture still has it
+        let age = s.glass.age()
+        let mood = Mood { tint: s.tint.at, fade: s.tint.at, alarm: s.alarm.at, ground: s.ground }
+        let long = w.long()
+        if long > 0.0 { mood.head = (w.place(at) / long).to_f32() * if w.duet() || w.conf.side { 2912.0 } else { 905.0 } }
+        let left = if w.conf.side { 0 } else { (420.0 * unit).to_i32() }
+        let band = Area { x: left, y: 0, w: tw - left, h: ((if w.conf.side { 1130.0 - s.screen.y } else { 1060.0 }) * unit).to_i32() }
+        if age == 0 || age > s.still || age > 4 {
+            G.disable(0x0C11)
+            s.layers(seen, mood)
+        } else {
+            parts[0] = band
+            s.glass.only(band)
+            s.layers(seen, mood)
+            for i in 0..age.to_u64() { parts[1] = parts[1].with(s.past[i]) }
+            if parts[1].in(band) { parts[1] = Area {} }
+            if !parts[1].none() { s.glass.only(parts[1]); s.layers(seen, mood) }
+        }
+    } else { G.disable(0x0C11); s.scene(mut w, at, seen) }
+    s.desk.show(s.glass.done(), parts)
+
+    // The next one a whole number of the monitor's pictures later, counted from one that was really shown
+    let beat = s.beat()
+    let quick = s.arcade.shown() || if cloth { w.lit() } else { w.look != "calm" || s.world.crosses(w, at) || (s.toil.on && s.music.song == 0.0) }
+    let rate = if quick { w.conf.fast } else { w.conf.fps }
+    if s.sheet.next <= at { rate = std.f64.max(rate, 60.0) }
+    s.aim += std.f64.max(1.0, std.f64.round(1000.0 / rate / beat)) * beat
+    let last = s.desk.shown.to_f64() / 1000000.0
+    if last > 0.0 { s.aim = last + std.f64.round((s.aim - last) / beat) * beat }
+    let soon = clock(1) + s.lead()
+    if s.aim < soon { s.aim = if last > 0.0 { last + std.f64.ceil((soon - last) / beat) * beat } else { soon } }
+}
+
+/// The ribbons and all that is seen before them, in the part of the screen that is drawn now.
+fn Show.layers(s: Show, seen: f64, mood: Mood) needs { G } {
+    s.drawing.draw(s.screen, seen, s.music, mood)
+    s.art.draw(s.sheet.unit, .None)
+    s.sheet.draw()
+}
+
+/// The wall while its owner plays: over the usual one, as long as that can still be seen.
+fn Show.play_on(mut s: Show, mut w: Wall, at: f64, seen: f64, fresh: bool, full: bool) needs { G, P, C } {
+    if !full { if w.look == "ribbons" { s.layers(seen, Mood { tint: s.tint.at, fade: s.tint.at, alarm: s.alarm.at, ground: s.ground }) } else { s.scene(mut w, at, seen) } }
+    let music = w.music()
+    let long = w.long()
+    let all = w.labors()
+    let along = if music { if long > 0.0 { (w.place(at) / long).to_f32() } else { -1.0f32 } } else if all.len() > 0 { along_of(all[0], seen) } else { -1.0f32 }
+    s.stage.set(w, "arcade", s.root, s.desk.size)
+    s.stage.bind(1, s.drawing.cover)
+    s.stage.arcade(s.arcade, s.world, s.music.song, s.tint.at, along, !music, s.desk.size, at)
+    if fresh || s.arcade.next <= at {
+        let usual: Vec<f32> = []
+        std.mem.swap(mut usual, mut s.sheet.v)
+        let next = s.sheet.next
+        for _ in 0..2u64 { s.sheet.start(at); w.arcade(s.arcade, mut s.sheet, at, seen); if !s.sheet.letters.again { break }; w.fresh = true }
+        s.arcade.next = s.sheet.next
+        s.sheet.next = next
+        s.games.lay(s.sheet.v)
+        std.mem.swap(mut usual, mut s.sheet.v)
+    }
+    s.games.draw(s.sheet, s.desk.size, 1.0)
+    if music { s.art.put(Spot { x: 84.0, y: 84.0, side: 396.0, round: 0.0, there: s.arcade.words() }, 0.0, 66.0, s.sheet.unit, .None) }
+}
+/// How far a job is. One that takes longer than usual slows down before the end instead of standing there finished.
+fn along_of(j: Labor, seen: f64) -> f32 {
+    let part = if j.expect > 0 { (std.f64.max(0.0, seen - j.began.to_f64()) / j.expect.to_f64()).to_f32() } else { 0.0 }
+    if part < 0.85 { part } else { 0.85 + 0.13 * (1.0 - std.f32.exp((0.85 - part) / 0.35)) }
+}
+
+/// The words of the song as a picture of their own, with smaller ones of itself for their light on the sky and the water.
+fn Show.write_on_lake(mut s: Show, w: Wall) needs { G } {
+    let u = s.sheet.unit
+    let size = ((1992.0 * u).to_i32(), (256.0 * u).to_i32())
+    if s.stage.said is .None { s.stage.said = .Some(new_canvas(15, size.0, size.1, 12, 0x2601)) }
+    let .Some(c) = s.stage.said else { return }
+    let v = w.aside.clone()
+    let i: u64 = 0
+    while i < v.len() { v[i] -= MARGIN * u; v[i + 1] -= 12.0 * u; i += PART }
+    if v.len() == 0 && s.said.many == 0 { return }
+    s.said.lay(v)
+    c.begin()
+    s.said.draw(s.sheet, size, -1.0)
+    canvas_end(s.desk.size)
+    s.stage.bind(15, c.sheet)
+    G.smaller(0x0DE1)
+}
+
+fn boxed(mut v: Vec<f32>, x: f32, y: f32, w: f32, h: f32, c: Ink, a: f32, how: (f32, f32, f32, f32)) { for n in [x, y, w, h, 0.0, 0.0, 0.0, 0.0, c.r, c.g, c.b, a, how.0, how.1, how.2, how.3] { v.push(n) } }
+
+/// One of the looks that fill the whole screen, and what stands before it.
+fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
+    let side = w.conf.side
+    let u = s.sheet.unit
+    let drop = if side { w.conf.drop } else { 0.0 }
+    let long = w.long()
+    let (duet, music) = (w.duet(), w.lit())
+    let dim = if w.column() { 0.04 } else { w.dim.value(at) }
+    let look = w.look.clone()
+    let eyes = look == "eyes"
+    if eyes {
+        s.world.mouth.go(if w.verse.voiced(w.place(at)) && duet { 1.0 } else { 0.0 }, at, 280.0)
+        s.world.tall.go(w.verse.tall / 2.0, at, 240.0)
+    }
+    let own = side && !w.conf.picture.is_empty()
+    let fade = s.tint.at
+    let n = Scenery {
+        at: s.screen, song: s.music.song, tint: fade, place: if long > 0.0 { std.f64.min(1.0, w.place(at) / long).to_f32() } else { 0.0 }, sings: long > 0.0, lit: music, duet, dim
+        from: w.bar
+        shade: if eyes { if side { if music { Quad { x: 0.26, y: 0.36, z: 1.0, w: 1.0 } } else { Quad { y: 0.10, z: 1.0, w: 1.0 } } } else if !music { Quad { y: 0.12, z: 1.0, w: 1.0 } } else if duet { Quad { x: 0.10, y: 0.22, z: 1.0, w: 1.0 } } else { Quad { x: 0.42, y: 0.60, z: 1.0, w: 1.0 } } }
+            else if side { if music { Quad { x: 0.33, y: 0.36, z: 0.74, w: 0.82 } } else { Quad { x: 0.13, y: 0.15, z: 0.80, w: 0.87 } } }
+            else if !music { Quad { x: 0.10, y: 0.15, z: 0.80, w: 0.94 } } else if duet { Quad { x: 0.30, y: 0.36, z: 0.80, w: 0.90 } } else { Quad { x: 0.62, y: 0.72, z: 0.88, w: 0.96 } }
+        stops: if eyes { Quad { x: 0.46, y: if side { 0.80 } else { 0.67 }, z: dim, w: fade } } else if side { Quad { x: 0.23, y: 0.70, z: dim, w: fade } } else if !music { Quad { x: 0.30, y: 0.60, z: dim, w: fade } } else if duet { Quad { x: 0.28, y: 0.54, z: dim, w: fade } } else { Quad { x: 0.38, y: 0.68, z: dim, w: fade } }
+        halo: if side { Quad { x: 2624.0, y: drop + 190.0, z: 178.0, w: if own && s.stage.sheet("picture") != 0 { 1.0 } else { 0.0 } } } else { Quad { x: 738.0, y: 300.0, z: 235.0, w: if s.stage.sheet("picture") != 0 { 1.0 } else { 0.0 } } }
+        drips: if !side { Quad { x: 734.0, y: 112.0, z: 330.0, w: 1450.0 } } else if own { Quad { x: 1500.0, y: 92.0, z: 190.0, w: 1000.0 } } else { Quad { y: 1.0, w: 1.0 } }
+        home: if side { (2214.0, drop + 440.0) } else { (540.0, 640.0) }
+        lips: if side { (2214.0, drop + 56.0 + (LINE_Y - drop - 166.0) / 2.0) } else { (0.0, 0.0) }
+        vivid: strongest(s.art.shown, 0.04, 0.94, fade)
+        vivid2: strongest(s.art.shown, 0.06, 0.96, fade)
+        board: if side { Quad { x: 1134.0 + MARGIN, y: drop + 12.0, z: 1992.0, w: 256.0 } } else { Quad { z: 1.0, w: 1.0 } }
+    }
+    let h = hues_of(look)
+    s.stage.bind(1, s.drawing.cover)
+    s.stage.set(w, look, s.root, s.desk.size)
+    let there = 1.0 - dim
+    let below: Vec<f32> = []
+    s.stage.size = s.desk.size
+    s.stage.hole = if side { Area {} } else { s.art.solid(u) }
+    if look == "mercury" {
+        s.stage.bind(15, if s.stage.said is .Some(c) { c.sheet } else { 0 })
+        if s.stage.whole(w, look, s.root, s.desk.size) { s.stage.lake(n, s.world, s.art.shown, at) } else { s.paper(h.paper) }
+        // Deeper water under the small text; lighter while the bed glows to a song
+        let y = (LINE_Y - drop) * u
+        boxed(mut below, 0.0, y, s.desk.size.0.to_f32(), s.desk.size.1.to_f32() - y, ink(0x040c12), there * (1.0 - 0.45 * s.music.song), (3.0, if side { 0.4 } else { 0.3 }, 0.5725, 0.6902))
+    } else if eyes { s.stage.eyes(n, s.world, at) }
+    else if look == "calm" { if s.stage.sheet("together") != 0 { s.stage.painting(n, s.world, at) } else { s.paper(h.paper) } }
+    else { s.stage.stage(if look == "clockwork" { CLOCKWORK } else if look == "prism" { PRISM } else if look == "tectonic" { TECTONIC } else { SYNAPSE }, n, s.world, at) }
+    s.stage.hole = Area {}
+    s.under.lay(below)
+    s.under.draw(s.sheet, s.desk.size, 1.0)
+    if eyes && w.eerie.there > 0.0 { let e = w.eerie; s.stage.time(mut s.sheet, e, n, s.world, at) }
+    if !side { s.art.draw(u, if eyes { .Some(h.paper) } else { .None }) }
+    let peer = side || !w.conf.peer.is_empty()
+    if peer && (!music || duet) && !(eyes && duet && n.sings) { s.stage.line(look, n, s.world, at, h, there) }
+    s.labor(w, at, seen, h, there * if music && (duet || !side) { 0.0 } else { 1.0 })
+    s.over.draw(s.sheet, s.desk.size, 1.0)
+    s.sheet.draw()
+}
+fn Show.paper(s: Show, c: Ink) needs { G } { G.clear_color(c.r, c.g, c.b, 1.0); G.clear(0x4000) }
+
+fn Show.labor(mut s: Show, w: Wall, at: f64, seen: f64, h: Hues, there: f32) needs { G } {
+    let all = w.labors()
+    let on = all.len() > 0
+    let side = w.conf.side
+    let start: f32 = if side && !w.bonded { MARGIN } else { 93.0 }
+    let from: f32 = if side && w.bonded { 1134.0 } else { 0.0 }
+    let total = if side { from + 2076.0 } else if w.bonded { 3210.0 } else { 996.0f32 }
+    s.toil.there.go(if on { 1.0 } else { 0.0 }, at, if on { 420.0 } else { 1400.0 })
+    if on {
+        let j = all[0]
+        s.toil.reach = stand(along_of(j, seen))
+        s.toil.known = j.expect > 0
+    } else if s.toil.on { s.toil.reach.go(1.0, at, 420.0) }
+    s.toil.on = on
+    let v: Vec<f32> = []
+    let a = s.toil.there.value(at) * there
+    if a > 0.01 {
+        let u = s.sheet.unit
+        let y = std.f32.round((LINE_Y - (if side { w.conf.drop } else { 0.0 }) - 1.0) * u)
+        let tall = std.f32.round(4.0 * u)
+        let reach = start + (total - start) * s.toil.reach.value(at)
+        let x = std.f32.max(0.0, start - from)
+        boxed(mut v, x * u, y, (std.f32.min(s.screen.w, reach - from) - x) * u, tall, h.accent, a, (1.0, 0.0, 0.0, 0.0))
+        // The light that runs along it, over both screens in 2.4 seconds
+        let end = if s.toil.known { std.f32.max(start + 500.0, reach) } else { total }
+        boxed(mut v, (start - 420.0 + (end - start + 420.0) * (s.world.t % 2.4) / 2.4 - from) * u, y, 420.0 * u, tall, h.bright, 0.95 * a, (2.0, 0.0, 0.0, 0.0))
+    }
+    s.over.lay(v)
+}
