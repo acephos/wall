@@ -8,6 +8,8 @@ const NET: str = "uniform ivec2 mesh;\n#define qt_MultiTexCoord0 (vec2(gl_Vertex
 // One box, in parts of the screen from its top left; `up` is -1 into a picture that is read from its top
 const BOX: str = "uniform vec4 box; uniform float up; out vec2 qt_TexCoord0;\nvoid main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw; qt_TexCoord0 = c; gl_Position = vec4(p.x * 2.0 - 1.0, (1.0 - p.y * 2.0) * up, 0.0, 1.0); }\n"
 
+// The great mouth of the wall of eyes is so wide to each side, and all it is made of is told in this
+const LIPS: f32 = 1060.0
 // All of one of our own pictures
 const FULL: str = "void main() { gl_Position = vec4(qt_MultiTexCoord0 * 2.0 - 1.0, 0.0, 1.0); }\n"
 
@@ -36,7 +38,12 @@ const POOL: u64 = 28
 const RAYS: u64 = 29
 const AURORA: u64 = 30
 const COAST: u64 = 31
-const MANY: u64 = 32
+const FEEL: u64 = 32 // the wall of eyes: what changes slowly, which eye is where, the light of the music, the strings
+const CELLS: u64 = 33
+const GLARE: u64 = 34
+const CHORDS: u64 = 35
+const SINGS: u64 = 36 // and the eyes themselves while music plays: alone, with the strings, with the great mouth, with both
+const MANY: u64 = 40
 
 fn recipe(i: u64) -> (str, str) {
     if i < LINE { return (BOX, "$STAGE_GLSL${if i == CLOCKWORK { CLOCKWORK_FRAG } else if i == PRISM { PRISM_FRAG } else if i == TECTONIC { TECTONIC_FRAG } else { SYNAPSE_FRAG }}") }
@@ -49,6 +56,8 @@ fn recipe(i: u64) -> (str, str) {
     if i == FISH { return ("$NET$SCENE_GLSL$FISH_VERT", "$SCENE_GLSL$FISH_FRAG") }
     if i == LEAP { return ("$NET$SCENE_GLSL$LEAP_VERT", SPRAY_FRAG) }
     if i == EYES { return ("$NET$EYES_GLSL$EYES_VERT", "$EYES_GLSL$EYES_FRAG") }
+    if i >= SINGS { return ("$NET$EYES_GLSL$EYES_VERT", "$EYES_GLSL#define SONG\n${if i % 2 == 1 { "#define LINE\n" } else { "" }}${if i >= SINGS + 2 { "#define SING\n" } else { "" }}$EYES_FRAG") }
+    if i >= FEEL { return ("$NET#define OWN\n$EYES_GLSL$EYES_VERT", "$EYES_GLSL$FLESH_GLSL${if i == FEEL { FEEL_FRAG } else if i == CELLS { CELLS_FRAG } else if i == GLARE { GLARE_FRAG } else { CHORDS_FRAG }}") }
     if i == BUGS { return ("$NET$EYES_GLSL$BUGS_VERT", "$EYES_GLSL$BUGS_FRAG") }
     if i == DIGITS { return ("$NET$EYES_GLSL$CLOCK_VERT", "$EYES_GLSL$CLOCK_FRAG") }
     if i == DUST { return ("$NET$DUST_VERT", DUST_FRAG) }
@@ -117,6 +126,10 @@ struct Stage {
     aurora: Option<Canvas> = .None
     digits: Option<Canvas> = .None // the time, for the eyes
     digits_of: str = ""
+    feel: Option<Canvas> = .None   // what they are drawn with
+    eyed: Option<Canvas> = .None
+    glare: Option<Canvas> = .None
+    chords: Option<Canvas> = .None
     dots: Option<Canvas> = .None   // the wall for games
     plain: u32 = 0              // and the wall before it
     list: Vec<Want> = []        // the pictures that are being read, and which have been
@@ -136,7 +149,7 @@ fn new_stage() -> Stage needs { G } {
     Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
 }
 
-const WHERE: [(str, i32); 22] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26)]
+const WHERE: [(str, i32); 28] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26), ("feel", 27), ("lit_", 28), ("cells", 29), ("glare", 30), ("lies", 31), ("shines", 32)]
 /// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
 fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
     if s.progs[i].p != 0 { return s.progs[i] }
@@ -430,16 +443,84 @@ fn Stage.eyes_block(mut s: Stage, n: Scenery, o: World, now: f64, clock: Option<
     pair(mut s.v, n.from.x, n.from.y)
     one(mut s.v, [n.from.z, n.from.w, n.from.x + (n.from.w - n.from.x) * n.place, o.kick, o.snap, o.turn, o.loud])
     quad(mut s.v, Quad { x: n.lips.0, y: n.lips.1, z: if n.lips.0 > 0.0 { o.mouth.value(now) } else { 0.0 }, w: o.voice })
-    one(mut s.v, [o.tall.value(now), 0.0, 0.0, 0.0])
+    one(mut s.v, [o.tall.value(now), 0.0, std.f32.floor((n.at.x - 740.0) / 81.0), std.f32.floor((n.at.y - 740.0) / 81.0)])
 }
 @derive(Copy) struct Area4 { x: f32, y: f32, w: f32, h: f32, offx: f32, offy: f32, there: f32 = 1.0 }
 fn Stage.eyes(mut s: Stage, n: Scenery, o: World, now: f64) needs { G, C } {
     s.eyes_block(n, o, now, .None)
     G.disable(0x0BE2)
-    s.net(EYES, 1, 1)
+    let (w, h) = s.size
+    let hole = Area {}
+    std.mem.swap(mut hole, mut s.hole)
+    // First what is the same for a whole eye, and what changes slowly
+    let (across, down) = (n.at.w.to_i32() + 16, n.at.h.to_i32() + 16)
+    if s.feel is .None { let c = new_canvas(27, 0x881A, across / 8, down / 8, 1, 0x2601); c.and(28, 0x881A); s.feel = .Some(c) }
+    if s.eyed is .None { s.eyed = .Some(new_canvas(29, 0x881A, 48 * 7, 45, 1, 0x2600)) }
+    s.into(s.feel, 0, down / 8)
+    s.net(FEEL, 1, 1)
+    s.into(s.eyed, 0, 45)
+    s.net(CELLS, 1, 1)
+    let all = Area { x: 0, y: 0, w, h }
+    if n.song <= 0.0 {
+        canvas_end(s.size)
+        std.mem.swap(mut hole, mut s.hole)
+        s.within(EYES, all)
+    } else {
+        if s.glare is .None { s.glare = .Some(new_canvas(30, 0x881A, across / 4, down / 4, 1, 0x2601)) }
+        if s.chords is .None { let c = new_canvas(31, 0x8230, w, 5, 1, 0x2600); c.and(32, 0x881A); s.chords = .Some(c) }
+        s.into(s.glare, 0, down / 4)
+        s.net(GLARE, 1, 1)
+        s.into(s.chords, 0, 5)
+        s.net(CHORDS, 1, 1)
+        canvas_end(s.size)
+        std.mem.swap(mut hole, mut s.hole)
+        // The strings lie across the screen; the mouth, when it is open, may reach into them
+        let u = h.to_f32() / n.at.h
+        let play = 3.0 * (19.0 + 13.0 * o.kick + 5.0 * o.loud)
+        let (a, b) = (row_of(n.at, h, LINE_Y - std.f32.max(3.6 * n.from.y + 30.0, play) - 1.0), row_of(n.at, h, LINE_Y + std.f32.max(1.4 * n.from.y + 14.0, play) + 1.0))
+        let (left, right, top, low) = (0i32, 0i32, 0i32, 0i32)
+        let open = if n.lips.0 > 0.0 { o.mouth.value(now) } else { 0.0 }
+        if open > 0.0 {
+            let tall = LIPS * open * (o.tall.value(now) / LIPS + 0.034 + 0.034 * o.voice + 0.012 * o.kick + 0.069) + 2.0
+            left = std.num.max(((n.lips.0 - LIPS * 0.98 - n.at.x) * u).to_i32(), 0)
+            right = std.num.min(((n.lips.0 + LIPS * 0.98 - n.at.x) * u).to_i32(), w)
+            top = row_of(n.at, h, n.lips.1 - tall)
+            low = row_of(n.at, h, n.lips.1 + tall)
+        }
+        for k in 0..3u64 {
+            let (from, to) = if k == 0 { (0i32, a) } else if k == 1 { (a, b) } else { (b, h) }
+            let i = SINGS + k % 2
+            let (y0, y1) = (std.num.clamp(top, from, to), std.num.clamp(low, from, to))
+            if y1 <= y0 { s.within(i, Area { x: 0, y: from, w, h: to - from }); continue }
+            s.within(i, Area { x: 0, y: from, w, h: y0 - from })
+            s.within(i, Area { x: 0, y: y0, w: left, h: y1 - y0 })
+            s.within(i + 2, Area { x: left, y: y0, w: right - left, h: y1 - y0 })
+            s.within(i, Area { x: right, y: y0, w: w - right, h: y1 - y0 })
+            s.within(i, Area { x: 0, y: y1, w, h: to - y1 })
+        }
+    }
     G.enable(0x0BE2)
     G.blend(1, 0x0303)
     s.net(BUGS, 1, 4 * 52 - 1)
+}
+fn row_of(at: Screen, h: i32, y: f32) -> i32 { std.num.clamp(std.f32.round((y - at.y) * h.to_f32() / at.h).to_i32(), 0, h) }
+/// Draws only what lies in this part of the screen, and not in the hole.
+fn Stage.within(mut s: Stage, i: u64, a: Area) needs { G, C } {
+    if a.none() { return }
+    let p = s.make(i)
+    G.use_program(p.p)
+    G.set_pair(p.mesh, 1, 1)
+    G.enable(0x0C11)
+    let (w, h) = s.size
+    let o = s.hole
+    let list = if o.none() { [a, Area {}, Area {}, Area {}] } else { [Area { x: 0, y: 0, w, h: o.y }, Area { x: 0, y: o.y + o.h, w, h: h - o.y - o.h }, Area { x: 0, y: o.y, w: o.x, h: o.h }, Area { x: o.x + o.w, y: o.y, w: w - o.x - o.w, h: o.h }] }
+    for x in list {
+        let c = x.within(a)
+        if c.none() { continue }
+        G.only(c.x, h - c.y - c.h, c.w, c.h)
+        G.draw(5, 0, 4)
+    }
+    G.disable(0x0C11)
 }
 
 /// The painting: Adam and God, reaching for each other over the gap.

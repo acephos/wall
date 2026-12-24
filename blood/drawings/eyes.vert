@@ -1,4 +1,5 @@
 out vec2 uv;
+out vec2 near_; // the place in what is worked out for every few points
 flat out vec4 bugsA;
 flat out vec4 bugsB;
 flat out vec4 there;
@@ -7,7 +8,12 @@ flat out vec4 great; // open, how far it has shut the others, its blink, wobble
 
 void main() {
     uv = qt_MultiTexCoord0;
+#ifdef OWN
+    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+#else
     gl_Position = qt_Matrix * qt_Vertex;
+#endif
+    near_ = (uv * size + RIM) / (size + 2.0 * RIM);
     bugsA = vec4(bug(t, 0), bug(t, 1));
     bugsB = vec4(bug(t, 2), bug(t, 3));
     there = vec4(here(0), here(1), here(2), here(3));

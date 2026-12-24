@@ -30,9 +30,14 @@ layout(std140) uniform buf {
     float loud;
     vec4 sing;      // the great mouth: its middle, how open, how hard it sings
     float lipsTall; // half the height of the words in it
+    vec2 first;     // the first place of the table of eyes
 };
 
 const float PI = 3.14159265;
+const float BLOCK = 324.0; // a block of the skin, and a quarter of it: the smallest eye
+const float SMALL = 81.0;
+const ivec2 TABLE = ivec2(48, 45); // so many places, the last row for the great eye; seven tables side by side
+const float RIM = 8.0;     // what is worked out for every few points goes this far beyond the screen
 // Old chips lose their precision on large angles, late in the hour.
 float turns(float x) { return x - 6.2831853 * floor(x * 0.15915494); }
 vec2 turns(vec2 x) { return x - 6.2831853 * floor(x * 0.15915494); }
