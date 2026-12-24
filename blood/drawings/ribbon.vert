@@ -14,7 +14,7 @@ flat out int lane;
 out vec4 shape;                 // half its width, the cosine and sine of its turn, how hollow it is
 out vec4 slope;                 // along it: the turn, the lift, aside; and how near
 out vec4 way;                   // the way it runs, and the way out from the corner
-out vec4 fall;                  // where its shadow falls across, how soft; the light it carries; played or not
+out vec3 fall;                  // where its shadow falls across, how soft; the light it carries
 flat out vec3 front, back;
 
 const float PI = 3.14159265, NEAR = 40.0, PITCH = 70.0, ARM = 320.0;
@@ -43,7 +43,10 @@ void main() {
     lane = gl_InstanceID;
     int i = gl_VertexID / 2;
     float l = float(lane), hand = gl_VertexID % 2 == 0 ? -1.0 : 1.0;
-    float u = mix(span.x, span.y, float(i) / float(rows - 1));
+    // Few rows are enough, if one is exactly where the corner begins and one where it ends
+    float gap = (span.y - span.x) / float(rows - 1), u = span.x + gap * float(i), end = HUB.y + ARM * PI * 0.5;
+    if (abs(u - HUB.y) <= 0.5 * gap) u = HUB.y;
+    if (abs(u - end) <= 0.5 * gap) u = end;
 
     // The cloth between its nodes, and how it leans there: smooth to the second degree, so light glides over it
     float x = clamp((u + 60.0) / 20.0, 1.0, 157.0), f = fract(x);
@@ -86,7 +89,7 @@ void main() {
     shape = vec4(thick, cos(turned), sin(turned), hollow);
     slope = vec4(turning, lean.y, lean.x, nearer);
     way = vec4(along, out_);
-    fall = vec4(sideways, soft, now.w, song > 0.0 ? smoothstep(6.0, -6.0, u - head) : 1.0);
+    fall = vec3(sideways, soft, now.w);
     front = silk(lane);
     back = silk(7 - lane);
     vec2 at = (p - off) / size * 2.0 - 1.0;

@@ -330,12 +330,13 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
     words = words.within(whole)
     s.past = [words, s.past[0], s.past[1], s.past[2]]
 
+    if cloth && !full { s.drawing.soften(s.screen, s.ground, s.tint.at, s.desk.size) }
     let parts = [whole, Area {}]
     if s.arcade.shown() { G.disable(0x0C11); s.play_on(mut w, at, seen, fresh, full) }
     else if cloth {
         // What lies outside the ribbons' reach stays as it was, if this picture still has it
         let age = s.glass.age()
-        let mood = Mood { tint: s.tint.at, fade: s.tint.at, alarm: s.alarm.at, ground: s.ground }
+        let mood = Mood { tint: s.tint.at, alarm: s.alarm.at, ground: s.ground }
         let long = w.long()
         if long > 0.0 { mood.head = (w.place(at) / long).to_f32() * if w.duet() || w.conf.side { 2912.0 } else { 905.0 } }
         let left = if w.conf.side { 0 } else { (420.0 * unit).to_i32() }
@@ -375,7 +376,7 @@ fn Show.layers(s: Show, seen: f64, mood: Mood) needs { G } {
 
 /// The wall while its owner plays: over the usual one, as long as that can still be seen.
 fn Show.play_on(mut s: Show, mut w: Wall, at: f64, seen: f64, fresh: bool, full: bool) needs { G, P, C } {
-    if !full { if w.look == "ribbons" { s.layers(seen, Mood { tint: s.tint.at, fade: s.tint.at, alarm: s.alarm.at, ground: s.ground }) } else { s.scene(mut w, at, seen) } }
+    if !full { if w.look == "ribbons" { s.layers(seen, Mood { tint: s.tint.at, alarm: s.alarm.at, ground: s.ground }) } else { s.scene(mut w, at, seen) } }
     let music = w.music()
     let long = w.long()
     let all = w.labors()

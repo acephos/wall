@@ -1,9 +1,9 @@
 /// One screen's picture of the ribbons, from what the cloth and the music are at a moment.
 namespace wall
 
-const ROWS: i32 = 260
+const ROWS: i32 = 130
 
-struct Drawing { ground: u32, ribbon: u32, cloth: u32, cover: u32, yarn: u32, nodes: Vec<f32>, places: Vec<i32> }
+struct Drawing { ground: u32, haze: u32, dim: Option<Canvas> = .None, dim_of: f64 = -1.0, ribbon: u32, cloth: u32, cover: u32, yarn: u32, nodes: Vec<f32>, places: Vec<i32> }
 
 /// Which part of the wall's world a screen shows, in units, and how many points it has for that.
 @derive(Copy) struct Screen { x: f32, y: f32, w: f32, h: f32, from: f32, to: f32 }
@@ -11,7 +11,7 @@ const TALL: Screen = Screen { x: 0.0, y: 0.0, w: 1080.0, h: 1920.0, from: -40.0,
 fn side(drop: f32) -> Screen { Screen { x: 1134.0, y: drop, w: 2160.0, h: 1215.0, from: 780.0, to: 3040.0 } }
 
 /// What the drawing needs to know besides the cloth.
-struct Mood { head: f32 = -99.0, tint: f32 = 0.0, fade: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0, ground: f64 = 0.0 }
+struct Mood { head: f32 = -99.0, tint: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0, ground: f64 = 0.0 }
 
 fn compiled(kind: u32, text: str) -> u32 needs { G, C } {
     let s = G.shader(kind)
@@ -58,14 +58,19 @@ fn texture_of(levels: i32, format: u32, w: i32, h: i32, way: i32) -> u32 needs {
 
 fn new_drawing() -> Drawing needs { G, C } {
     let ground = joined(GROUND_VERT, GROUND_FRAG)
+    let haze = joined(GROUND_VERT, HAZE_FRAG)
     let ribbon = joined(RIBBON_VERT, RIBBON_FRAG)
     let cloth = texture(0x8814, 8, 160, 0x2600)  // floating point, four to a node
     let cover = texture(0x8058, 64, 64, 0x2601)
     let places: Vec<i32> = []
-    for n in [c"off", c"size", c"t", c"fade", c"warm", c"cover"] { places.push(G.uniform(ground, n)) }
+    for n in [c"off", c"size", c"t", c"fade", c"cover"] { places.push(G.uniform(haze, n)) }
+    places.push(G.uniform(ground, c"warm"))
     for n in [c"off", c"size", c"span", c"t", c"open", c"song", c"head", c"tint", c"alarm", c"loud", c"rows", c"cloth", c"cover", c"power", c"dim", c"yarn"] { places.push(G.uniform(ribbon, n)) }
+    G.use_program(haze)
+    G.set_whole(places[4], 1)
     G.use_program(ground)
-    G.set_whole(places[5], 1)
+    G.set_whole(G.uniform(ground, c"haze"), 36)
+    G.set_whole(G.uniform(ground, c"corner"), 37)
     G.use_program(ribbon)
     G.set_whole(places[17], 0)
     G.set_whole(places[18], 1)
@@ -81,7 +86,7 @@ fn new_drawing() -> Drawing needs { G, C } {
     G.put_picture(0x0DE1, 0, 0, 0, 64, 64, 0x1903, 0x1401, spun)
     G.set_whole(places[21], 2)
     G.unit(0x84C1)
-    Drawing { ground, ribbon, cloth, cover, yarn, nodes: std.Vec.filled(ALL * 4, 0.0), places }
+    Drawing { ground, haze, ribbon, cloth, cover, yarn, nodes: std.Vec.filled(ALL * 4, 0.0), places }
 }
 
 /// Hands the cloth to the graphics chip: once for each picture, whichever screens it is for.
@@ -103,16 +108,33 @@ fn Drawing.lay(mut d: Drawing, s: Silk) needs { G } {
     G.bind_texture(0x0DE1, d.cover)
 }
 
+/// The wall behind the ribbons is so soft that a small picture of it is enough, drawn when it has changed.
+fn Drawing.soften(mut d: Drawing, at: Screen, moment: f64, fade: f32, size: (i32, i32)) needs { G } {
+    let (w, h) = ((at.w / 8.0).to_i32(), (at.h / 8.0).to_i32())
+    if d.dim is .None { let c = new_canvas(36, 0x881A, w, h, 1, 0x2601); c.and(37, 0x881A); d.dim = .Some(c) }
+    let .Some(c) = d.dim else { return }
+    if d.dim_of == moment { return }
+    d.dim_of = moment
+    G.disable(0x0BE2)
+    c.begin()
+    let p = d.places
+    G.use_program(d.haze)
+    G.set2(p[0], at.x, at.y)
+    G.set2(p[1], at.w, at.h)
+    G.set1(p[2], (moment / 1000.0 % 3600.0).to_f32())
+    G.set1(p[3], fade)
+    G.unit(0x84C1)
+    G.bind_texture(0x0DE1, d.cover)
+    G.draw(4, 0, 3)
+    canvas_end(size)
+}
+
 fn Drawing.draw(d: Drawing, at: Screen, now: f64, m: Music, mood: Mood) needs { G } {
     let t = (now / 1000.0 % 3600.0).to_f32()
     let p = d.places
     G.disable(0x0BE2)
     G.use_program(d.ground)
-    G.set2(p[0], at.x, at.y)
-    G.set2(p[1], at.w, at.h)
-    G.set1(p[2], (mood.ground / 1000.0 % 3600.0).to_f32())
-    G.set1(p[3], mood.fade)
-    G.set1(p[4], m.thump * m.song)
+    G.set1(p[5], m.thump * m.song)
     G.draw(4, 0, 3)
     G.enable(0x0BE2)
     G.blend(1, 0x0303)

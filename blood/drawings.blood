@@ -1419,10 +1419,37 @@ fragColor = vec4(show * song, 1.0);
 
 const GROUND_FRAG: str = r#"#version 300 es
 precision highp float;
-uniform sampler2D cover;
-uniform float t, fade, warm;
-in vec2 place;
+uniform sampler2D haze, corner;
+uniform float warm;
+in vec2 at;
 out vec4 color;
+void main() {
+float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+vec3 c = texture(haze, at).rgb + grain / 255.0;
+if (warm > 0.0) c += warm * texture(corner, at).rgb;
+color = vec4(c, 1.0);
+}
+"#
+
+const GROUND_VERT: str = r#"#version 300 es
+precision highp float;
+uniform vec2 off, size;
+out vec2 place, at;
+void main() {
+vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+place = off + vec2(p.x + 1.0, 1.0 - p.y) * 0.5 * size;
+at = (p + 1.0) * 0.5;
+gl_Position = vec4(p, 0.0, 1.0);
+}
+"#
+
+const HAZE_FRAG: str = r#"#version 300 es
+precision highp float;
+uniform sampler2D cover;
+uniform float t, fade;
+in vec2 place;
+layout(location = 0) out vec4 color;
+layout(location = 1) out vec4 corner;
 void main() {
 vec2 far = (place - vec2(420.0, 60.0)) / vec2(1500.0, 1150.0);
 vec3 c = vec3(0.036, 0.029, 0.029) + vec3(0.030, 0.026, 0.024) * exp(-dot(far, far) * 1.6);
@@ -1436,24 +1463,10 @@ b = max(vec3(0.0), l + (b - l) * 1.35);
 float most = 0.105 * mix(1.0, 0.55, smoothstep(700.0, 1250.0, place.y));
 c = mix(c, b * most / (0.22 + l) * smoothstep(0.0, 0.25, l + 0.08) + 0.016, fade);
 }
+color = vec4(c, 1.0);
 float d = length((place - vec2(880.0, 540.0)) / vec2(460.0, 470.0));
-if (warm > 0.0 && d < 1.0) {
-d = 1.0 - d * d;
-c += warm * d * d * mix(vec3(0.20, 0.10, 0.06), textureLod(cover, vec2(0.5, 0.45), 0.0).rgb * 0.22 + 0.03, fade);
-}
-float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-color = vec4(c + grain / 255.0, 1.0);
-}
-"#
-
-const GROUND_VERT: str = r#"#version 300 es
-precision highp float;
-uniform vec2 off, size;
-out vec2 place;
-void main() {
-vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-place = off + vec2(p.x + 1.0, 1.0 - p.y) * 0.5 * size;
-gl_Position = vec4(p, 0.0, 1.0);
+d = max(0.0, 1.0 - d * d);
+corner = vec4(d * d * mix(vec3(0.20, 0.10, 0.06), textureLod(cover, vec2(0.5, 0.45), 0.0).rgb * 0.22 + 0.03, fade), 1.0);
 }
 "#
 
@@ -1868,7 +1881,8 @@ uniform float song, head, power, dim;
 uniform sampler2D yarn;
 in vec3 place;
 flat in int lane;
-in vec4 shape, slope, way, fall;
+in vec4 shape, slope, way;
+in vec3 fall;
 flat in vec3 front, back;
 out vec4 color;
 const vec3 LAMP = vec3(-0.470, -0.590, 0.656), HALF = vec3(-0.258, -0.324, 0.910);
@@ -1933,10 +1947,11 @@ if (in1 && in2) {
 float edge = clamp((1.0 - abs(s)) * max(0.05, abs(c + 2.0 * hollow * s * n)) / one + 0.5, 0.0, 1.0);
 if (edge < 1.0) seen = mix(cloth(clamp(other, -1.0, 1.0), c, n, hollow, fine) * 0.55, seen, edge);
 }
-seen *= mix(1.0, 0.30, (1.0 - fall.w) * song);
+float played = smoothstep(6.0, -6.0, place.y - head);
+seen *= mix(1.0, 0.30, (1.0 - played) * song);
 seen += seen * fall.z * 3.6 + (shape.y > 0.0 ? front : back) * fall.z * 0.34;
 float here = abs(place.y - head) * place.z;
-if (here < 160.0) seen += song * vec3(1.0, 0.92, 0.78) * (0.9 * smoothstep(4.5, 1.5, here) + 0.16 * exp(-here / 30.0) * fall.w);
+if (here < 160.0) seen += song * vec3(1.0, 0.92, 0.78) * (0.9 * smoothstep(4.5, 1.5, here) + 0.16 * exp(-here / 30.0) * played);
 seen *= power;
 seen = seen * (1.0 + seen * 0.03) / (1.0 + seen);
 seen = sqrt(seen);
@@ -1960,7 +1975,7 @@ flat out int lane;
 out vec4 shape;
 out vec4 slope;
 out vec4 way;
-out vec4 fall;
+out vec3 fall;
 flat out vec3 front, back;
 const float PI = 3.14159265, NEAR = 40.0, PITCH = 70.0, ARM = 320.0;
 const vec2 HUB = vec2(1107.0, 310.0);
@@ -1986,7 +2001,9 @@ void main() {
 lane = gl_InstanceID;
 int i = gl_VertexID / 2;
 float l = float(lane), hand = gl_VertexID % 2 == 0 ? -1.0 : 1.0;
-float u = mix(span.x, span.y, float(i) / float(rows - 1));
+float gap = (span.y - span.x) / float(rows - 1), u = span.x + gap * float(i), end = HUB.y + ARM * PI * 0.5;
+if (abs(u - HUB.y) <= 0.5 * gap) u = HUB.y;
+if (abs(u - end) <= 0.5 * gap) u = end;
 float x = clamp((u + 60.0) / 20.0, 1.0, 157.0), f = fract(x);
 int n = int(x);
 float g = 1.0 - f, f2 = f * f, g2 = g * g;
@@ -2017,7 +2034,7 @@ place = vec3(hand * reach, u, angle > 0.0 && angle < PI * 0.5 ? r / ARM : 1.0);
 shape = vec4(thick, cos(turned), sin(turned), hollow);
 slope = vec4(turning, lean.y, lean.x, nearer);
 way = vec4(along, out_);
-fall = vec4(sideways, soft, now.w, song > 0.0 ? smoothstep(6.0, -6.0, u - head) : 1.0);
+fall = vec3(sideways, soft, now.w);
 front = silk(lane);
 back = silk(7 - lane);
 vec2 at = (p - off) / size * 2.0 - 1.0;
