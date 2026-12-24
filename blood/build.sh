@@ -2,6 +2,7 @@
 # Tests and builds the wall's two programs: duo run -m 3 --get bin -- blood/build.sh
 #   bin/wall   the helper, which needs nothing but the C library
 #   bin/paint  the wall itself, the same code with another beginning, and with the libraries for graphics and letters
+# `blood/build.sh trial` also builds bin/trial, which tries the helper from outside
 set -e
 cd "$(dirname "$(realpath "$0")")"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
@@ -29,6 +30,14 @@ namespace show
 pub fn main() -> u8 { provide { wall.G, wall.P, wall.C } { wall.shown() } }
 E2
 "$blood" build show.main --release --opt s -o ../bin/paint.new
+if [[ ${1:-} == trial ]]; then
+  sed -i 's/name: "screen"/name: "trial"/; s/entry: "show.main"/entry: "tried.main"/; s/libs: \[.*\]/libs: ["sqlite3"]/' w/package.blood
+  cat > w/tried.blood <<'E2'
+namespace tried
+pub fn main() -> u8 { let all = provide { std.sys.Host } { std.os.args() }; provide { wall.C, wall.Q } { wall.trial(all) } }
+E2
+  "$blood" build tried.main --release --opt s -o ../bin/trial
+fi
 cd ../bin
 strip wall.new paint.new
 mv wall.new wall

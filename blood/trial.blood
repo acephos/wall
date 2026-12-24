@@ -1,0 +1,347 @@
+/// Tries the helper from outside, with rough handling, and tells how fast it is:
+///   bin/trial watch [HELPER]   what it reads of a pretend home folder
+///   bin/trial link [OLDER]     the link of two walls, also with an older helper: every pairing must tell the walls the same.
+///                              It needs port 7669, so it runs where no main wall does
+namespace wall
+
+shareable extern service Q {
+    fn open(@ptr path: [u8], mut db: Word) -> i32 = "sqlite3_open"
+    fn run(db: u64, @ptr words: [u8], call: u64, with: u64, error: u64) -> i32 = "sqlite3_exec"
+    fn close(db: u64) -> i32 = "sqlite3_close"
+}
+
+/// A helper on trial. What it says is taken one line after the other.
+struct Tried { pid: i32, out: i32, feed: i32, got: std.bytes.Bytes, line: str = "", last: Val, came: i64 = 0 }
+
+fn try_out(move words: Vec<str>, move env: Vec<str>) -> Tried needs { C } {
+    let (out, feed) = (Pair {}, Pair {})
+    C.pipe(mut out, 0x80000)
+    C.pipe(mut feed, 0x80000)
+    let pid = begin(Start { words, env, from: feed.a, to: out.b, errors: 2 })
+    C.close(out.b)
+    C.close(feed.a)
+    assert pid > 0
+    Tried { pid, out: out.a, feed: feed.b, got: std.bytes.Bytes.new(), last: Val { kind: 'l' } }
+}
+/// The next line, within `most` ms.
+fn Tried.next(mut p: Tried, most: i64) -> bool needs { C } {
+    let end = ms() + most
+    loop {
+        let at: u64 = 0
+        if next_line(p.got.view_of(), mut at) is .Some(line) {
+            p.got = left(p.got.view_of(), at)
+            p.last = json(line)
+            p.line = line
+            return true
+        }
+        let on = Fds { at: [Fd {}; 12] }
+        on.at[0].fd = p.out
+        if C.poll(mut on, 1, std.num.max(0, end - ms()).to_i32()) <= 0 { return false }
+        p.came = us(1)
+        if !fill(p.out, mut p.got) { return false }
+    }
+}
+/// Waits until what it said last is what we want, and tells how long that took, in µs.
+fn Tried.until(mut p: Tried, what: str, most: i64, want: Val -> bool) -> i64 needs { C } {
+    let from = us(1)
+    p.came = from
+    while !want(p.last) {
+        if p.next(most - (us(1) - from) / 1000) { continue }
+        say("  FAILED     $what: ${begun(p.line, 700)}")
+        assert false
+    }
+    p.came - from
+}
+/// The same, told to whoever looks on.
+fn Tried.shows(mut p: Tried, what: str, want: Val -> bool) -> i64 needs { C } {
+    let took = p.until(what, 20000, want)
+    say("${set_right(point(took / 10, 100), 9)} ms  $what")
+    took / 1000
+}
+fn set_right(s: str, wide: u64) -> str { let out = ""; for _ in s.len()..std.num.max(wide, s.len()) { out.push(" ") }; out.push(s); out }
+fn Tried.tell(p: Tried, line: [u8]) needs { C } { put(p.feed, line); put(p.feed, "\n") }
+fn Tried.finish(p: Tried) needs { C } { C.close(p.feed); C.close(p.out); assert ended(p.pid) >= 0 }
+/// Processor time so far, in µs.
+fn Tried.spent(p: Tried) -> i64 needs { C } { whole_of(file("/proc/${p.pid}/schedstat")) / 1000 }
+
+fn done_by(words: [str]) needs { C } { let s = hear(words, "", 9000); if s.code != 0 { warn(s.errors); assert false } }
+
+// ---------------------------------------------------------------- what it reads
+
+const TABLES: str = """
+pragma journal_mode=wal;
+create table orchestration_v2_projection_runs(run_id text primary key, thread_id text, status text, requested_at text, completed_at text);
+create table orchestration_v2_projection_threads(thread_id text primary key, title text, deleted_at text);
+create table orchestration_v2_projection_runtime_requests(id integer primary key, thread_id text, status text, resolved_at text);
+create table orchestration_v2_projection_turn_items(id integer primary key, run_id text, ordinal int, type text, payload_json text);
+create index orchestration_v2_projection_turn_items_run_ordinal_idx on orchestration_v2_projection_turn_items(run_id, ordinal);
+insert into orchestration_v2_projection_threads values('t', 'A *chat* with a very long title that must be cut', null);
+insert into orchestration_v2_projection_runs values('r', 't', 'running', strftime('%Y-%m-%dT%H:%M:%S.000Z', 'now'), null);
+"""
+
+struct Pretend { db: u64 = 0 }
+fn Pretend.open(mut t: Pretend, path: str) needs { Q } { let db = Word {}; assert Q.open(z(path), mut db) == 0; t.db = db.v }
+fn Pretend.run(t: Pretend, words: str) needs { Q } { assert Q.run(t.db, z(words), 0, 0, 0) == 0 }
+fn Pretend.item(t: Pretend, n: i64, kind: str, field: str, words: str) needs { Q } {
+    let o = std.bytes.Bytes.new()
+    o.push_byte('{')
+    if !field.is_empty() { text(mut o, field, words) }
+    o.push_byte('}')
+    t.run("insert into orchestration_v2_projection_turn_items(run_id, ordinal, type, payload_json) values('r', $n, '$kind', '${done(o).replace("'", "''")}')")
+}
+
+fn many(s: str, n: i64) -> str { let out = ""; for _ in 0..n { out.push(s) }; out }
+fn chats_in(g: Val) -> i64 { if g.get("agents") is .Some(a) { a.whole("total", -1) } else { -1 } }
+fn steps_in(g: Val) -> str { if g.get("agents") is .Some(a) { for c in a.items("active") { return std.text.join(c.words("steps"), "|") } }; "" }
+fn first_step(g: Val) -> str { steps_in(g).split("|")[0].clone() }
+fn jobs_in(g: Val) -> u64 { if g.get("work") is .Some(w) { w.items("jobs").len() } else { 0 } }
+fn has_ended(g: Val) -> bool { if g.get("work") is .Some(w) { thing(w, "ended") is .Some(_) } else { false } }
+fn job(kind: str, began: i64, pid: i32) -> str { "{\"jobs\":[{\"name\":\"n\",\"kind\":\"$kind\",\"pid\":$pid,\"began\":$began,\"expect\":9,\"by\":\"me\"}],\"ended\":null}" }
+
+fn try_watch(helper: str) needs { C, Q } {
+    let top = "/tmp/wall-trial-${C.pid()}"
+    let (home, run) = ("$top/home", "$top/run")
+    let (data, state, current) = ("$home/.t3/userdata", "$home/.local/state/omace", "$home/.local/state/omarchy/current")
+    let work = "$run/duo/now.json"
+    for d in [data.clone(), state.clone(), current.clone(), "$run/duo"] { make_dirs(d) }
+    let path = "$data/statev2.sqlite"
+    let t3 = Pretend {}
+    t3.open(path)
+    t3.run(TABLES)
+    let env: Vec<str> = []
+    for e in surroundings() { if !e.starts_with("HOME=") && !e.starts_with("XDG_RUNTIME_DIR=") { env.push(e.clone()) } }
+    env.push("HOME=$home")
+    env.push("XDG_RUNTIME_DIR=$run")
+    let p = try_out([helper.clone(), "watch"], env)
+    let me = C.pid()
+
+    p.shows("the first line, with the chat") { g => chats_in(g) == 1 }
+    assert p.line.contains("\"title\":\"A chat with a very long title tha…\"") && p.line.contains("\"today\":1") && p.line.contains("\"work\":{\"jobs\":[],\"ended\":null}")
+    rest(1000)
+    t3.item(1, "command_execution", "description", "Say \"hi\" \\ to\tthe\nworld … `x`")
+    p.shows("a step") { g => steps_in(g) == "Say \"hi\" \\ to the world … x" }
+    rest(1000)
+    t3.item(2, "reasoning", "", "")
+    p.shows("thinking") { g => first_step(g) == "Thinking" }
+    rest(1000)
+    t3.item(3, "file_change", "", "")
+    t3.item(4, "dynamic_tool", "output", many("y", 300000))
+    t3.item(5, "x", "description", many("z", 200))
+    let three = "${many("z", 89)}…|Editing files|Say \"hi\" \\ to the world … x"
+    p.shows("three at once, one of them huge") { g => steps_in(g) == three }
+    for i in 0..40i64 { t3.item(6 + i, "x", "description", "step $i"); rest(20) }
+    p.shows("the last of forty in a row") { g => first_step(g) == "step 39" }
+    rest(1000)
+    t3.run("insert into orchestration_v2_projection_runtime_requests(thread_id, status) values('t', 'pending')")
+    p.shows("a question to the owner") { g => if g.get("agents") is .Some(a) { a.items("active")[0].yes("waiting") } else { false } }
+
+    replace("$state/wall-note", "  hello\n*there* é  ")
+    p.shows("a note") { g => g.word("note") == "hello\n*there* é" }
+    write_file("$state/wall-note", many("é", 700), FRESH)
+    let long = many("é", 600)
+    p.shows("a long note, written in place") { g => g.word("note") == long }
+    removed("$state/wall-note")
+    p.shows("the note is gone") { g => g.word("note").is_empty() }
+    write_file("$top/a b.png", "x", FRESH)
+    done_by(["ln", "-s", "$top/a b.png", "$current/new"])
+    C.rename(z("$current/new"), z("$current/background"))
+    p.shows("a wallpaper") { g => g.word("wallpaper") == "$top/a b.png" }
+
+    replace(work, job("testing", now(), me))
+    p.shows("a test starts") { g => jobs_in(g) == 1 }
+    replace(work, job("running", now(), me))
+    p.shows("a build starts, not shown yet") { g => jobs_in(g) == 0 }
+    let took = p.shows("and is shown after 2.5 s") { g => jobs_in(g) == 1 }
+    assert took > 2300 && took < 2700
+    replace(work, "{\"jobs\":[],\"ended\":{\"name\":\"n\",\"began\":${now() - 90000},\"at\":${now() - 57000},\"ok\":false}}")
+    p.shows("a build failed") { g => has_ended(g) }
+    assert p.line.contains("\"ended\":{\"name\":\"n\",\"at\":") && p.line.contains("\"ok\":false}")
+    took = p.shows("and is forgotten a minute later") { g => !has_ended(g) }
+    assert took > 2500 && took < 3500
+    let child = begin(Start { words: ["sleep", "99"] })
+    replace(work, job("playing", 1, child))
+    p.shows("a sound") { g => jobs_in(g) == 1 }
+    C.kill(child, KILL)
+    p.shows("whoever made it was killed") { g => jobs_in(g) == 0 }
+    let before = p.spent()
+    rest(2000)
+    let used = p.spent() - before
+    say("${set_right(point(used / 10, 100), 9)} ms  of processor time in 2 s with a dead job not cleared away")
+    assert used < 50000
+    ended(child)
+
+    for bad in ["", "{", "[]", "{\"jobs\": 3}", "{\"jobs\":[{\"name\":null,\"pid\":\"x\"}],\"ended\":{\"at\":\"x\"}}", "\0\u{ff}", many("9", 99999)] { replace(work, bad); () }
+    replace(work, job("playing", 1, me))
+    p.shows("after broken files") { g => jobs_in(g) == 1 }
+    done_by(["rm", "-r", "$run/duo"])
+    make_dirs("$run/duo")
+    replace(work, "{\"jobs\":[],\"ended\":null}")
+    p.shows("the folder of the jobs was made anew") { g => jobs_in(g) == 0 }
+    rest(1000)
+    replace(work, job("playing", 1, me))
+    p.shows("and is watched again") { g => jobs_in(g) == 1 }
+
+    t3.item(90, "x", "description", "broken")
+    t3.run("update orchestration_v2_projection_turn_items set payload_json = '{{' where ordinal = 90")
+    rest(1000)
+    t3.run("delete from orchestration_v2_projection_turn_items where ordinal = 90")
+    t3.item(91, "x", "description", "after a broken row")
+    p.shows("a broken row") { g => first_step(g) == "after a broken row" }
+    Q.close(t3.db)
+    t3.open(path)
+    t3.item(92, "x", "description", "T3 is back")
+    p.shows("T3 restarted") { g => first_step(g) == "T3 is back" }
+    Q.close(t3.db)
+    for end in ["", "-wal", "-shm"] { removed("$path$end"); () }
+    t3.open(path)
+    t3.run(TABLES)
+    t3.item(1, "x", "description", "a new database")
+    p.shows("the database was replaced") { g => steps_in(g) == "a new database" }
+    Q.close(t3.db)
+
+    C.close(p.out)
+    let from = us(1)
+    replace("$state/wall-note", "bye")
+    ended(p.pid)
+    say("${set_right(point((us(1) - from) / 10, 100), 9)} ms  and it ends when nobody listens any more")
+    C.close(p.feed)
+    done_by(["rm", "-r", top])
+}
+
+// ---------------------------------------------------------------- the link
+
+const JOB: str = "{\"name\":\"a \\\"job\\\" * `é` a \\\"job\\\" * `é` a \\\"job\\\" * `é` a \\\"job\\\" * `é` a \\\"job\\\"\",\"kind\":\"building\",\"began\":7,\"expect\":1e99,\"by\":\"me\",\"pid\":3}"
+
+/// The state of a wall that knows no measure.
+fn rough(n: i64) -> str {
+    let title = many("T\u{2003}é\\n🎵", 90)
+    "{\"shown\":true,\"busy\":$n,\"waiting\":200,\"look\":\"  prism  long name that is cut\",\"ready\":\"https://x/ y\",\"news\":{\"at\":1797939018404.7,\"kind\":9,\"x\":-4},\"jobs\":[$JOB,$JOB,$JOB,$JOB,$JOB,$JOB],\"failed\":null,\"evil\":\"x\",\"music\":{\"title\":\"$title\",\"artist\":null,\"art\":\"http://no\",\"artAt\":5,\"playing\":true,\"length\":\"\",\"began\":1797939018404,\"at\":1.9,\"lyrics\":\"synced text\",\"lines\":[{\"at\":1.5,\"text\":\"la\",\"words\":[[1,2],[3.9,999]]},{}]}}"
+}
+/// 450 lines of 70 words: more than a wall takes.
+fn endless() -> str {
+    let words = "[0,0]"
+    for j in 1..70i64 { words.push(",[$j,$j]") }
+    let out = "{\"lyrics\":{\"key\":\"k\",\"lines\":["
+    for i in 0..450i64 { if i > 0 { out.push(",") }; out.push("{\"at\":$i,\"text\":\"${many("word ", 20)}\",\"rom\":\"r\",\"end\":${i + 1},\"words\":[$words]}") }
+    out.push("]}}")
+    out
+}
+/// What a wall is told, without the times of the link itself.
+fn timeless(line: str) -> str { let i = std.text.find_sub_in(line, 0, line.len(), "\"shown\"") ?? 0; line[i..line.len()].clone() }
+
+fn call_at(port: i64) -> i32 needs { C } { let fd = C.socket(2, 0x80001, 0); assert C.connect(fd, address("127.0.0.1", port)) == 0; fd }
+/// The middle and the worst of them, in ms.
+fn middle(times: Vec<i64>) -> str { let s = times.clone(); in_order(mut s, { (a: i64, b: i64) -> bool => a < b }); "${point(s[s.len() / 2] / 10, 100)}/${point(s[s.len() - 1] / 10, 100)}" }
+fn own_memory(p: Tried) -> i64 needs { C } { named(file("/proc/${p.pid}/smaps_rollup"), "Private_Dirty:") ?? 0 }
+
+fn try_pair(a: str, b: str, name: str) -> Vec<str> needs { C } {
+    let port = "17667"
+    let listens = [a.clone(), "listen", "127.0.0.1", port.clone(), "127.0.0.1"].to_vec()
+    let seen: Vec<str> = []
+    let main = try_out(listens.clone(), [])
+    rest(300)
+    main.tell(rough(1))
+    main.tell(endless())
+    let side = try_out([b.clone(), "call", "127.0.0.1", port], [])
+    side.until("words on joining", 6000) { g => g.get("lyrics") is .Some(_) }
+    if side.last.get("lyrics") is .Some(l) { let all = l.items("lines"); assert all.len() == 400 && all[0].items("words").len() == 60 }
+    seen.push(side.line.clone())
+    side.until("the state on joining", 6000) { g => g.yes("linked") && g.whole("busy", 0) == 1 }
+    let first = "${side.last.whole("ms", 0)} ms, clocks ${side.last.whole("skew", 0)} ms apart"
+    seen.push(timeless(side.line))
+    side.tell("{\"shown\":true,\"busy\":3,\"music\":null,\"jobs\":null,\"news\":7}")
+    main.until("the other way", 6000) { g => g.yes("linked") && g.whole("busy", 0) == 3 }
+    seen.push(timeless(main.line))
+
+    let (states, beats, looks): (Vec<i64>, Vec<i64>, Vec<i64>) = ([], [], [])
+    for i in 0..60i64 {
+        rest(i * 7 % 20)
+        let at = us(1)
+        main.tell(rough(i + 5))
+        side.until("state $i", 6000) { g => g.whole("busy", 0) == i + 5 }
+        states.push(side.came - at)
+    }
+    let beat = "{\"at\":0,\"beat\":[300,-1,5.5,300,-1,5.5,300,-1,5.5,300,-1,5.5,300,-1,5.5,300,-1,5.5]}"
+    for i in 0..60i64 {
+        rest(i * 7 % 20)
+        side.last = Val { kind: 'l' }
+        let at = us(1)
+        main.tell("{\"beats\":[$beat,$beat,$beat,$beat,$beat,$beat],\"began\":7,\"delay\":9999}")
+        side.until("beat $i", 6000) { g => g.get("beats") is .Some(_) }
+        beats.push(side.came - at)
+    }
+    seen.push(side.line.clone())
+    main.tell("{\"set_look\":\"mercury\",\"at\":1797939018404}")
+    side.until("a look", 6000) { g => g.word("set_look") == "mercury" }
+    seen.push(side.line.clone())
+    let desk = call_at(7669)
+    for (said, look) in [("L calm\n", "calm"), ("look eyes\n", "eyes"), ("ribbons\n", "ribbons"), ("{\"set_look\": \"prism\"}\n", "prism"), ("nonsense\n\nL synapse\n", "synapse")] {
+        for _ in 0..5u64 {
+            main.last = Val { kind: 'l' }
+            let at = us(1)
+            put(desk, said)
+            let buf: [u8; 64] = [0; 64]
+            let n = C.recv(desk, mut buf, 0)
+            assert n > 0 && buf[0..n.to_u64()] == std.bytes.of_str("OK $look\n")[..]
+            main.until(look, 6000) { g => g.word("set_look") == look }
+            looks.push(main.came - at)
+        }
+    }
+    C.close(desk)
+
+    for bad in ["{", "[]", "7", "{\"beats\": 3}", "{\"beats\":[{\"at\":\"x\"}]}", "{\"lyrics\": 5}", "\0\u{ff}", "", many("[", 5000)] { main.tell(bad) }
+    main.tell([0xFFu8, 0xFE, 0, 0xC3])
+    // Knocking with rubbish must not cost the wall its link for longer than it takes to join again
+    let noise = std.bytes.Bytes.new()
+    for i in 0..3000u64 { noise.push_byte(((i * 7919 + i / 3) % 256).to_u8()) }
+    for _ in 0..5u64 { let fd = call_at(7669); put(fd, noise); put(fd, "\n"); C.close(fd); () }
+    main.tell(rough(77))
+    side.until("after rubbish", 6000) { g => g.whole("busy", 0) == 77 }
+    assert side.last.whole("skew", 99) <= 6 && side.last.whole("skew", -99) >= -6
+    let stranger = call_at(17667)
+    put(stranger, "{\"state\": {\"busy\": 50}, \"at\": 1}\n{\"back\": \"x\"}\n")
+    put(stranger, noise)
+    rest(200)
+    C.close(stranger)
+    main.tell(rough(78))
+    side.until("after a stranger took the line", 9000) { g => g.whole("busy", 0) == 78 }
+
+    C.kill(main.pid, KILL)
+    let at = ms()
+    side.until("the main wall went away", 6000) { g => !g.yes("linked") }
+    let gone = ms() - at
+    main.finish()
+    main = try_out(listens, [])
+    main.tell(rough(9))
+    side.until("and came back", 9000) { g => g.yes("linked") && g.whole("busy", 0) == 9 }
+    let back = ms() - at
+    main.until("both know", 6000) { g => g.yes("linked") }
+    C.kill(main.pid, 19)
+    at = ms()
+    side.until("it froze", 12000) { g => !g.yes("linked") }
+    let froze = ms() - at
+    C.kill(main.pid, 18)
+    side.until("and thawed", 9000) { g => g.yes("linked") }
+    say("$name: at first $first; ms, middle/worst: state ${middle(states)}, beat ${middle(beats)}, look ${middle(looks)}; gone after $gone ms, back after $back, frozen noticed after $froze; own memory ${own_memory(main)} and ${own_memory(side)} kB; processor ${side.spent() / 1000} ms")
+    main.finish()
+    side.finish()
+    seen
+}
+
+fn try_link(new: str, old: str) needs { C } {
+    let same = try_pair(new, new, "new - new")
+    if old.is_empty() { return }
+    for (a, b, name) in [(false, false, "old - old"), (true, false, "new - old"), (false, true, "old - new")] {
+        let other = try_pair(if a { new } else { old }, if b { new } else { old }, name)
+        for i in 0..same.len() { if same[i] != other[i] { say("DIFFERENT, $name:\n  ${begun(same[i], 900)}\n  ${begun(other[i], 900)}"); assert false } }
+    }
+    say("all four tell their walls the same")
+}
+
+fn trial(all: Vec<str>) -> u8 needs { C, Q } {
+    let ours = "${above(real("/proc/self/exe"))}/wall"
+    if word(all, 0) == "watch" { try_watch(if all.len() > 1 { all[1].clone() } else { ours }) }
+    else if word(all, 0) == "link" { try_link(ours, word(all, 1)) }
+    else { warn("trial watch [HELPER] | trial link [OLDER HELPER]"); return 1 }
+    0
+}

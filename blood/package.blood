@@ -9,7 +9,7 @@ Package {
             "inotify_init1", "inotify_add_watch", "pidfd_open", "waitpid", "kill", "pipe2"
             "socket", "connect", "bind", "listen", "accept4", "send", "recv", "setsockopt"
             "ppoll", "sendmsg", "calloc", "memcpy", "clock_nanosleep"
-            "egl*", "gl*", "gbm_*", "pango_*", "cairo_*"
+            "sqlite3_*", "egl*", "gl*", "gbm_*", "pango_*", "cairo_*"
             "execv", "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
         ]
         linux: Link { }
