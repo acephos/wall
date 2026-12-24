@@ -6,9 +6,9 @@ out vec4 tone; // color, and 1 for the body or 0 for the trail
 const int ROWS = 52;
 
 void main() {
-    int row = int(qt_MultiTexCoord0.y * float(4 * ROWS - 1) + 0.5);
+    int row = int(ofMesh.y * float(4 * ROWS - 1) + 0.5);
     int k = row / ROWS, i = row - k * ROWS;
-    float side = qt_MultiTexCoord0.x > 0.5 ? 1.0 : -1.0;
+    float side = ofMesh.x > 0.5 ? 1.0 : -1.0;
     float on = here(k);
     vec2 head = bug(t, k), p = head;
     at = vec2(0.0);
@@ -29,5 +29,5 @@ void main() {
     }
     if (on <= 0.0) p = vec2(-9000.0);
     tone.rgb *= on * (1.0 - stops.z * 0.6);
-    gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
+    gl_Position = toScreen * vec4(p - off, 0.0, 1.0);
 }

@@ -93,5 +93,5 @@ void main() {
     air_ = air;
     neon = leaper ? vec4(neons[which].rgb, shell_ == 1 ? -song : song) : vec4(0.0);
     if (long_ == 0.0 || (shell_ == 1 && air < 0.5)) p = vec2(-9.0);
-    gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
+    gl_Position = toScreen * vec4(p - off, 0.0, 1.0);
 }

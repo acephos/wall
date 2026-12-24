@@ -2,7 +2,7 @@
 // Included by wall_{joined,alone,song}[_w].vert and wall_full.vert.
 
 
-out vec2 qt_TexCoord0;
+out vec2 atMesh;
 // x: beat*smoothstep(0,0.3,bond), y: smoothstep(0.5,1,bond), z: clockY, w: crownFade or glowScale
 flat out vec4 v_scales;
 
@@ -32,11 +32,11 @@ vec2 waveBounds2(vec4 bp, float padA, float padB) {
 #endif
 
 void main() {
-    qt_TexCoord0 = qt_MultiTexCoord0;
+    atMesh = ofMesh;
 #if defined(OWN)
-    gl_Position = vec4(qt_MultiTexCoord0 * 2.0 - 1.0, 0.0, 1.0);
+    gl_Position = vec4(ofMesh * 2.0 - 1.0, 0.0, 1.0);
 #else
-    gl_Position = qt_Matrix * qt_Vertex;
+    gl_Position = toScreen * placed;
 #endif
 
     float clockY = mix(915.0, 204.0, song);

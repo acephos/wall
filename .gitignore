@@ -1,4 +1,5 @@
-__pycache__/
 .blood/
 bin/
 .screen/
+blood/drawings.blood
+__pycache__/

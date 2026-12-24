@@ -22,5 +22,5 @@ void main() {
     vec3 bone = vec3(0.93, 0.89, 0.80) * min(vec3(0.74 + 0.3 * song * kick) + lamp * 0.55, vec3(1.12));
     bone *= 1.0 - 0.22 * uv.y; // darker towards the floor
     float a = ink + (1.0 - ink) * under * 0.6;
-    fragColor = vec4(min(bone, vec3(1.0)) * ink, a) * qt_Opacity;
+    fragColor = vec4(min(bone, vec3(1.0)) * ink, a) * howSeen;
 }

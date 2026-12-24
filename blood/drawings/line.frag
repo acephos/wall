@@ -5,12 +5,12 @@ const vec4 DARK = vec4(0.055, 0.050, 0.048, 1.0);
 
 vec4 light = vec4(0.0);
 void lay(vec4 color, float cover) {
-    color *= clamp(cover, 0.0, 1.0) * qt_Opacity;
+    color *= clamp(cover, 0.0, 1.0) * howSeen;
     light = color + light * (1.0 - color.a);
 }
 
 void main() {
-    vec2 p = vec2(qt_TexCoord0.x * size.x, (qt_TexCoord0.y - 0.5) * size.y);
+    vec2 p = vec2(atMesh.x * size.x, (atMesh.y - 0.5) * size.y);
     float px = max(fwidth(p.x), 0.75);
     vec4 liveAcc = vec4(mix(accent.rgb, vivid.rgb, vivid.a), 1.0);
     float first = nodeFirst > 0.5 ? node : 0.0;

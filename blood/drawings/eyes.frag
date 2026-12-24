@@ -209,5 +209,5 @@ void main() {
 #ifdef LINE
     show = strings(show, p);
 #endif
-    fragColor = vec4((color + show * cut * (1.0 - 0.45 * dark)) * (1.0 - stops.z), 1.0) * qt_Opacity;
+    fragColor = vec4((color + show * cut * (1.0 - 0.45 * dark)) * (1.0 - stops.z), 1.0) * howSeen;
 }

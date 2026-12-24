@@ -14,5 +14,5 @@ void main() {
     } else {
         a = 1.0 - at.x * at.x;
     }
-    fragColor = vec4(tone.rgb * a, 0.0) * qt_Opacity;
+    fragColor = vec4(tone.rgb * a, 0.0) * howSeen;
 }

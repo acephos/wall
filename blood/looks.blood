@@ -4,14 +4,14 @@ namespace wall
 
 const HEAD: str = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
 // A net of points for a drawing that moves them: how many columns and rows it has is all that has to be told
-const NET: str = "uniform ivec2 mesh;\n#define qt_MultiTexCoord0 (vec2(gl_VertexID % (mesh.x + 1), gl_VertexID / (mesh.x + 1)) / vec2(mesh))\n#define qt_Vertex vec4(qt_MultiTexCoord0 * size, 0.0, 1.0)\n"
+const NET: str = "uniform ivec2 mesh;\n#define ofMesh (vec2(gl_VertexID % (mesh.x + 1), gl_VertexID / (mesh.x + 1)) / vec2(mesh))\n#define placed vec4(ofMesh * size, 0.0, 1.0)\n"
 // One box, in parts of the screen from its top left; `up` is -1 into a picture that is read from its top
-const BOX: str = "uniform vec4 box; uniform float up; out vec2 qt_TexCoord0;\nvoid main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw; qt_TexCoord0 = c; gl_Position = vec4(p.x * 2.0 - 1.0, (1.0 - p.y * 2.0) * up, 0.0, 1.0); }\n"
+const BOX: str = "uniform vec4 box; uniform float up; out vec2 atMesh;\nvoid main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw; atMesh = c; gl_Position = vec4(p.x * 2.0 - 1.0, (1.0 - p.y * 2.0) * up, 0.0, 1.0); }\n"
 
 // The great mouth of the wall of eyes is so wide to each side, and all it is made of is told in this
 const LIPS: f32 = 1060.0
 // All of one of our own pictures
-const FULL: str = "void main() { gl_Position = vec4(qt_MultiTexCoord0 * 2.0 - 1.0, 0.0, 1.0); }\n"
+const FULL: str = "void main() { gl_Position = vec4(ofMesh * 2.0 - 1.0, 0.0, 1.0); }\n"
 
 const CLOCKWORK: u64 = 0
 const PRISM: u64 = 1

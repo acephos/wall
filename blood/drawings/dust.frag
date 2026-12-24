@@ -4,8 +4,8 @@ flat in float v_k;
 out vec4 fragColor;
 
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     float t;
     float dustGain;
     float totalRows;
@@ -17,5 +17,5 @@ layout(std140) uniform buf {
 void main() {
     float d2 = dot(v_f, v_f);
     // Additive premultiplied output (alpha = 0 adds cleanly over the opaque wall pass).
-    fragColor = vec4(v_color * exp(-d2 * v_k), 0.0) * qt_Opacity;
+    fragColor = vec4(v_color * exp(-d2 * v_k), 0.0) * howSeen;
 }

@@ -32,5 +32,5 @@ void main() {
     across = side;
     vec3 c = vec3(0.52, 0.62, 0.78) * 0.75;
     ink = vec4(c, show);
-    gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
+    gl_Position = toScreen * vec4(at - off, 0.0, 1.0);
 }

@@ -57,5 +57,5 @@ void main() {
     }
 
     col = mix(vec3(0.012, 0.014, 0.020), col, ground.a);
-    fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * qt_Opacity;
+    fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * howSeen;
 }

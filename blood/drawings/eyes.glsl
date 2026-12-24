@@ -3,8 +3,8 @@
 // place and the shared clock. The dice are whole numbers, so two graphics
 // chips of different makes always throw the same.
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     float t;        // seconds into the hour
     float bond;     // 0 each on its own, 1 the two machines together
     float energy;   // how much is being worked on: one bug for every chat

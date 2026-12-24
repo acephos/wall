@@ -4,8 +4,8 @@
 // the water, the trees. Places are in the world units both walls share.
 // What the points of the picture read comes first, in one piece: the chip has that at hand and need not fetch it.
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     float t;       // seconds into the hour
     float song;    // 1 while music plays
     float sung;    // 1 while words stand in the sky

@@ -1,6 +1,6 @@
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     float t;
     float song;
     float tint;
@@ -29,7 +29,7 @@ layout(std140) uniform buf {
     vec4 burst1;
     vec4 burst2;
 };
-in vec2 qt_TexCoord0;
+in vec2 atMesh;
 out vec4 fragColor; // alpha: how much of this is the portal's own light
 uniform sampler2D art;
 uniform sampler2D cover;
@@ -77,7 +77,7 @@ float shards(vec2 p, vec4 b, out float heat) {
 }
 
 void main() {
-    vec2 p = floor(qt_TexCoord0 * GRID);
+    vec2 p = floor(atMesh * GRID);
     dither = bayer(p);
     p += floor(shake * vec2(sin(t * 71.0), cos(t * 93.0)) * 3.0 + 0.5);
     // Close to the tear whole rows slip aside now and then
@@ -262,6 +262,6 @@ void main() {
     if (shards(p, burst2, heat) > 0.5) col = mix(vec3(.45, .95, 1.0), vec3(1.0, .95, .60), step(0.5, fract(heat * 7.0)));
 
     if (flash > 0.0) col = mix(col, vec3(1.0, .97, 1.0), step(dither, flash));
-    fragColor = vec4(clamp(col, 0.0, 1.0), min(own, 1.0)) * qt_Opacity;
-    if (qt_Opacity >= 1.0) fragColor = vec4(clamp(col, 0.0, 1.0), min(own, 1.0));
+    fragColor = vec4(clamp(col, 0.0, 1.0), min(own, 1.0)) * howSeen;
+    if (howSeen >= 1.0) fragColor = vec4(clamp(col, 0.0, 1.0), min(own, 1.0));
 }

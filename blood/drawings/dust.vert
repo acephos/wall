@@ -2,8 +2,8 @@
 // GridMesh(1, totalRows), shading ~0.5% of screen pixels instead of 100%.
 
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     float t;
     float dustGain; // (0.55 + 0.5 * energy + song * low.x) * (1.0 - dim)
     float totalRows;
@@ -25,10 +25,10 @@ float hash(vec2 p) {
 }
 
 void main() {
-    int row = int(floor(qt_MultiTexCoord0.y * totalRows + 0.5));
+    int row = int(floor(ofMesh.y * totalRows + 0.5));
     int speck = row >> 2;
     int sub = row & 3;
-    int col = qt_MultiTexCoord0.x > 0.5 ? 1 : 0;
+    int col = ofMesh.x > 0.5 ? 1 : 0;
 
     int nx0 = int(grid.x);
     int ny0 = int(grid.y);
@@ -81,5 +81,5 @@ void main() {
     v_color = GOLD * ((0.25 + 0.75 * tw * tw * tw) * dustGain);
     v_k = 0.16 + 0.2 * n;
 
-    gl_Position = qt_Matrix * vec4(px - off.x, py - off.y, 0.0, 1.0);
+    gl_Position = toScreen * vec4(px - off.x, py - off.y, 0.0, 1.0);
 }

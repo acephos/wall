@@ -2,8 +2,8 @@
 // clock. Everything here depends only on a point and that time, so the two
 // screens always show the same moment of it.
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     float t;        // seconds into the hour
     float bond;     // 0 each on its own, 1 the two machines together
     float energy;   // how much is being worked on, 0 to 1

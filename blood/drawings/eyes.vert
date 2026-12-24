@@ -7,11 +7,11 @@ flat out vec4 mood;  // rolling, staring, scattered, twisted
 flat out vec4 great; // open, how far it has shut the others, its blink, wobble
 
 void main() {
-    uv = qt_MultiTexCoord0;
+    uv = ofMesh;
 #ifdef OWN
     gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
 #else
-    gl_Position = qt_Matrix * qt_Vertex;
+    gl_Position = toScreen * placed;
 #endif
     near_ = (uv * size + RIM) / (size + 2.0 * RIM);
     bugsA = vec4(bug(t, 0), bug(t, 1));

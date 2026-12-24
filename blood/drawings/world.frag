@@ -2,7 +2,7 @@
 // Combines paint, cover atmosphere, light, text shading, and night dimming in
 // one pass; steady-state variants omit all wave/bend/burst code.
 
-in vec2 qt_TexCoord0;
+in vec2 atMesh;
 flat in vec4 v_scales;
 
 #if defined(HAS_WAVE)
@@ -278,7 +278,7 @@ vec3 strings(vec2 p) {
 #endif
 
 void main() {
-    vec2 p = off + qt_TexCoord0 * size;
+    vec2 p = off + atMesh * size;
 
     vec3 light = vec3(0.0);
 #if defined(HAS_WAVE)
@@ -298,10 +298,10 @@ void main() {
 #else
 #if defined(HAS_WAVE)
     vec2 q = p + bendOff;
-    vec2 uv = (bendOff.x != 0.0 || bendOff.y != 0.0) ? (q - off) / size : qt_TexCoord0;
+    vec2 uv = (bendOff.x != 0.0 || bendOff.y != 0.0) ? (q - off) / size : atMesh;
 #else
     vec2 q = p;
-    vec2 uv = qt_TexCoord0;
+    vec2 uv = atMesh;
 #endif
 #if defined(MODE_JOINED)
     vec4 air = texture(light_, (p - off + 8.0) / (size + 16.0));
@@ -353,11 +353,11 @@ void main() {
 #endif
 
     // 3. Text shading and night dimming, applied analytically in the same opaque pass
-    float y = qt_TexCoord0.y;
+    float y = atMesh.y;
     float dark = y < stops.x ? mix(shade.x, shade.y, y / stops.x)
         : y < stops.y ? mix(shade.y, shade.z, (y - stops.x) / (stops.y - stops.x))
         : mix(shade.z, shade.w, (y - stops.y) / (1.0 - stops.y));
     float dim = 1.0 - stops.z;
     vec3 outRgb = (mix(bg, PAPER, dark) + light) * dim;
-    fragColor = vec4(outRgb, 1.0) * qt_Opacity;
+    fragColor = vec4(outRgb, 1.0) * howSeen;
 }

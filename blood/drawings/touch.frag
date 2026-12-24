@@ -1,11 +1,11 @@
 // The light between the two fingertips and its rays, and the glow around the threads: soft enough to be drawn for every fourth point.
-in vec2 qt_TexCoord0;
+in vec2 atMesh;
 flat in vec4 v_scales;
 layout(location = 0) out vec4 none;
 layout(location = 1) out vec4 light;
 
 void main() {
-    vec2 d = off - 8.0 + qt_TexCoord0 * (size + 16.0) - touch;
+    vec2 d = off - 8.0 + atMesh * (size + 16.0) - touch;
     float r = length(d), rays = noise(vec2(atan(d.y, d.x) * 4.0 + 10.0, t * 0.9));
     rays *= rays * rays;
     none = vec4(0.0);

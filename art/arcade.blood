@@ -1,0 +1,215 @@
+/// Draws every sprite of the gaming wall into scene/arcade.png:  cd art && blood run arcade.main --release
+///
+/// Cells are 32 x 24, eight in a row; a figure stands on the middle of the bottom edge. Below them the digits (30 x 42)
+/// and big things.
+namespace arcade
+
+const WIDE: i64 = 320
+const HIGH: i64 = 256
+
+/// The colors by their letters; the shader dyes the scarf (R, r) by level.
+const COLORS: str = """
+K 170b2e  k 33205c
+H 3a2f8f  h 6a63d8
+S ffd0a0  s e08f6a
+W fff8e4  w b9b4e6
+R ff3b6b  r a81c57
+B 2ec8dc  b 1a6fae
+G ffc545  g c4702b
+L f0fdff  l 86d8ff
+M c04bff  m 6a21b0  P ff62c8
+A 7dff8a  a 22a35c
+Y ffe98a  O ff8a3c  o b8432f  D 0b0620
+"""
+
+/// Rows of letters, a dot where nothing is.
+const HEAD: str = "...KKKKKKK... ..KhhhhhHHKK. .KhhHHHHHHHHK .KhHHHHHHHHHK KHHHHHHSHSSHK KHHHHSSSSSSSK KHHSHSSKSSKSK .KHSSSSKSSKSK .KKHSSSSSSSK. ...KsSSSSsK.."
+const BLINK: str = "...KKKKKKK... ..KhhhhhHHKK. .KhhHHHHHHHHK .KhHHHHHHHHHK KHHHHHHSHSSHK KHHHHSSSSSSSK KHHSHSSSSSSSK .KHSSSSKSSKSK .KKHSSSSSSSK. ...KsSSSSsK.."
+const BODY: str = ".KRRRRRRK. KBBRRRBBBK KGBBWBBBGK KGKBBBBKGK .KKbbbbKK."
+const BODY2: str = ".KRRRRRRK. KBBRRRBBBK KBGBWBBGBK .KKBBBBKK. ..KbbbbK.."
+const ARMS_UP: str = "KGRRRRRRGK KBBRRRBBBK KBBBWBBBBK KGKBBBBKGK .KKbbbbKK."
+const LEGS: [str; 4] = [
+    "..KbKKbK.. .KbbKKbbK. KGGK..KGGK KKK...KKK."
+    "..KbbbbK.. ..KbbKbK.. ..KKGGGK.. ....KKKK.."
+    "..KbbKbK.. .KbbKKbbK. .KGK.KGGK. ..K...KKK."
+    "..KbbbbK.. ..KbKbbK.. ..KGGGKK.. ..KKKK...."
+]
+const STAND: str = "..KbbbbK.. ..KbKKbK.. ..KGKKGGK. ..KKKKKKK."
+const SIT: str = "..KbbbbbK. ...KKKbGGK .....KKKK."
+const FLY: [str; 3] = ["......RR ..RRRRRr RRRrrrr. rr......", "..RR.... RRRRRRR. rr.rrRRr ......r.", "........ RRRRRRRr .rrrrRRr .......r"]
+const HANG: str = "..RRr .RRr. .Rr.. RRr.. Rr..."
+const SWORD: str = "......KK .....KLK ....KLlK ...KLlK. K.KLlK.. GKLlK... .GKK.... GgG....."
+const SWING: str = "KKKKKKKKKK.. GLLLLLLLLLK. GllllllllKK. KKKKKKKKK..."
+const BUG: str = "..K......K.. ...K....K... ..KKKKKKKK.. .KMMKMMMMMK. KMMMKMWWMWWK KMPMKMWDMWDK KmMMKMMMMMMK .KmmKmmmmmK."
+const FEET: [str; 2] = [".K.KK..KK.K. K..K....K..K", "..KK.KK.KK.. ..K..K...K.."]
+const WING: [str; 2] = ["KKK......KKK KwwK....KwwK .KwwK..KwwK.", "............ KKKK....KKKK KwwwK..KwwwK"]
+const COIN: [str; 3] = [
+    "..KKKK.. .KYYYGK. KYWGGGgK KYGGGGgK KYGGGGgK KYGGGGgK .KGGggK. ..KKKK.."
+    "..KKK... .KYGGK.. .KWGgK.. .KYGgK.. .KYGgK.. .KYGgK.. .KGGgK.. ..KKK..."
+    "...KK... ..KWGK.. ..KYGK.. ..KYGK.. ..KYGK.. ..KYGK.. ..KGgK.. ...KK..."
+]
+const FIRE: [str; 2] = [
+    "....O... ...OO... ..OYO.O. .OOYYOO. .OYWYYO. OOYWWYOO .KoKKoK. KooKKooK"
+    "..O..... ..OO.O.. .O.OOO.. .OOYYO.. OOYYYYO. OYYWWYOO .KoKKoK. KooKKooK"
+]
+const CROWN: str = "G..G..G GGGGGGG GYGRGYG"
+const SPARK: str = "...W... ...Y... ..WYW.. WYYWYYW ..WYW.. ...Y... ...W..."
+
+const DIGITS: [str; 10] = [
+    "01110 10001 10001 10001 10001 10001 01110", "00100 01100 00100 00100 00100 00100 01110", "01110 10001 00001 00110 01000 10000 11111"
+    "11110 00001 00001 01110 00001 00001 11110", "00010 00110 01010 10010 11111 00010 00010", "11111 10000 11110 00001 00001 10001 01110"
+    "00110 01000 10000 11110 10001 10001 01110", "11111 00001 00010 00100 01000 01000 01000", "01110 10001 10001 01110 10001 10001 01110"
+    "01110 10001 10001 01111 00001 00010 01100"
+]
+/// From the top row of a digit to the lowest: warm, and cool.
+const RAMPS: [[u32; 7]; 2] = [[0xfffdf0, 0xfff3c4, 0xffe08a, 0xffc65a, 0xffa548, 0xff8149, 0xf95d59], [0xf4ffff, 0xcffaff, 0x98eeff, 0x62d6ff, 0x4bb0ff, 0x5a86ff, 0x7a63f5]]
+
+struct Page { p: Vec<u8> }
+fn Page.dot(mut s: Page, x: i64, y: i64, c: u32) {
+    let at = ((y * WIDE + x) * 4).to_u64()
+    s.p[at] = (c >> 16).to_u8()
+    s.p[at + 1] = ((c >> 8) & 255).to_u8()
+    s.p[at + 2] = (c & 255).to_u8()
+    s.p[at + 3] = 255
+}
+fn Page.box(mut s: Page, x: i64, y: i64, w: i64, h: i64, c: u32) { for j in 0..h { for i in 0..w { s.dot(x + i, y + j, c) } } }
+
+fn color(of: u8) -> u32 {
+    let all: [u8] = COLORS
+    for i in 0..all.len() - 7 {
+        if all[i] != of || all[i + 1] != ' ' || (i > 0 && all[i - 1] > ' ') { continue }
+        let n: u32 = 0
+        for k in 2..8u64 { let c = all[i + k]; n = n * 16 + (if c <= '9' { c - '0' } else { c - 'a' + 10 }).to_u32() }
+        return n
+    }
+    assert false
+    0
+}
+/// `swap`: letters in pairs, the second one stands for the first.
+fn Page.draw(mut s: Page, rows: str, x: i64, y: i64, swap: str) {
+    let turned: [u8] = swap
+    let (i, j) = (0i64, 0i64)
+    for c in std.bytes.of_str(rows) {
+        if c == ' ' { i = 0; j += 1; continue }
+        if c != '.' {
+            let as_ = c
+            for k in 0..turned.len() / 2 { if turned[k * 2] == c { as_ = turned[k * 2 + 1] } }
+            s.dot(x + i, y + j, color(as_))
+        }
+        i += 1
+    }
+}
+fn high(rows: str) -> i64 { rows.split(" ").len().to_i64() }
+/// Into cell `n`, `dx` from its middle and `dy` up from its bottom edge.
+fn Page.put(mut s: Page, n: i64, rows: str, dx: i64, dy: i64, swap: str) { s.draw(rows, n % 8 * 32 + 16 + dx, n / 8 * 24 + 24 - dy - high(rows), swap) }
+/// `tail`: how the scarf flies, below 0 it hangs.
+fn Page.hero(mut s: Page, n: i64, legs: str, body: str, head: str, up: i64, tail: i64) {
+    if tail < 0 { s.put(n, HANG, -9, up + 5, "") } else { s.put(n, FLY[tail.to_u64()], -13, up + 7, "") }
+    s.put(n, legs, -5, up, "")
+    s.put(n, body, -5, up + high(legs) - 1, "")
+    s.put(n, head, -6, up + high(legs) + 3, "")
+}
+
+fn shade(c: u32, by: f64) -> u32 {
+    let out: u32 = 0
+    for k in [16u32, 8, 0] {
+        let v = ((c >> k) & 255).to_f64()
+        let n = std.f64.min(if by <= 1.0 { v * by } else { v + (255.0 - v) * (by - 1.0) }, 255.0)
+        out = (out << 8) | std.f64.round(n).to_u32()
+    }
+    out
+}
+
+const BASE: u32 = 0x2c1a5c
+const LIT: u32 = 0x5b36a0
+const DARK: u32 = 0x1d1044
+const TOP: i64 = 168
+fn Page.tower(mut s: Page, x: i64, y: i64, w: i64, h: i64, roof: i64) {
+    s.box(x, TOP + y, w, h, BASE)
+    s.box(x + w - 1, TOP + y, 1, h, LIT)
+    s.box(x, TOP + y, 1, h, DARK)
+    let middle = x.to_f64() + w.to_f64() / 2.0
+    for j in 0..roof {
+        let half = (j + 1).to_f64() * (w + 2).to_f64() / 2.0 / roof.to_f64()
+        for i in (middle - half).to_i64()..(middle + half + 0.5).to_i64() { s.dot(i, TOP + y - roof + j, if i.to_f64() > middle { LIT } else { DARK }) }
+    }
+    if roof == 0 { let i: i64 = 0; while i < w { s.box(x + i, TOP + y - 2, 2, 2, BASE); i += 3 } }
+}
+
+fn Page.whale(mut s: Page, left: i64, top: i64) {
+    for y in 0..28i64 {
+        for x in 0..60i64 {
+            let (a, b) = (x.to_f64(), y.to_f64())
+            let round = (a - 38.0) / 21.0 * ((a - 38.0) / 21.0) + (b - 14.0) / 10.5 * ((b - 14.0) / 10.5)
+            let body = round < 1.0
+            let tail = (b - 13.0 + (22.0 - a) * 0.18).abs() < std.f64.max(0.0, (a - 6.0) * 0.33) && x < 26
+            let flukes = x < 11 && ((b - 10.5).abs() - (11.0 - a) * 0.62).abs() < 1.9
+            let fin = x > 30 && x < 42 && y > 22 && b < 22.0 + (42.0 - a) * 0.5
+            if !(body || tail || flukes || fin) { continue }
+            let belly = b > 17.0 + (a - 38.0) * 0.05 && body
+            s.dot(left + x, top + y, if b < 7.0 + (a - 38.0).abs() * 0.16 && body { 0x8f7bff } else if belly && x % 3 != 0 { 0xd8cfff } else { 0x5a46d6 })
+        }
+    }
+    for (x, y, c) in [(49i64, 12i64, 0x170b2eu32), (50, 12, 0x170b2e), (49, 13, 0x170b2e), (50, 11, 0xfff8e4)] { s.dot(left + x, top + y, c) }
+    for (x, y) in [(30i64, 8i64), (36, 6), (41, 9), (27, 12), (34, 11), (22, 13)] { s.dot(left + x, top + y, 0xc9f7ff) }
+}
+
+fn drawn() -> Page {
+    let s = Page { p: std.Vec.filled((WIDE * HIGH * 4).to_u64(), 0) }
+    // 0-3 running, 4 jumping, 5 standing, 6 with closed eyes, 7 sitting on the clock, 8 the sword up, 9 and through, 10 cheering
+    for i in 0..4i64 { s.hero(i, LEGS[i.to_u64()], if i % 2 == 1 { BODY } else { BODY2 }, HEAD, i % 2, i % 3) }
+    s.hero(4, LEGS[2], ARMS_UP, HEAD, 1, 1)
+    s.hero(5, STAND, BODY, HEAD, 0, -1)
+    s.hero(6, STAND, BODY, BLINK, 0, -1)
+    s.hero(7, SIT, BODY2, HEAD, 0, -1)
+    s.hero(8, LEGS[0], BODY, HEAD, 0, 0)
+    s.put(8, SWORD, 3, 7, "")
+    s.hero(9, LEGS[2], BODY2, HEAD, 0, 1)
+    s.put(9, SWING, 4, 5, "")
+    s.hero(10, STAND, ARMS_UP, HEAD, 0, -1)
+    s.put(10, SWORD, 3, 11, "")
+    // Bugs: 11, 12 violet; 13, 14 green; 15, 16 one that flies
+    for i in 0..2i64 {
+        let k = i.to_u64()
+        s.put(11 + i, "$BUG ${FEET[k]}", -6, 0, "")
+        s.put(13 + i, "$BUG ${FEET[k]}", -6, 0, "MAmaPY")
+        s.put(15 + i, BUG[26..BUG.len()], -6, 1 - i, "MOmoPY")
+        s.put(15 + i, WING[k], -6, 6 - i, "")
+        s.put(20 + i, FIRE[k], -4, 0, "")
+    }
+    for i in 0..3i64 { s.put(17 + i, COIN[i.to_u64()], -4, 0, "") }
+    s.put(22, CROWN, -3, 0, "")
+    s.put(23, SPARK, -3, 0, "")
+
+    // The digits, every one built of blocks
+    for bank in 0..2i64 { for d in 0..10i64 { for j in 0..7i64 { for i in 0..5i64 {
+        let rows: [u8] = DIGITS[d.to_u64()]
+        if rows[(j * 6 + i).to_u64()] != '1' { continue }
+        for y in 0..6i64 { for x in 0..6i64 {
+            let by = if x == 1 && y == 1 { 1.9 } else if (y == 0 && x < 5) || (x == 0 && y < 5) { 1.55 } else if y == 5 || x == 5 { 0.62 } else { 1.0 }
+            s.dot(d * 32 + i * 6 + x, 76 + bank * 44 + j * 6 + y, shade(RAMPS[bank.to_u64()][j.to_u64()], by))
+        } }
+    } } } }
+
+    // The castle, 44 x 40
+    s.tower(4, 22, 34, 18, 0)
+    s.tower(1, 16, 7, 24, 7)
+    s.tower(34, 14, 7, 26, 8)
+    s.tower(15, 11, 11, 29, 10)
+    for (x, y) in [(4i64, 20i64), (36, 19), (37, 26), (19, 15), (22, 15), (20, 22), (10, 27), (29, 27), (4, 28)] { s.box(x, TOP + y, 1, 2, 0xffd873) }
+    s.box(18, TOP + 33, 5, 7, DARK)
+    s.box(19, TOP + 32, 3, 1, DARK)
+    s.whale(48, TOP)
+    s
+}
+
+pub fn main() -> u8 {
+    let s = drawn()
+    provide { std.sys.Host } {
+        try {
+            let b = image.png_encode(image.Image { w: WIDE.to_u32(), h: HIGH.to_u32(), pixels: s.p })?
+            std.sys.Fs.write_atomic("../scene/arcade.png", b)?
+            0
+        } catch { _ => { std.sys.Stdio.eprintln("../scene/arcade.png can't be written"); 1 } }
+    }
+}

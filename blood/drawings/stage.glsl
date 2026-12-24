@@ -7,8 +7,8 @@
 //   divider line:  y = lineY (1176)
 
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     vec2 off;
     vec2 size;
     float t;

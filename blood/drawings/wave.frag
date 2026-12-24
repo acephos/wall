@@ -31,7 +31,7 @@ float acousticWave(float wx, float along, float env) {
 }
 
 void main() {
-    float x = qt_TexCoord0.x * size.x, wx = fromX + x;
+    float x = atMesh.x * size.x, wx = fromX + x;
     if (gl_FragCoord.y > 1.0) { told = vec4(song > 0.5 ? acousticWave(fromX + head, clamp((fromX + head - 93.0) / 3117.0, 0.0, 1.0), 1.0) : 0.0); return; }
     float along = clamp((wx - 93.0) / 3117.0, 0.0, 1.0), env = song > 0.5 ? (x <= head ? 1.0 : 0.26) : 0.08;
     float y = acousticWave(wx, along, env), slope = (acousticWave(wx + 2.0, along, env) - y) * 0.5;

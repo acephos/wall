@@ -6,10 +6,10 @@
 // style 4: tectonic  — live volcanic seismograph trace + incandescent magma epicenter playhead
 // style 5: synapse   — dual myelinated neural strands firing action potentials + pulsing ganglion playhead
 
-in vec2 qt_TexCoord0;
+in vec2 atMesh;
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
     vec2 size;
     float fromX;      // world X offset of this screen
     float node;       // x of this monitor's endpoint node

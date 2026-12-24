@@ -43,5 +43,5 @@ void main() {
     if (dot(g, g) < 3700.0) col += WHITE * smoothstep(42.0 + 18.0 * kick, 12.0, length(g)) * 0.95;
 
     col = mix(vec3(0.016, 0.013, 0.025), col, ground.a);
-    fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * qt_Opacity;
+    fragColor = vec4(col + dither(gl_FragCoord.xy), 1.0) * howSeen;
 }

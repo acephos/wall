@@ -1,14 +1,14 @@
 // What arcade.frag drew, on the screen. With TURN also the way there and back: pixels spread over the old wall from the portal.
 layout(std140) uniform buf {
-    mat4 qt_Matrix;
-    float qt_Opacity;
+    mat4 toScreen;
+    float howSeen;
 #ifdef TURN
     float t;
     float open;
     float k;        // how far the pixels have spread
 #endif
 };
-in vec2 qt_TexCoord0;
+in vec2 atMesh;
 out vec4 fragColor;
 uniform sampler2D scene; // the 180 x 320 points
 #ifdef TURN
@@ -18,11 +18,11 @@ uniform sampler2D plain; // the wall as it was
 vec3 point(vec2 p) { return textureLod(scene, (floor(p) + 0.5) / GRID, 0.0).rgb; }
 
 void main() {
-    vec2 p = qt_TexCoord0 * GRID, local = fract(p);
+    vec2 p = atMesh * GRID, local = fract(p);
     vec3 col = point(p);
     // Each point is a little tile of glass, and what shines spills over its neighbours
     float seam = max(step(local.x, 0.17), step(local.y, 0.17));
-    vec3 near = textureLod(scene, qt_TexCoord0, 1.6).rgb, wide = textureLod(scene, qt_TexCoord0, 3.4).rgb;
+    vec3 near = textureLod(scene, atMesh, 1.6).rgb, wide = textureLod(scene, atMesh, 3.4).rgb;
     vec3 spill = max(near - 0.42, 0.0) * 0.34 + max(wide - 0.18, 0.0) * 0.46;
     float upper = 1.0 - 0.75 * smoothstep(GROUND + 2.0, GROUND + 14.0, p.y);
     col = col * (1.0 - 0.13 * seam * upper) + spill * upper;
@@ -55,5 +55,5 @@ void main() {
         if (e < 0.05) col = mix(col, e < 0.018 ? vec3(1.0) : vec3(1.0, .42, .90), step(bayer(floor(p)), 1.0 - e / 0.05));
     }
 #endif
-    fragColor = vec4(col, 1.0) * qt_Opacity;
+    fragColor = vec4(col, 1.0) * howSeen;
 }

@@ -1,0 +1,1 @@
+Package { name: "arcade", entry: "arcade.main", deps: [Dep { name: "image", source: .Blood }] }
