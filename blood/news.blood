@@ -217,6 +217,7 @@ struct Conf {
     game: str = "arcade"
     game_file: str = ""
     chip: str = "/dev/dri/renderD128"
+    probe: bool = false // say what is shown and when, and how many pictures
 }
 fn conf_of(words: str) -> Option<Conf> {
     let v = json(words)
@@ -238,5 +239,6 @@ fn conf_of(words: str) -> Option<Conf> {
     if !v.word("game").is_empty() { c.game = v.word("game") }
     c.game_file = v.word("gameFile")
     if !v.word("chip").is_empty() { c.chip = v.word("chip") }
+    c.probe = v.yes("probe")
     .Some(c)
 }

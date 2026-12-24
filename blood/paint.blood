@@ -25,6 +25,7 @@ struct Show {
     up: bool = false          // it is on the screen
     aim: f64 = 0.0            // when the next picture is to come on
     drawn: f64 = 0.0          // and when the last one did
+    seen: f64 = 0.0           // the same by the clock of both walls
     ground: f64 = 0.0         // the moment the ground behind it all was drawn for
     still: i32 = 0            // pictures since that changed
     past: [Area; 4]           // which words have changed in the last pictures
@@ -98,8 +99,7 @@ fn shown() -> u8 needs { G, P, C } {
     on.at[0].fd = s.desk.fd
     on.at[1].fd = hypr.fd
     on.at[2].fd = files
-    let tells = !env("WALL_TELLS").is_empty() // how many pictures it shows, for whoever makes it faster
-    let (count, since) = (0.0f64, clock(1))
+    let (count, since, told) = (0.0f64, clock(1), "")
     let news = true            // something was heard: the helpers and the other wall may need to know
     let check: f64 = 0.0       // look at the desktop once more
     let turn: i64 = 0          // which file the next cover goes into
@@ -229,7 +229,13 @@ fn shown() -> u8 needs { G, P, C } {
         }
         if s.up && s.left() <= 0.2 && s.glass.free() {
             s.picture(mut w)
-            if tells { count += 1.0; let now = clock(1); if now - since >= 5000.0 { warn("${w.look}: ${(count * 10000.0 / (now - since)).to_i64()} pictures in 10 s"); count = 0.0; since = now } }
+            if w.conf.probe {
+                let what = "${w.look}, ${if !w.lit() { "no song" } else if w.playing() { "playing" } else { "paused" }}, ${if w.has_words() { "words, " } else { "" }}cover ${s.art.front.of}"
+                if what != told { told = what; warn("wallprobe ${s.seen.to_i64()} $told") }
+                count += 1.0
+                let now = clock(1)
+                if now - since >= 10000.0 { warn("wallprobe ${(count * 10000.0 / (now - since)).to_i64()} pictures in 10 s"); count = 0.0; since = now }
+            }
         }
     }
     if s.desk.why != "" { warn("wall: the desktop says: ${s.desk.why}") }
@@ -267,6 +273,7 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
     let at = s.aim + clock(0) - clock(1)
     let ahead = if w.conf.side { w.skew } else { 0.0 }
     let seen = at + ahead
+    s.seen = seen
     let dt = std.f64.clamp(s.aim - s.drawn, 1.0, 100.0).to_f32()
     s.drawn = s.aim
     let unit = s.sheet.unit
