@@ -5,7 +5,7 @@
 **One living picture across two monitors, on two computers.**
 
 An [Omarchy](https://omarchy.org) desktop wall that hears your music, sings the lyrics<br>
-and shows what your machines are up to.
+and shows what your machines are up to. Written in [Blood](https://github.com/anomalyco/blood).
 
 <img src="docs/lake.webp" width="100%" alt="A waterfall on the tall monitor runs into a lake that goes on across the wide one, under an aurora">
 
@@ -93,24 +93,46 @@ The link is not encrypted by itself and accepts only the address in `peer`. Keep
 Changes to the file count at once. From a terminal: `wall look ribbons`, `wall sync 40`, `wall say "Back at six"`, `wall clear`.
 [apportd](https://github.com/acephos/apportd) switches looks from an Android phone.
 
-## How it is made
+## What it costs
 
-All in [Blood](https://github.com/anomalyco/blood), without any unsafe code, and the drawings in GLSL. Two programs, 1.5 MB together:
+Measured on 24 December 2026 with a song and its words on both screens.
+
+| | Mac mini from 2014, 1080 × 1920 | Laptop with a Ryzen 5 5600H, 2560 × 1440 |
+|:---|---:|---:|
+| Memory, all of it | 64 MB | 53 MB |
+| Processor, of one core | 3.3 % | 1.0 % |
+| Memory behind an open window | 9 MB | |
+| Processor behind an open window | 0.01 % | |
+
+| In detail | |
+|:---|:---|
+| **Size** | `paint` 648 KB, `wall` 888 KB. Nothing else to install |
+| **One picture of the lake** | 7.0 ms on the Mac's Intel Iris 5100, which we hold at 700 MHz to keep it cool |
+| **One picture of the others** | calm 1.7 · synapse 1.8 · prism 1.9 · tectonic 2.0 · ribbons 2.3 · clockwork 2.5 · eyes 3.7 ms |
+| **In step** | 38 of 38 changes of song, cover and look came within 22 ms on both screens, most within 7 |
+
+## Made with Blood
+
+The whole wall is written in **[Blood](https://github.com/anomalyco/blood)**, [Anomaly](https://github.com/anomalyco)'s systems language: 10,500 lines
+without any unsafe code, and the drawings in GLSL. The numbers above are its doing. It became two programs:
 
 - `paint` is the wall. It speaks Wayland itself and draws every look straight on the graphics chip.
 - `wall` is its helper: it hears the music, finds the lyrics, reads the computer and keeps the two walls in touch. It needs nothing but libc.
 
-On a Mac mini from 2014 a picture takes the graphics chip 2 to 4 ms, the lake 7, with the chip held at 700 MHz. The wall there keeps
-one processor core 3 to 4 % busy and uses about 64 MB of memory. The lake was modelled in Blender and is lit live.
-[How it works](docs/how-it-works.md) goes through all of it.
+The lake was modelled in Blender and is lit live. [How it works](docs/how-it-works.md) goes through all of it.
 
 ## Credits
 
+- [Blood](https://github.com/anomalyco/blood) and the people at Anomaly who make it
 - *The Creation of Adam*, Michelangelo, public domain, by way of Wikimedia Commons
 - [Instrument Sans](https://github.com/Instrument/instrument-sans), [SIL Open Font License](fonts/OFL-InstrumentSans.txt), cut into four weights
 - [Instrument Serif](https://github.com/Instrument/instrument-serif), [SIL Open Font License](fonts/OFL.txt)
 - [Jersey 10](https://github.com/scfried/soft-type-jersey), [SIL Open Font License](fonts/OFL-Jersey10.txt)
 - Lyrics from [LRCLIB](https://lrclib.net), BetterLyrics, lrc.red and YouTube Music. They are fetched for the song that plays and belong to their owners
+
+## Its neighbours
+
+[apportd](https://github.com/acephos/apportd) switches the looks from a phone. [Doomscroller](https://github.com/acephos/doomscroller) is what covers the tall wall in the evening.
 
 ## License
 
