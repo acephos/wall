@@ -89,12 +89,13 @@ void main() {
         if (edge < 1.0) seen = mix(cloth(clamp(other, -1.0, 1.0), c, n, hollow, fine) * 0.55, seen, edge);
     }
 
-    // What has not been played yet lies in half the light, up to one bright edge over all eight
-    float played = smoothstep(6.0, -6.0, place.y - head);
-    seen *= mix(1.0, 0.30, (1.0 - played) * song);
-    seen += seen * fall.z * 3.6 + (shape.y > 0.0 ? front : back) * fall.z * 0.34;
-    float here = abs(place.y - head) * place.z;
-    if (here < 160.0) seen += song * vec3(1.0, 0.92, 0.78) * (0.9 * smoothstep(4.5, 1.5, here) + 0.16 * exp(-here / 30.0) * played);
+    // What has not been played yet lies in half the light. Where the song is, one turns into the other, and the silk itself
+    // shines a little more there: a sheen in its own color, not a line drawn over it
+    vec3 dye = shape.y > 0.0 ? front : back;
+    float off = place.y - head;
+    seen *= mix(1.0, 0.30, smoothstep(-44.0, 44.0, off) * song);
+    seen += seen * fall.z * 3.6 + dye * fall.z * 0.34;
+    if (abs(off) < 110.0) seen += (seen * 1.7 + dye * 0.34 + 0.012) * song * exp(-off * off / 1300.0);
     seen *= power;
     seen = seen * (1.0 + seen * 0.03) / (1.0 + seen); // bright light bends off, as on film
     seen = sqrt(seen);

@@ -131,7 +131,7 @@ A place on it is a lane and `u`, the way along the bundle, which both walls shar
 moment the sound reaches the room. A drum lands on the corner and runs out along both walls, hardest on the heavy ribbons, which also
 lean out with the bass. A note plucks one of the three in the middle, at its pitch along the way; what is high makes the two light ones
 flutter; a clap wrings all of them around one place. The light behind them is the cover's, far out of focus and dark (`haze.frag`,
-`ground.frag`). The bright edge is the song's place, and the ribbons part for the line that is sung. When the other wall is covered or
+`ground.frag`). Where the song is, the silk shines a little more, dimmer beyond, and the ribbons part for the line that is sung. When the other wall is covered or
 away, the words of a song move below the turn on the tall one.
 
 `mercury` is a mountain lake at night, modelled, not photographed: one camera
