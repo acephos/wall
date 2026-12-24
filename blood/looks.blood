@@ -29,7 +29,8 @@ const PAINT: u64 = 17 // eight of them: alone, joined, a song, all at once; then
 const ARCADE: u64 = 25
 const PORTAL: u64 = 26
 const TURNING: u64 = 27
-const MANY: u64 = 28
+const POOL: u64 = 28
+const MANY: u64 = 29
 
 fn recipe(i: u64) -> (str, str) {
     if i < LINE { return (BOX, "$STAGE_GLSL${if i == CLOCKWORK { CLOCKWORK_FRAG } else if i == PRISM { PRISM_FRAG } else if i == TECTONIC { TECTONIC_FRAG } else { SYNAPSE_FRAG }}") }
@@ -51,6 +52,7 @@ fn recipe(i: u64) -> (str, str) {
         return ("$NET$what$WORLD_GLSL$WORLD_VERT", "$what$WORLD_GLSL$WORLD_FRAG")
     }
     if i == ARCADE { return (BOX, "$ARCADE_GLSL$ARCADE_FRAG") }
+    if i == POOL { return (BOX, POOL_FRAG) }
     (BOX, "${if i == TURNING { "#define TURN\n" } else { "" }}$ARCADE_GLSL$PORTAL_FRAG")
 }
 
@@ -63,9 +65,9 @@ struct Plate { name: str, unit: u32, how: u8, w: i32 = 0, h: i32 = 0, sheet: u32
 
 /// A picture we draw ourselves, to draw with.
 struct Canvas { frame: u32, sheet: u32, w: i32, h: i32 }
-fn new_canvas(unit: u32, w: i32, h: i32, levels: i32, way: i32) -> Canvas needs { G } {
+fn new_canvas(unit: u32, format: u32, w: i32, h: i32, levels: i32, way: i32) -> Canvas needs { G } {
     G.unit(0x84C0 + unit)
-    let sheet = texture_of(levels, 0x8058, w, h, way)
+    let sheet = texture_of(levels, format, w, h, way)
     let f = Id {}
     G.frames(1, mut f)
     G.bind_frame(0x8D40, f.v)
@@ -92,6 +94,7 @@ struct Stage {
     plates: Vec<Plate> = []     // those that are there
     empty: u32                  // where one is missing, nothing
     said: Option<Canvas> = .None   // the words of a song, for the lake
+    pool: Option<Canvas> = .None   // the open lake, half as wide
     digits: Option<Canvas> = .None // the time, for the eyes
     digits_of: str = ""
     dots: Option<Canvas> = .None   // the wall for games
@@ -113,7 +116,7 @@ fn new_stage() -> Stage needs { G } {
     Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
 }
 
-const WHERE: [(str, i32); 17] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20)]
+const WHERE: [(str, i32); 18] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22)]
 /// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
 fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
     if s.progs[i].p != 0 { return s.progs[i] }
@@ -232,6 +235,14 @@ fn Stage.stage(mut s: Stage, i: u64, n: Scenery, o: World, now: f64) needs { G, 
 
 fn tone(mut v: Vec<f32>, c: [f32; 3], k: f32, w: f32) { quad(mut v, Quad { x: c[0] * k, y: c[1] * k, z: c[2] * k, w }) }
 
+/// One part of the picture: `q` is its left, top, right and bottom, and stands in the block at `area`.
+fn Stage.piece(mut s: Stage, i: u64, area: u64, q: Quad, rows: i32) needs { G, C } {
+    s.v[area] = q.x
+    s.v[area + 1] = q.y
+    s.v[area + 2] = q.z
+    s.v[area + 3] = q.w
+    s.net(i, std.f32.round((q.z - q.x) / if rows > 1 { 7.0 } else { 3.0 }).to_i32(), rows) // strips along the rays of the aurora
+}
 /// The mountain and its lake.
 fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs { G, C } {
     let wide = n.at.x > 0.0
@@ -282,16 +293,25 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     let end = n.at.x + n.at.w
     let hole = Area {}
     std.mem.swap(mut hole, mut s.hole)
-    for p in [(FALL, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 }, 1i32), (MOUTH, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore }, 22), (LAND, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 }, 1), (SHORE, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, 22), (LAKE, Quad { x: n.at.x, y: shore, z: end, w: 1920.0 }, 24)] {
-        if wide && (p.0 == FALL || p.0 == MOUTH) { continue }
-        s.v[area] = p.1.x
-        s.v[area + 1] = p.1.y
-        s.v[area + 2] = p.1.z
-        s.v[area + 3] = p.1.w
-        if p.0 == LAND { std.mem.swap(mut hole, mut s.hole) } // the cover stands before that part only
-        s.net(p.0, std.f32.round((p.1.z - p.1.x) / if p.2 > 1 { 7.0 } else { 3.0 }).to_i32(), p.2) // strips along the rays of the aurora
-        if p.0 == LAND { std.mem.swap(mut hole, mut s.hole) }
+    // The open lake first, half as wide (pool.frag); a little of it lies under the shore
+    let (w, h) = s.size
+    let top = ((shore - 4.0 - n.at.y) / n.at.h * h.to_f32()).to_i32()
+    if s.pool is .None { s.pool = .Some(new_canvas(22, 0x8059, (w + 1) / 2, h - top, 1, 0x2601)) }
+    if s.pool is .Some(c) {
+        let (frame, wide_) = (c.frame, c.w)
+        G.bind_frame(0x8D40, frame)
+        G.viewport(0, 0, wide_, h)
+        s.piece(LAKE, area, Quad { x: n.at.x, y: shore - 6.0, z: end, w: 1920.0 }, 24)
+        canvas_end((w, h))
+        s.box(POOL, 0.0, top.to_f32() / h.to_f32(), 1.0, 1.0 - top.to_f32() / h.to_f32(), 1.0)
     }
+    if !wide {
+        s.piece(FALL, area, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 }, 1)
+        s.piece(MOUTH, area, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore }, 22)
+    }
+    s.piece(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, 22)
+    std.mem.swap(mut hole, mut s.hole) // the cover stands before the land only
+    s.piece(LAND, area, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 }, 1)
     G.enable(0x0BE2)
     G.blend(1, 0x0303)
     if !wide { s.net(SPRAY, 1, 4 * 780 - 1) } // four rows to a drop
@@ -375,7 +395,7 @@ fn Stage.line(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues, 
 fn Stage.time(mut s: Stage, mut l: Sheet, e: Eerie, n: Scenery, o: World, now: f64) needs { G, C, P } {
     let u = l.unit
     let (w, h) = ((1008.0 * u).to_i32(), (406.0 * u).to_i32())
-    if s.digits is .None { s.digits = .Some(new_canvas(18, w, h, 1, 0x2601)) }
+    if s.digits is .None { s.digits = .Some(new_canvas(18, 0x8058, w, h, 1, 0x2601)) }
     let .Some(c) = s.digits else { return }
     let key = "${e.text} ${e.middle}"
     if s.digits_of != key {

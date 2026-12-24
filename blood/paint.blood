@@ -406,7 +406,7 @@ fn along_of(j: Labor, seen: f64) -> f32 {
 fn Show.write_on_lake(mut s: Show, w: Wall) needs { G } {
     let u = s.sheet.unit
     let size = ((1992.0 * u).to_i32(), (256.0 * u).to_i32())
-    if s.stage.said is .None { s.stage.said = .Some(new_canvas(15, size.0, size.1, 12, 0x2601)) }
+    if s.stage.said is .None { s.stage.said = .Some(new_canvas(15, 0x8058, size.0, size.1, 12, 0x2601)) }
     let .Some(c) = s.stage.said else { return }
     let v = w.aside.clone()
     let i: u64 = 0

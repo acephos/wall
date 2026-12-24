@@ -324,6 +324,8 @@ void main() {
 
     col = 1.0 - exp(-col * 2.3);
     col = pow(col, vec3(1.0 / 2.2));
+#ifdef LAND // pool.frag does this for the open lake
     col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+#endif
     fragColor = vec4(col, 1.0) * qt_Opacity;
 }

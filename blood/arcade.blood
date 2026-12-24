@@ -355,7 +355,7 @@ fn Arcade.figures(a: Arcade) -> [Quad; 8] {
 /// Draws its 180 x 320 points, and then those on the screen; on the way there and back over the wall as it was, which is
 /// what the screen shows then.
 fn Stage.arcade(mut s: Stage, a: Arcade, o: World, song: f32, tint: f32, job: f32, clock: bool, size: (i32, i32), now: f64) needs { G, C } {
-    if s.dots is .None { s.dots = .Some(new_canvas(20, 180, 320, 9, 0x2601)) }
+    if s.dots is .None { s.dots = .Some(new_canvas(20, 0x8058, 180, 320, 9, 0x2601)) }
     let .Some(c) = s.dots else { return }
     s.begin(0.0, 0.0, 180.0, 320.0, 1.0)
     one(mut s.v, [o.t, song, tint, o.kick, o.snap, o.voice, o.loud, a.open, a.rush, a.flash, a.shake, job, o.alarm.value(now), a.lost.value(now), a.whale, a.shower, a.level.to_f32(), if clock { 1.0 } else { 0.0 }])

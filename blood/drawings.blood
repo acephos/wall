@@ -1558,6 +1558,14 @@ fragColor = light;
 }
 "#
 
+const POOL_FRAG: str = r#"out vec4 fragColor;
+uniform sampler2D pool;
+void main() {
+vec3 c = texture(pool, gl_FragCoord.xy / (vec2(textureSize(pool, 0)) * vec2(2.0, 1.0))).rgb;
+fragColor = vec4(c + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0, 1.0);
+}
+"#
+
 const PORTAL_FRAG: str = r#"layout(std140) uniform buf {
 mat4 qt_Matrix;
 float qt_Opacity;
@@ -2631,7 +2639,9 @@ col += GLOW * deeper * (1.0 - l.a) * (1.0 - 0.45 * smoothstep(1170.0, 1290.0, p.
 col *= 1.0 - 0.42 * (1.0 - level) * smoothstep(470.0, 800.0, p.x) * smoothstep(430.0, 540.0, p.y) * smoothstep(850.0, 720.0, p.y);
 col = 1.0 - exp(-col * 2.3);
 col = pow(col, vec3(1.0 / 2.2));
+#ifdef LAND
 col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+#endif
 fragColor = vec4(col, 1.0) * qt_Opacity;
 }
 "#
