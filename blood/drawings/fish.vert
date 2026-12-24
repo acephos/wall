@@ -1,8 +1,7 @@
 // Arctic char under the surface, modelled in 3D (model/baku/fish.js): the whole
 // fish is one net, read from a picture, and bends as it swims. Where each of them
-// is follows from the clock, so they cross from one wall to the other. At rest
-// two shoals go round the lake; to music they dance in two rings, and the last
-// two fish are those that leap.
+// is follows from the clock, so they cross from one wall to the other. Two shoals
+// go round the lake, and the last four fish are those that leap.
 out vec2 skinAt;
 out vec4 normal;       // and how far above the water
 out vec4 spot;         // where it is seen, on the lake, and how deep
@@ -34,23 +33,13 @@ vec3 place(int k, float s) {
     vec2 p0 = loop_(shoal, d), p1 = loop_(shoal, d + 0.5), dir = normalize(p1 - p0);
     vec2 calm = p0 + vec2(-dir.y, dir.x) * side + vec2(sin(s * (0.31 + 0.1 * h(f)) + f), cos(s * (0.27 + 0.1 * h(f + 1.0)) + f)) * 0.35;
     float deep = 0.45 + 0.35 * h(f + 13.0) + 0.12 * sin(s * 0.21 + f);
-    if (dance <= 0.0) return vec3(calm, deep);
-    // To music: a mill, as shoals make: all round one center the same way, the inner ones faster.
-    // The bass draws them in; every drum scatters them outward, and they close again.
-    bool tall = shoal < 0.5;
-    vec2 mid = tall ? vec2(-8.8, 17.0) : vec2(6.5, 26.0);
-    float r = (tall ? 1.1 : 1.4) + (tall ? 1.9 : 2.6) * h(f + 14.0), w = 0.95 / r * (1.0 + 0.25 * h(f + 15.0));
-    float age = rings0.x < 0.0 ? 9.0 : rings0.x, scatter = exp(-age * 3.2) * (1.0 - exp(-age * 30.0)) * song;
-    float ang = w * s + TURN * h(f + 16.0);
-    r *= 1.0 - 0.22 * low.x; r += (0.6 + 1.2 * h(f + 17.0)) * scatter;
-    vec3 mill = vec3(mid + vec2(cos(ang), sin(ang) * 0.85) * r, 0.30 + 0.25 * h(f + 18.0) + 0.10 * sin(ang * 2.0) - 0.12 * low.y);
-    return mix(vec3(calm, deep), mill, dance);
+    return vec3(calm, deep);
 }
 void main() {
     int k = (gl_VertexID / WIDE) / ROWS, shell_ = k >= FISH ? 1 : 0; if (shell_ == 1) k -= LEAPERS; // after the fish, a skin of light about each leaper
     int row = (gl_VertexID / WIDE) % ROWS, col = gl_VertexID % WIDE * 2;
     // Those on the other wall, or out of the water only now and then, cost nothing here
-    vec3 at3 = vec3(0.0); vec2 L = k >= FISH - LEAPERS ? leapOf(FISH - 1 - k) : vec2(-1.0); float since = L.x;
+    vec3 at3 = vec3(0.0); int which = FISH - 1 - k; vec4 L = which < LEAPERS ? leapt[which] : vec4(-1.0); float since = L.w;
     bool gone = k >= FISH - LEAPERS ? since < 0.0 || since > 1.6 || (shell_ == 1 && song <= 0.0) : false;
     if (k < FISH - LEAPERS) { at3 = place(k, t); float sx = CX + F * at3.x / at3.y; gone = sx < off.x - 140.0 || sx > off.x + size.x + 140.0; }
     if (gone) { gl_Position = vec4(-3.0, -3.0, 0.0, 1.0); skinAt = vec2(0.0); normal = spot = neon = vec4(0.0); finned = air_ = 0.0; return; }
@@ -59,7 +48,7 @@ void main() {
     vec3 n = texelFetch(shape, ivec2(col, row + 2 * ROWS), 0).rgb * 2.0 - 1.0, v = texelFetch(shape, ivec2(col, row + 3 * ROWS), 0).rgb;
     skinAt = vec2(float(col) / 32.0, (v.r * 255.0 * 256.0 + v.g * 255.0) / 65535.0); finned = v.b;
     bool leaper = k >= FISH - LEAPERS;
-    float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = L.x, where = L.y;
+    float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = L.w;
     float head, pitch = 0.0, roll, air = 0.0, speed = 1.0, sway = 1.0;
     vec3 next = vec3(0.0);
     if (!leaper) {
@@ -70,8 +59,8 @@ void main() {
         sway = clamp(speed / 0.9, 0.35, 2.2);
     } else {
         // A real leap: about 4.2 m/s up and 1.6 m/s on, gravity brings it back in under a second
-        float a = age - 0.10, y = leapY(where), way = leapWay(where);
-        at3 = vec3((leapX(where) - CX) / F * y + way * 1.6 * a, y, -(-0.30 + 4.2 * a - 4.9 * a * a)); // z here is depth, as for the rest
+        float a = age - 0.10, way = L.z;
+        at3 = vec3(L.x + way * 1.6 * a, L.y, -(-0.30 + 4.2 * a - 4.9 * a * a)); // z here is depth, as for the rest
         head = way > 0.0 ? 0.0 : 3.14159; pitch = atan(4.2 - 9.8 * a, 1.6) * 0.95; roll = way * (0.15 + 0.5 * a);
         air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = mix(0.70, 1.10, song); // to music, a larger creature of light
         sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
@@ -102,7 +91,7 @@ void main() {
         normal = vec4(n, -depth); spot = vec4(w3.xy, depth, p.y);
     }
     air_ = air;
-    neon = vec4(leapNeon(where), leaper ? song : 0.0) * vec4(1.0, 1.0, 1.0, shell_ == 1 ? -1.0 : 1.0);
+    neon = leaper ? vec4(neons[which].rgb, shell_ == 1 ? -song : song) : vec4(0.0);
     if (long_ == 0.0 || (shell_ == 1 && air < 0.5)) p = vec2(-9.0);
     gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
 }

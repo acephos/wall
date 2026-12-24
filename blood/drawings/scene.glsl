@@ -20,8 +20,12 @@ layout(std140) uniform buf {
     vec4 drum;     // how far the drums have things swinging
     vec4 rings0;   // seconds since the last eight drums that reached the water, or -1
     vec4 rings1;
-    vec4 leaps;    // the last fish to leap, two to each: seconds since, and where (x over both walls, plus
-    vec4 leaps2;   // a fraction that is how far out, see leapY)
+    vec4 pulses[4];  // the ring of light each drum sends over the lake: how far out it is, how thin, how bright
+    vec4 surge, surge2, when, when2; // the water it sends down the fall: how much, and when
+    vec4 wakes[8];   // the rings where a fish left the water and where it fell back: from where (meters across and away from us), how far out, how thin
+    vec4 tips, tips2; // and how much they tip it
+    vec4 glowAt[4];  // a fish of light lights the water under it: where, and how small
+    vec4 glowOf[4];  // in its color
     // What is the same for the whole picture, worked out once (Stage.lake)
     vec3 hue; float skyLeft;    // the sky's light, and how bright it is over the left
     vec3 hue2; float skyRight;  // the one above it, and over the right
@@ -41,12 +45,13 @@ layout(std140) uniform buf {
     vec4 drops2;
     vec4 area;     // what this part covers: left, top, right, bottom
     vec4 rays;     // the first ray of the aurora and how many units they span; how large one point of its picture is
-    vec4 bankAt;   // where the points of the lake before the shores are
+    vec3 bankAt; float leaping; // where the points of the lake before the shores are; how many wakes there are
     vec2 off;      // this screen's place in the world, and its size
     vec2 size;
     float loud;
     float energy;  // chats at work
-    float dance;   // 1 when the fish have found their places to music
+    vec4 leapt[4]; // the last fish to leap: where it was, which way it went, seconds since or -1
+    vec4 neons[4]; // to music each is a creature of light, of its own color; a number of its own
 };
 // Time as an angle, kept small: Intel's chip loses the fine part of a large angle, and waves came out in steps
 float spin(float k) { return mod(t * k, 6.2831853); }
@@ -63,14 +68,4 @@ vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
 const vec2 SKY = vec2(-210.0, 1090.0);
 const float SIDE = 40.0, RAYS = 1024.0;
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0); // around the fall and its spray
-// Where a fish leaps: how far away (meters) and which way it goes, from where over both walls
-float leapX(float where) { return floor(where); }
-float leapY(float where) { return fract(where) * 400.0; } // World.qml picks it, wherever there is open water
-vec2 leapOf(int i) { return i == 0 ? leaps.xy : i == 1 ? leaps.zw : i == 2 ? leaps2.xy : leaps2.zw; }
-vec3 leapNeon(float where) { // to music a leaping fish is a creature of light, each its own color
-    float h = fract(where * 0.6180339 + 0.37);
-    vec3 c = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-    return mix(c, vec3(1.0), 0.12);
-}
-float leapWay(float where) { return fract(sin(floor(where) * 12.9898 + 4.1) * 43758.5453) > 0.5 ? 1.0 : -1.0; }
 const vec2 PLUNGE = vec2(-147.0, 250.0); // where it meets the lake, in meters

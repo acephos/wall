@@ -1201,20 +1201,12 @@ float d = along(shoal, s) - back;
 vec2 p0 = loop_(shoal, d), p1 = loop_(shoal, d + 0.5), dir = normalize(p1 - p0);
 vec2 calm = p0 + vec2(-dir.y, dir.x) * side + vec2(sin(s * (0.31 + 0.1 * h(f)) + f), cos(s * (0.27 + 0.1 * h(f + 1.0)) + f)) * 0.35;
 float deep = 0.45 + 0.35 * h(f + 13.0) + 0.12 * sin(s * 0.21 + f);
-if (dance <= 0.0) return vec3(calm, deep);
-bool tall = shoal < 0.5;
-vec2 mid = tall ? vec2(-8.8, 17.0) : vec2(6.5, 26.0);
-float r = (tall ? 1.1 : 1.4) + (tall ? 1.9 : 2.6) * h(f + 14.0), w = 0.95 / r * (1.0 + 0.25 * h(f + 15.0));
-float age = rings0.x < 0.0 ? 9.0 : rings0.x, scatter = exp(-age * 3.2) * (1.0 - exp(-age * 30.0)) * song;
-float ang = w * s + TURN * h(f + 16.0);
-r *= 1.0 - 0.22 * low.x; r += (0.6 + 1.2 * h(f + 17.0)) * scatter;
-vec3 mill = vec3(mid + vec2(cos(ang), sin(ang) * 0.85) * r, 0.30 + 0.25 * h(f + 18.0) + 0.10 * sin(ang * 2.0) - 0.12 * low.y);
-return mix(vec3(calm, deep), mill, dance);
+return vec3(calm, deep);
 }
 void main() {
 int k = (gl_VertexID / WIDE) / ROWS, shell_ = k >= FISH ? 1 : 0; if (shell_ == 1) k -= LEAPERS;
 int row = (gl_VertexID / WIDE) % ROWS, col = gl_VertexID % WIDE * 2;
-vec3 at3 = vec3(0.0); vec2 L = k >= FISH - LEAPERS ? leapOf(FISH - 1 - k) : vec2(-1.0); float since = L.x;
+vec3 at3 = vec3(0.0); int which = FISH - 1 - k; vec4 L = which < LEAPERS ? leapt[which] : vec4(-1.0); float since = L.w;
 bool gone = k >= FISH - LEAPERS ? since < 0.0 || since > 1.6 || (shell_ == 1 && song <= 0.0) : false;
 if (k < FISH - LEAPERS) { at3 = place(k, t); float sx = CX + F * at3.x / at3.y; gone = sx < off.x - 140.0 || sx > off.x + size.x + 140.0; }
 if (gone) { gl_Position = vec4(-3.0, -3.0, 0.0, 1.0); skinAt = vec2(0.0); normal = spot = neon = vec4(0.0); finned = air_ = 0.0; return; }
@@ -1223,7 +1215,7 @@ vec3 q = (hi * 255.0 * 256.0 + lo * 255.0) / 65535.0 - 0.5; q.yz *= 0.5;
 vec3 n = texelFetch(shape, ivec2(col, row + 2 * ROWS), 0).rgb * 2.0 - 1.0, v = texelFetch(shape, ivec2(col, row + 3 * ROWS), 0).rgb;
 skinAt = vec2(float(col) / 32.0, (v.r * 255.0 * 256.0 + v.g * 255.0) / 65535.0); finned = v.b;
 bool leaper = k >= FISH - LEAPERS;
-float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = L.x, where = L.y;
+float f = float(k), long_ = 0.55 + 0.30 * h(f + 30.0), age = L.w;
 float head, pitch = 0.0, roll, air = 0.0, speed = 1.0, sway = 1.0;
 vec3 next = vec3(0.0);
 if (!leaper) {
@@ -1233,8 +1225,8 @@ pitch = clamp((at3.z - next.z) * 2.5, -0.4, 0.4);
 roll = clamp(turn * 0.8, -0.6, 0.6) + 0.06 * sin(t * 0.9 + f * 1.7);
 sway = clamp(speed / 0.9, 0.35, 2.2);
 } else {
-float a = age - 0.10, y = leapY(where), way = leapWay(where);
-at3 = vec3((leapX(where) - CX) / F * y + way * 1.6 * a, y, -(-0.30 + 4.2 * a - 4.9 * a * a));
+float a = age - 0.10, way = L.z;
+at3 = vec3(L.x + way * 1.6 * a, L.y, -(-0.30 + 4.2 * a - 4.9 * a * a));
 head = way > 0.0 ? 0.0 : 3.14159; pitch = atan(4.2 - 9.8 * a, 1.6) * 0.95; roll = way * (0.15 + 0.5 * a);
 air = -at3.z > 0.0 ? 1.0 : 0.0; long_ = mix(0.70, 1.10, song);
 sway = 1.6 * exp(-max(a, 0.0) * 2.0) + 0.3;
@@ -1261,7 +1253,7 @@ p += tip * vec2(6.0, 8.0) * (0.4 + depth) * (F / w3.y) * 0.05;
 normal = vec4(n, -depth); spot = vec4(w3.xy, depth, p.y);
 }
 air_ = air;
-neon = vec4(leapNeon(where), leaper ? song : 0.0) * vec4(1.0, 1.0, 1.0, shell_ == 1 ? -1.0 : 1.0);
+neon = leaper ? vec4(neons[which].rgb, shell_ == 1 ? -song : song) : vec4(0.0);
 if (long_ == 0.0 || (shell_ == 1 && air < 0.5)) p = vec2(-9.0);
 gl_Position = qt_Matrix * vec4(p - off, 0.0, 1.0);
 }
@@ -1359,17 +1351,17 @@ float h(float n) { return fract(sin(mod(n, 613.0) * 12.9898 + 4.1) * 43758.5453)
 void main() {
 int v = gl_VertexID, id = v / 8, row = (v / 2) % 4, set = id / 70;
 vec2 side = vec2(v % 2, row / 2) * 2.0 - 1.0; float open = row == 0 || row == 3 ? 0.0 : 1.0;
-vec2 L = leapOf(set / 2); float age = L.x, where = L.y; bool in_ = set % 2 == 1;
-float y = leapY(where), way = leapWay(where);
-float when = in_ ? 0.95 : 0.12, a = age < 0.0 ? -1.0 : age - when, s = float(id) * 3.7 + floor(where);
-vec2 from = vec2((leapX(where) - CX) / F * y + way * 1.6 * (when - 0.10), y); float unit = F / y;
+vec4 L = leapt[set / 2]; float age = L.w; bool in_ = set % 2 == 1;
+float y = L.y, way = L.z;
+float when = in_ ? 0.95 : 0.12, a = age < 0.0 ? -1.0 : age - when, s = float(id) * 3.7 + neons[set / 2].w;
+vec2 from = vec2(L.x + way * 1.6 * (when - 0.10), y); float unit = F / y;
 float push = (in_ ? 3.0 : 2.2) * (0.35 + 0.75 * h(s)), lean = (h(s + 2.0) - 0.5) * 2.0;
 vec2 go = vec2(lean * 0.9 + way * 0.5, -push), at = vec2(CX + F * from.x / y, HY + F * EYE / y) + unit * (go * a + vec2(0.0, 4.9) * a * a) + vec2(0.0, (h(s + 5.0) - 0.5) * 0.06 * unit) + vec2((h(s + 6.0) - 0.5) * 0.35 * unit, 0.0);
 vec2 d = go + vec2(0.0, 9.8) * a; float fast = length(d); d /= max(fast, 0.01);
 float w = (0.6 + 0.8 * h(s + 3.0)) * unit / 40.0, len = w + unit * fast * 0.013, life = 2.0 * push / 9.8 + 0.06;
 float show = a < 0.0 || a > life ? 0.0 : smoothstep(0.0, 0.04, a) * smoothstep(life, life * 0.7, a) * (0.4 + 0.6 * h(s + 4.0));
 at += (d * side.y * len + vec2(-d.y, d.x) * side.x * w) * (show > 0.0 ? open : 0.0);
-vec3 neon_ = leapNeon(where);
+vec3 neon_ = neons[set / 2].rgb;
 ink = vec4(mix(vec3(0.60, 0.72, 0.88), neon_ * 1.3, 0.75 * song), show * (1.0 + 0.6 * song));
 across = side; gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }
@@ -1924,8 +1916,12 @@ vec4 high;
 vec4 drum;
 vec4 rings0;
 vec4 rings1;
-vec4 leaps;
-vec4 leaps2;
+vec4 pulses[4];
+vec4 surge, surge2, when, when2;
+vec4 wakes[8];
+vec4 tips, tips2;
+vec4 glowAt[4];
+vec4 glowOf[4];
 vec3 hue; float skyLeft;
 vec3 hue2; float skyRight;
 vec3 clear; float bass;
@@ -1944,12 +1940,13 @@ vec4 drops1;
 vec4 drops2;
 vec4 area;
 vec4 rays;
-vec4 bankAt;
+vec3 bankAt; float leaping;
 vec2 off;
 vec2 size;
 float loud;
 float energy;
-float dance;
+vec4 leapt[4];
+vec4 neons[4];
 };
 float spin(float k) { return mod(t * k, 6.2831853); }
 const float EYE = 6.0, F = 2146.0, CX = 1647.0, HY = 880.0;
@@ -1962,15 +1959,6 @@ vec4 noteAt(int k) { return k == 0 ? drops0 : k == 1 ? drops1 : drops2; }
 const vec2 SKY = vec2(-210.0, 1090.0);
 const float SIDE = 40.0, RAYS = 1024.0;
 const vec4 PATCH = vec4(104.0, 214.0, 650.0, 1092.0);
-float leapX(float where) { return floor(where); }
-float leapY(float where) { return fract(where) * 400.0; }
-vec2 leapOf(int i) { return i == 0 ? leaps.xy : i == 1 ? leaps.zw : i == 2 ? leaps2.xy : leaps2.zw; }
-vec3 leapNeon(float where) {
-float h = fract(where * 0.6180339 + 0.37);
-vec3 c = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-return mix(c, vec3(1.0), 0.12);
-}
-float leapWay(float where) { return fract(sin(floor(where) * 12.9898 + 4.1) * 43758.5453) > 0.5 ? 1.0 : -1.0; }
 const vec2 PLUNGE = vec2(-147.0, 250.0);
 "#
 
@@ -2448,12 +2436,8 @@ vec3 far = haze(p);
 col = bank_(col, p, far, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
 return bank_(col, p, far * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
 }
-vec2 ring(vec2 p, vec2 from, float age, float speed, float wave, float spread) {
-vec2 d = p - from; float r = length(d) + 0.001, x = r - speed * age, s = spread * (0.6 + age);
-float k = x / s;
-if (abs(k) > 2.8) return vec2(0.0);
-return d / r * exp(-k * k) * cos(x * 6.2831853 / wave);
-}
+#define WAKE(i, tip) { vec2 d = w - wakes[i].xy; float r2 = dot(d, d) + 1e-6, r_ = sqrt(r2), x = r_ - wakes[i].z, k_ = x * wakes[i].w; if (abs(k_) < 2.8) n += d / r_ * (exp(-k_ * k_) * cos(x * 20.268) * tip); }
+#define GLOW_(i) { vec2 d = (w - glowAt[i].xy) * glowAt[i].zw; float r2 = dot(d, d); if (r2 < 9.0) col += glowOf[i].rgb * exp(-r2); }
 void main() {
 vec2 p = at, uv = (p - box.xy) / box.zw;
 vec3 col, deeper = vec3(0.0);
@@ -2512,13 +2496,9 @@ vec2 chop = (c1.xy - 0.5) * 0.9 + (c2.xy - 0.5) * 0.6;
 float broken = smoothstep(0.25, 0.75, c1.z);
 n += (chop * 0.060 + q / r * 0.040 * sin(go * 0.9) * broken) * spread;
 }
-int leapt = leaps.x >= 0.0 || leaps.z >= 0.0 || leaps2.x >= 0.0 || leaps2.z >= 0.0 ? 4 : 0;
-for (int j = 0; j < leapt; j++) { vec2 L = leapOf(j); if (L.x < 0.0) continue;
-float Y = leapY(L.y), way = leapWay(L.y), g = L.x - 0.95; vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
-vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;
-float end_ = smoothstep(3.5, 2.6, L.x);
-n += ring(w, o, L.x - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-L.x * 0.9) * step(0.10, L.x) * end_;
-if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9) * end_;
+if (leaping > 0.0) {
+WAKE(0, tips.x) WAKE(1, tips.y) WAKE(2, tips.z) WAKE(3, tips.w)
+if (leaping > 4.0) { WAKE(4, tips2.x) WAKE(5, tips2.y) WAKE(6, tips2.z) WAKE(7, tips2.w) }
 }
 float stir = clamp(length(n - calm) * 14.0, 0.0, 1.0) + near * 0.8 + spread * 0.55;
 float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
@@ -2543,8 +2523,8 @@ float bedGlow = (0.12 + 0.88 * stones) * (0.30 + 2.2 * vein) * exp(-path * 0.16)
 float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
 spark = smoothstep(0.34, 0.62, spark) * far;
 float pulse = 0.0;
-if (song > 0.0) for (int i = 0; i < 4; i++) { float age = rings0[i]; if (age < 0.0) continue; float x = (r - 45.0 * age) / (6.0 + 10.0 * age); pulse += exp(-x * x) * exp(-age * 0.8) * smoothstep(0.0, 0.1, age); }
-pulse *= song;
+#define PULSE(i) { float x = (r - pulses[i].x) * pulses[i].y; pulse += exp(-x * x) * pulses[i].z; }
+if (song > 0.0) { PULSE(0) PULSE(1) PULSE(2) PULSE(3) }
 float through = (1.0 - mirror) * 1.35;
 float own = 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass);
 vec3 glow = (mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2)) * own + vec3(0.35, 0.48, 0.55) * (thread * thread * (0.08 + 0.4 * bass))
@@ -2583,13 +2563,7 @@ shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
 col = mix(deep, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror);
 float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
 col += glints * glint;
-for (int j = 0; j < (song > 0.0 ? leapt : 0); j++) { vec2 L = leapOf(j); if (L.x < 0.0 || L.x >= 1.6) continue;
-float Y = leapY(L.y), way = leapWay(L.y); vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
-vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;
-float a_ = L.x - 0.10, high_ = max(-0.30 + 4.2 * a_ - 4.9 * a_ * a_, 0.0);
-vec2 d = (off_ - vec2(way * 1.6 * a_, 0.0)) / (0.8 + 1.3 * high_); d.y *= 0.35;
-col += leapNeon(L.y) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, L.x) * smoothstep(1.6, 1.0, L.x) * (0.5 + 0.5 / (1.0 + high_)) * song * 0.30;
-}
+if (leaping * song > 0.0) { GLOW_(0) GLOW_(1) GLOW_(2) GLOW_(3) }
 }
 #endif
 } else col = vec3(0.0);
@@ -2613,18 +2587,15 @@ float n1 = texture(grain, vec2(o * 0.060, s * 0.200)).r, n2 = texture(grain, vec
 float n3 = texture(grain, vec2(o * 0.42, s * 0.47 + 0.6)).b, n4 = texture(grain, vec2(o * 0.034 + 0.1, s * 0.66)).g;
 float body = 0.36 * n1 + 0.34 * n2 + 0.16 * n3 + 0.14 * n4;
 float fine = texture(grain, vec2(o * 1.30 + 0.17, s * 0.11)).g * texture(grain, vec2(o * 0.55 + 0.6, s * 0.05)).r; float streak = smoothstep(0.30, 0.62, fine * 1.4) * smoothstep(0.30, 0.75, body);
-float surge = 0.0;
-for (int i = 0; i < 8; i++) {
-float age = i < 4 ? rings0[i] : rings1[i - 4];
-if (age < 0.0) continue;
-float x = fract((s + t - age) / 2.6 + 0.5) - 0.5;
-surge += exp(-x * x * 160.0) * exp(-age * 0.9) * smoothstep(0.0, 0.08, age);
+float run = 0.0;
+if (song > 0.0) {
+vec4 x = fract(s / 2.6 + when) - 0.5, y = fract(s / 2.6 + when2) - 0.5;
+run = dot(exp(-160.0 * x * x), surge) + dot(exp(-160.0 * y * y), surge2);
 }
-surge *= song;
-float thick = a.r * (0.80 + 0.25 * surge) + 0.06 * c.g;
-float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * surge + 0.05) * smoothstep(0.0, 0.40, a.r) * (0.70 + 0.30 * streak);
+float thick = a.r * (0.80 + 0.25 * run) + 0.06 * c.g;
+float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * run + 0.05) * smoothstep(0.0, 0.40, a.r) * (0.70 + 0.30 * streak);
 float relief = 0.22 + 1.05 * smoothstep(0.28, 0.80, body) + 0.45 * (n3 - 0.5) + 0.25 * (n2 - n1);
-vec3 white = wet.rgb * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + GLOW * (hue * (streak * (0.75 + 0.9 * push) + 0.12 * relief + 0.40 * surge) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25);
+vec3 white = wet.rgb * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * run) + GLOW * (hue * (streak * (0.75 + 0.9 * push) + 0.12 * relief + 0.40 * run) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25);
 col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
 }
 }

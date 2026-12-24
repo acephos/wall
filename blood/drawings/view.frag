@@ -89,12 +89,8 @@ vec3 misted(vec3 col, vec2 p, float clear, float there) {
 }
 
 // A ring that runs out over the lake from one place: how the water tips there
-vec2 ring(vec2 p, vec2 from, float age, float speed, float wave, float spread) {
-    vec2 d = p - from; float r = length(d) + 0.001, x = r - speed * age, s = spread * (0.6 + age);
-    float k = x / s;
-    if (abs(k) > 2.8) return vec2(0.0);
-    return d / r * exp(-k * k) * cos(x * 6.2831853 / wave);
-}
+#define WAKE(i, tip) { vec2 d = w - wakes[i].xy; float r2 = dot(d, d) + 1e-6, r_ = sqrt(r2), x = r_ - wakes[i].z, k_ = x * wakes[i].w; if (abs(k_) < 2.8) n += d / r_ * (exp(-k_ * k_) * cos(x * 20.268) * tip); }
+#define GLOW_(i) { vec2 d = (w - glowAt[i].xy) * glowAt[i].zw; float r2 = dot(d, d); if (r2 < 9.0) col += glowOf[i].rgb * exp(-r2); }
 
 void main() {
     vec2 p = at, uv = (p - box.xy) / box.zw;
@@ -160,13 +156,9 @@ void main() {
                 float broken = smoothstep(0.25, 0.75, c1.z); // the rings come apart in places, as they go
                 n += (chop * 0.060 + q / r * 0.040 * sin(go * 0.9) * broken) * spread;
             }
-            int leapt = leaps.x >= 0.0 || leaps.z >= 0.0 || leaps2.x >= 0.0 || leaps2.z >= 0.0 ? 4 : 0; // a fish leaves the water, and falls back in a meter and a half on
-            for (int j = 0; j < leapt; j++) { vec2 L = leapOf(j); if (L.x < 0.0) continue;
-                float Y = leapY(L.y), way = leapWay(L.y), g = L.x - 0.95; vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
-                vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue; // nothing of it reaches this far
-                float end_ = smoothstep(3.5, 2.6, L.x); // World.qml lets a leap go at 3.5 s: its rings are gone by then
-                n += ring(w, o, L.x - 0.10, 0.9, 0.30, 0.18) * 0.10 * exp(-L.x * 0.9) * step(0.10, L.x) * end_;
-                if (g > 0.0) n += ring(w, o + vec2(way * 1.36, 0.0), g, 0.9, 0.32, 0.20) * 0.14 * exp(-g * 0.9) * end_;
+            if (leaping > 0.0) { // a fish leaves the water, and falls back in a meter and a half on
+                WAKE(0, tips.x) WAKE(1, tips.y) WAKE(2, tips.z) WAKE(3, tips.w)
+                if (leaping > 4.0) { WAKE(4, tips2.x) WAKE(5, tips2.y) WAKE(6, tips2.z) WAKE(7, tips2.w) }
             }
             float stir = clamp(length(n - calm) * 14.0, 0.0, 1.0) + near * 0.8 + spread * 0.55;
             float up = clamp(down / sqrt(down * down + F * F) - n.y * 0.9, 0.0, 1.0), k = 1.0 - up, k2 = k * k;
@@ -195,8 +187,8 @@ void main() {
             float spark = texture(grain, wv * 0.21 + vec2(t * 0.011, -t * 0.008)).b * texture(grain, wv * 0.083 - vec2(t * 0.006, t * 0.004)).r;
             spark = smoothstep(0.34, 0.62, spark) * far;
             float pulse = 0.0; // every drum sends a ring of light out over the lake from under the fall
-            if (song > 0.0) for (int i = 0; i < 4; i++) { float age = rings0[i]; if (age < 0.0) continue; float x = (r - 45.0 * age) / (6.0 + 10.0 * age); pulse += exp(-x * x) * exp(-age * 0.8) * smoothstep(0.0, 0.1, age); }
-            pulse *= song;
+            #define PULSE(i) { float x = (r - pulses[i].x) * pulses[i].y; pulse += exp(-x * x) * pulses[i].z; }
+            if (song > 0.0) { PULSE(0) PULSE(1) PULSE(2) PULSE(3) }
             float through = (1.0 - mirror) * 1.35; // light from under the surface gets out where it is not reflected
             float own = 0.75 * thread * (0.30 + 0.60 * bass + 1.4 * stir + 2.2 * pulse) + spark * (0.04 + thread) * (0.5 + 2.5 * stir + 0.8 * bass);
             vec3 glow = (mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2)) * own + vec3(0.35, 0.48, 0.55) * (thread * thread * (0.08 + 0.4 * bass))
@@ -244,13 +236,7 @@ void main() {
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
             col += glints * glint;
-            for (int j = 0; j < (song > 0.0 ? leapt : 0); j++) { vec2 L = leapOf(j); if (L.x < 0.0 || L.x >= 1.6) continue; // a fish of light lights the water under it
-                float Y = leapY(L.y), way = leapWay(L.y); vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
-                vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;
-                float a_ = L.x - 0.10, high_ = max(-0.30 + 4.2 * a_ - 4.9 * a_ * a_, 0.0);
-                vec2 d = (off_ - vec2(way * 1.6 * a_, 0.0)) / (0.8 + 1.3 * high_); d.y *= 0.35; // a long glint toward us, as light on water lies
-                col += leapNeon(L.y) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, L.x) * smoothstep(1.6, 1.0, L.x) * (0.5 + 0.5 / (1.0 + high_)) * song * 0.30;
-            }
+            if (leaping * song > 0.0) { GLOW_(0) GLOW_(1) GLOW_(2) GLOW_(3) } // a fish of light lights the water under it
         }
 #endif
     } else col = vec3(0.0);
@@ -278,19 +264,16 @@ void main() {
             float body = 0.36 * n1 + 0.34 * n2 + 0.16 * n3 + 0.14 * n4;
             float fine = texture(grain, vec2(o * 1.30 + 0.17, s * 0.11)).g * texture(grain, vec2(o * 0.55 + 0.6, s * 0.05)).r; float streak = smoothstep(0.30, 0.62, fine * 1.4) * smoothstep(0.30, 0.75, body);
             // A drum sends more water down, and it can be seen falling
-            float surge = 0.0;
-            for (int i = 0; i < 8; i++) {
-                float age = i < 4 ? rings0[i] : rings1[i - 4];
-                if (age < 0.0) continue;
-                float x = fract((s + t - age) / 2.6 + 0.5) - 0.5; // from every ledge at once
-                surge += exp(-x * x * 160.0) * exp(-age * 0.9) * smoothstep(0.0, 0.08, age);
+            float run = 0.0;
+            if (song > 0.0) { // from every ledge at once
+                vec4 x = fract(s / 2.6 + when) - 0.5, y = fract(s / 2.6 + when2) - 0.5;
+                run = dot(exp(-160.0 * x * x), surge) + dot(exp(-160.0 * y * y), surge2);
             }
-            surge *= song;
-            float thick = a.r * (0.80 + 0.25 * surge) + 0.06 * c.g;
-            float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * surge + 0.05) * smoothstep(0.0, 0.40, a.r) * (0.70 + 0.30 * streak);
+            float thick = a.r * (0.80 + 0.25 * run) + 0.06 * c.g;
+            float shown = smoothstep(0.74 - 0.60 * thick, 1.20 - 0.60 * thick, body + 0.12 * run + 0.05) * smoothstep(0.0, 0.40, a.r) * (0.70 + 0.30 * streak);
             float relief = 0.22 + 1.05 * smoothstep(0.28, 0.80, body) + 0.45 * (n3 - 0.5) + 0.25 * (n2 - n1);
             // Mostly dark water, as at night; the light is in its threads, which run down it with the water
-            vec3 white = wet.rgb * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * surge) + GLOW * (hue * (streak * (0.75 + 0.9 * push) + 0.12 * relief + 0.40 * surge) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25);
+            vec3 white = wet.rgb * 0.55 * relief * (0.62 + 0.45 * c.g + 0.70 * run) + GLOW * (hue * (streak * (0.75 + 0.9 * push) + 0.12 * relief + 0.40 * run) + vec3(0.40, 0.50, 0.58) * streak * streak * 0.25);
             col = mix(col, white, clamp(shown * 0.94, 0.0, 1.0));
         }
     }
