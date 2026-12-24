@@ -1933,8 +1933,8 @@ vec3 core; float more;
 vec3 tops; float most;
 vec3 airy; float push;
 vec3 between; float lathers;
-vec4 deep;
-vec4 glints;
+vec3 deep; float swell1;
+vec3 glints; float swell2;
 vec4 veils;
 vec4 hazeLeft, hazeRight;
 vec4 landLeft, landRight, landLake;
@@ -1975,23 +1975,8 @@ const vec2 PLUNGE = vec2(-147.0, 250.0);
 "#
 
 const SCENE_VERT: str = r#"out vec2 at;
-out float air;
-out vec2 swell;
-vec2 swells(vec2 p) {
-float down = max(p.y - HY, 0.5), dist = EYE * F / down, foot = dist * dist / (F * EYE);
-vec2 q = vec2((p.x - CX) / F * dist, dist) - PLUNGE; float r = length(q) + 0.1, n = 0.0;
-n += 0.016 * exp(-r / 60.0) * sin(r * 0.62 - spin(3.4)) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - spin(2.0)) * smoothstep(9.0, 3.0, foot);
-return q / r * n;
-}
-uniform sampler2D ray_;
 void main() {
-vec2 q = qt_MultiTexCoord0;
-at = vec2(mix(area.x, area.z, q.x), mix(area.y, area.w, area.y < HY ? q.y : q.y * q.y * (1.5 - 0.5 * q.y)));
-swell = vec2(0.0); air = 0.0;
-if (at.y >= HY) {
-swell = swells(at);
-air = textureLod(ray_, vec2((CX + (at.x - CX) * 5600.0 / (2.0 * HY - at.y + 5200.0) - rays.x) / rays.y, 0.875), 0.0).w;
-}
+at = mix(area.xy, area.zw, qt_MultiTexCoord0);
 gl_Position = qt_Matrix * vec4(at - off, 0.0, 1.0);
 }
 "#
@@ -2390,8 +2375,7 @@ fragColor = vec4(col, 1.0) * qt_Opacity;
 "#
 
 const VIEW_FRAG: str = r#"in vec2 at;
-in float air;
-in vec2 swell;
+uniform sampler2D ray_;
 #ifdef EDGE
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragUnder;
@@ -2514,9 +2498,10 @@ vec2 n = vec2(0.0);
 n += (texture(grain, w * 0.016 + vec2(t * 0.0060, t * 0.0085)).rg - 0.5) * 0.020;
 n += (texture(grain, w * 0.047 - vec2(t * 0.0130, t * 0.0090)).gr - 0.5) * 0.020 * far;
 n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * 0.7;
-vec2 q = w - PLUNGE; float r = length(q);
+vec2 q = w - PLUNGE; float r = length(q) + 0.1;
 float near = exp(-r / 34.0);
-n += swell;
+float air = textureLod(ray_, vec2((CX + (p.x - CX) * 5600.0 / (2.0 * HY - p.y + 5200.0) - rays.x) / rays.y, 0.875), 0.0).w;
+n += q / r * (0.016 * exp(-r / 60.0) * sin(r * 0.62 - swell1) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - swell2) * smoothstep(9.0, 3.0, foot));
 vec2 calm = n;
 float spread = exp(-r / 170.0) * smoothstep(0.0, 6.0, r) * smoothstep(420.0, 300.0, r);
 float ang = 0.0;
@@ -2595,9 +2580,9 @@ shown = plain(m) * (1.0 - lb.a);
 }
 if (lb.a > 0.004) shown += land(lb, texture(toneBelow, b), m) * lb.a;
 shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
-col = mix(deep.rgb, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror);
+col = mix(deep, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror);
 float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
-col += glints.rgb * glint;
+col += glints * glint;
 for (int j = 0; j < (song > 0.0 ? leapt : 0); j++) { vec2 L = leapOf(j); if (L.x < 0.0 || L.x >= 1.6) continue;
 float Y = leapY(L.y), way = leapWay(L.y); vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
 vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;

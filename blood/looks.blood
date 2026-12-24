@@ -253,15 +253,17 @@ fn Stage.stage(mut s: Stage, i: u64, n: Scenery, o: World, now: f64) needs { G, 
     s.box(i, 0.0, 0.0, 1.0, 1.0, 1.0)
 }
 
+/// Time as an angle, kept small: large ones lose their fine part on the chip.
+fn turned(t: f32, k: f64) -> f32 { (t.to_f64() * k % 6.283185307179586).to_f32() }
 fn tone(mut v: Vec<f32>, c: [f32; 3], k: f32, w: f32) { quad(mut v, Quad { x: c[0] * k, y: c[1] * k, z: c[2] * k, w }) }
 
 /// One part of the picture: `q` is its left, top, right and bottom, and stands in the block at `area`.
-fn Stage.piece(mut s: Stage, i: u64, area: u64, q: Quad, rows: i32) needs { G, C } {
+fn Stage.piece(mut s: Stage, i: u64, area: u64, q: Quad) needs { G, C } {
     s.v[area] = q.x
     s.v[area + 1] = q.y
     s.v[area + 2] = q.z
     s.v[area + 3] = q.w
-    s.net(i, if rows > 1 { std.f32.round((q.z - q.x) / 15.0).to_i32() } else { 1 }, rows) // as fine as the swell of the lake wants it
+    s.net(i, 1, 1)
 }
 /// What is drawn next goes into one of our own pictures, which is a part of a whole of `h` rows, `low` of them below it.
 fn Stage.into(s: Stage, c: Option<Canvas>, low: i32, h: i32) needs { G } { if c is .Some(c) { G.bind_frame(0x8D40, c.frame); G.viewport(0, -low, c.w, h) } }
@@ -297,8 +299,8 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     tone(mut s.v, b, 1.2, 1.0 + 0.5 * n.song)
     tone(mut s.v, add(a, 0.75, b, 0.25), 0.007, n.song * (0.6 * low.x + 0.5 * o.kick))
     tone(mut s.v, toward(a, b, 0.25), 1.0, 0.25 * n.song * (low.x + o.kick))
-    tone(mut s.v, add([0.0012, 0.0026, 0.0040], 1.0, add(a, 0.0045, b, 0.0012), 1.0), 1.0, 0.0)
-    tone(mut s.v, add(a, sky, b, sky2 * 0.6), 0.035, 0.0)
+    tone(mut s.v, add([0.0012, 0.0026, 0.0040], 1.0, add(a, 0.0045, b, 0.0012), 1.0), 1.0, turned(o.t, 3.4))
+    tone(mut s.v, add(a, sky, b, sky2 * 0.6), 0.035, turned(o.t, 2.0))
     tone(mut s.v, add(a, sky, b, sky2), 0.0045, 0.0)
     tone(mut s.v, a, 0.022 * sky, 0.0)
     tone(mut s.v, b, 0.022 * sky2, 0.0)
@@ -337,19 +339,19 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     if s.pool is .None { s.pool = .Some(new_canvas(22, 0x8059, (w + 1) / 2, pool, 1, 0x2601)) }
     if s.bank is .None { let c = new_canvas(25, 0x881A, (w + 1) / 2, banks, 1, 0x2601); c.and(26, 0x881A); s.bank = .Some(c) }
     s.into(s.bank, low, h)
-    s.piece(COAST, area, Quad { x: n.at.x, y: 878.0, z: end, w: shore + 2.0 }, 22)
+    s.piece(COAST, area, Quad { x: n.at.x, y: 878.0, z: end, w: shore + 2.0 })
     s.into(s.pool, 0, h)
-    s.piece(LAKE, area, Quad { x: n.at.x, y: shore - 6.0, z: end, w: 1920.0 }, 24)
+    s.piece(LAKE, area, Quad { x: n.at.x, y: shore - 6.0, z: end, w: 1920.0 })
     canvas_end((w, h))
     let top = (h - pool).to_f32() / h.to_f32()
     s.box(POOL, 0.0, top, 1.0, 1.0 - top, 1.0)
     if !wide {
-        s.piece(FALL, area, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 }, 1)
-        s.piece(MOUTH, area, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore }, 1)
+        s.piece(FALL, area, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 })
+        s.piece(MOUTH, area, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore })
     }
-    s.piece(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, 1)
+    s.piece(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore })
     std.mem.swap(mut hole, mut s.hole) // the cover stands before the land only
-    s.piece(LAND, area, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 }, 1)
+    s.piece(LAND, area, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 })
     G.enable(0x0BE2)
     G.blend(1, 0x0303)
     if !wide { s.net(SPRAY, 1, 4 * 780 - 1) } // four rows to a drop

@@ -30,8 +30,8 @@ layout(std140) uniform buf {
     vec3 tops; float most;      // that of their tops, and the same
     vec3 airy; float push;      // what they spread into the air; how hard a beat drives the fall
     vec3 between; float lathers; // the bed's color; how much of the light is in the lather
-    vec4 deep;                  // the water itself has the cover's color
-    vec4 glints;                // where the sky catches a slope just so
+    vec3 deep; float swell1;    // the water itself has the cover's color; where the swells from the fall are in their way
+    vec3 glints; float swell2;  // where the sky catches a slope just so
     vec4 veils;                 // on thin cloud
     vec4 hazeLeft, hazeRight;   // on the haze
     vec4 landLeft, landRight, landLake; // on the land, and the glowing lake's on its shore

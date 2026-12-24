@@ -3,8 +3,7 @@
 // far, so nothing it shows is that narrow. EDGE is the part of it before the shores, put away for a moment as its surface
 // and the light under that; BANK is those shores, which take it from there.
 in vec2 at;
-in float air;
-in vec2 swell;
+uniform sampler2D ray_;
 #ifdef EDGE
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragUnder;
@@ -146,9 +145,11 @@ void main() {
             n += (texture(grain, w * 0.047 - vec2(t * 0.0130, t * 0.0090)).gr - 0.5) * 0.020 * far;
             n += (texture(grain, w * 0.140 + vec2(-t * 0.026, t * 0.033)).rg - 0.5) * 0.016 * far * far * 0.7;
             // Always, from the fall
-            vec2 q = w - PLUNGE; float r = length(q);
+            vec2 q = w - PLUNGE; float r = length(q) + 0.1;
             float near = exp(-r / 34.0);
-            n += swell;
+            float air = textureLod(ray_, vec2((CX + (p.x - CX) * 5600.0 / (2.0 * HY - p.y + 5200.0) - rays.x) / rays.y, 0.875), 0.0).w; // what the curtains over there spread into it
+            // Swells run out from under the fall, always. The drums send light, no waves
+            n += q / r * (0.016 * exp(-r / 60.0) * sin(r * 0.62 - swell1) * smoothstep(4.0, 1.0, foot) + 0.013 * exp(-r / 130.0) * sin(r * 0.26 - swell2) * smoothstep(9.0, 3.0, foot));
             vec2 calm = n;
             float spread = exp(-r / 170.0) * smoothstep(0.0, 6.0, r) * smoothstep(420.0, 300.0, r); // how much of the fall's push is left here
             float ang = 0.0;
@@ -239,10 +240,10 @@ void main() {
             if (lb.a > 0.004) shown += land(lb, texture(toneBelow, b), m) * lb.a;
             shown += said * 0.45 * smoothstep(1330.0, 1190.0, p.y);
             // Water gives back what lies low over it as well as a mirror; only what is under the surface is dark
-            col = mix(deep.rgb, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror);
+            col = mix(deep, shown * 0.55, mirror) + aur * (0.26 + 2.2 * mirror);
             // Where the sky catches a slope just so
             float glint = smoothstep(0.018, 0.050, n.y + 0.5 * n.x) * far;
-            col += glints.rgb * glint;
+            col += glints * glint;
             for (int j = 0; j < (song > 0.0 ? leapt : 0); j++) { vec2 L = leapOf(j); if (L.x < 0.0 || L.x >= 1.6) continue; // a fish of light lights the water under it
                 float Y = leapY(L.y), way = leapWay(L.y); vec2 o = vec2((leapX(L.y) - CX) / F * Y, Y);
                 vec2 off_ = w - o; if (dot(off_, off_) > 64.0) continue;
