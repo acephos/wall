@@ -17,7 +17,7 @@ screen arrives on the other.
 
 - **Plays along.** Eight bands of sound, drums, claps and notes drive the effects, each timed to when the speaker is heard.
 - **Sings along.** Lyrics light up word by word, in time, where a source has the timing.
-- **Changes together.** Songs, covers and looks switch at an agreed moment on both screens, typically within 40 ms.
+- **Changes together.** Songs, covers and looks switch at an agreed moment on both screens, typically within 10 ms.
 - **Takes the color of the cover.** The aurora, the lake and the line between the screens turn to match the album.
 - **Keeps an eye on things.** Clock, weather, temperatures, fans, memory and disks of both computers, and what your [T3 Code](https://t3.codes) agents are doing.
 - **Knows what your plans have left.** What remains of Claude, Codex, Antigravity and every other subscription T3 Code reads, and when it refills. Tools without a paid plan stay away; a new one turns up by itself.
@@ -48,15 +48,18 @@ readings, your notes and the words of a song are all still there. When you are b
 
 ## Install
 
-You need Omarchy with its Quickshell-based shell. One monitor is enough; two make the picture whole.
+You need [Hyprland](https://hypr.land), as [Omarchy](https://omarchy.org) sets it up, a graphics driver with OpenGL ES 3, and
+[Blood](https://github.com/anomalyco/blood) to build it. One monitor is enough; two make the picture whole.
 
 ```bash
-omarchy plugin add https://github.com/acephos/wall --enable
-~/.config/omarchy/plugins/acephos.wall/shaders/build.sh   # builds the ear, so the wall can hear music
-omarchy-restart-shell
+git clone https://github.com/acephos/wall && cd wall
+./install.sh          # builds both programs, puts them in ~/.local/share/wall and starts the wall
+./install.sh HOST     # the same for another computer you reach over ssh
 ```
 
-The ear needs `gcc`, `jq` and PipeWire. Players are found over MPRIS.
+It runs as the user service `wall` and adds one line to `~/.config/hypr/hyprland.lua`, for what it asks of Hyprland (`desktop.lua`).
+It draws with Pango and Cairo, hears music through PipeWire, finds players over MPRIS and asks for lyrics with `curl`, all of which
+Omarchy has. To be rid of it: `systemctl --user disable --now wall`.
 
 ### Two computers
 
@@ -84,23 +87,29 @@ The link is not encrypted by itself and accepts only the address in `peer`. Keep
 | `fps`, `fast` | how often effects move at rest, and while something crosses the screens |
 | `picture` | an image of your own for the side wall in `calm`, when the other wall is away |
 | `game`, `gameFile` | the look while you play, and where the wall reads whether you do |
-| `probe` | `true` logs what each wall showed and when, to check that they agree |
+| `chip` | the graphics chip that draws, if there are several; `/dev/dri/renderD128` unless you say so |
+| `probe` | `true` logs what each wall shows and when, to check that they agree |
 
-`bin/wall` is a small helper: `wall look ribbons`, `wall sync 40`, `wall say "Back at six"`, `wall clear`.
+Changes to the file count at once. From a terminal: `wall look ribbons`, `wall sync 40`, `wall say "Back at six"`, `wall clear`.
 [apportd](https://github.com/acephos/apportd) switches looks from an Android phone.
 
 ## How it is made
 
-QML and GLSL on [Quickshell](https://quickshell.org), and one program in [Blood](https://github.com/anomalyco/blood) (`blood/`, about 600 KB,
-no libraries but libc, no unsafe code) that hears the music, finds the lyrics, reads the computer and keeps the two walls in touch.
-`blood/build.sh` tests it and builds `bin/wall`, `./install.sh` puts it all in place. The lake was
-modelled in Blender and is lit live by the shaders. [How it works](docs/how-it-works.md) goes through all of it.
+All in [Blood](https://github.com/anomalyco/blood), without any unsafe code, and the drawings in GLSL. Two programs, 1.7 MB together:
+
+- `paint` is the wall. It speaks Wayland itself and draws every look straight on the graphics chip.
+- `wall` is its helper: it hears the music, finds the lyrics, reads the computer and keeps the two walls in touch. It needs nothing but libc.
+
+On a Mac mini from 2014 a picture takes the graphics chip 2 to 4 ms, the lake 7, with the chip held at 700 MHz. The wall there keeps
+one processor core 3 to 4 % busy and uses about 64 MB of memory. The lake was modelled in Blender and is lit live.
+[How it works](docs/how-it-works.md) goes through all of it.
 
 ## Credits
 
 - *The Creation of Adam*, Michelangelo, public domain, by way of Wikimedia Commons
 - [Instrument Sans](https://github.com/Instrument/instrument-sans), [SIL Open Font License](fonts/OFL-InstrumentSans.txt), cut into four weights
 - [Instrument Serif](https://github.com/Instrument/instrument-serif), [SIL Open Font License](fonts/OFL.txt)
+- [Jersey 10](https://github.com/scfried/soft-type-jersey), [SIL Open Font License](fonts/OFL-Jersey10.txt)
 - Lyrics from [LRCLIB](https://lrclib.net), BetterLyrics, lrc.red and YouTube Music. They are fetched for the song that plays and belong to their owners
 
 ## License

@@ -1,6 +1,5 @@
-// Shared fragment shader for the merged single-pass opaque wall shader.
-// Combines paint, cover atmosphere, light, text shading, and night dimming in
-// one pass; steady-state variants omit all wave/bend/burst code.
+// The painting's wall: picture, the cover's light, the light between the hands and the dark under the text, all in one go.
+// MODE says what the wall is doing (joined, alone, a song, or on the way between them); HAS_WAVE only while something crosses it.
 
 in vec2 atMesh;
 flat in vec4 v_scales;
@@ -335,7 +334,7 @@ void main() {
     bg = clamp(bg, 0.0, 1.0);
 #endif
 
-    // 2. Light effects (drifting dust is drawn as additive quads in Dust.qml)
+    // 2. Light effects (the dust is drawn by itself, dust.vert)
 #if defined(MODE_JOINED)
     light += air.rgb;
 #elif defined(MODE_ALONE)

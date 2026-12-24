@@ -1,6 +1,6 @@
 // An arctic char (Salvelinus alpinus) in the red it wears to spawn, nose at x = 0.5, tail at -0.5.
 // Every part is a net of the same width, so that the wall's shader can read the
-// whole fish as one picture: see fish_maps below and shaders/fish.vert.
+// whole fish as one picture: see fish_maps below and blood/drawings/fish.vert.
 // Lengths are fractions of the total length (nose to tail tip = 1), u = distance from the nose.
 import bpy from 'bpy';
 import { dice, noise, hash, step, material } from './kit.js';

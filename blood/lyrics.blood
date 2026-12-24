@@ -11,7 +11,7 @@ struct Hunt { name: str, step: u64 = 0, pid: i32 = 0, fd: i32 = -1, got: std.byt
 
 /// The words for curl that every question shares.
 fn curl(limit: str, words: [str]) -> Vec<str> {
-    let all: Vec<str> = ["curl", "-sSf", "--proto", "=https", "-m", "4.5", "--max-filesize", limit.clone(), "-A", "acephos-wall/1.0 (Omarchy Quickshell)", "-H", "Accept: application/json, text/xml, */*"]
+    let all: Vec<str> = ["curl", "-sSf", "--proto", "=https", "-m", "4.5", "--max-filesize", limit.clone(), "-A", "wall/2.0", "-H", "Accept: application/json, text/xml, */*"]
     for w in words { all.push(w.clone()) }
     all
 }

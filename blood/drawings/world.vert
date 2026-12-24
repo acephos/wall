@@ -1,6 +1,4 @@
-// Shared vertex shader for the merged single-pass wall shader.
-// Included by wall_{joined,alone,song}[_w].vert and wall_full.vert.
-
+// What is the same for every point of the painting's wall (world.frag) is worked out here.
 
 out vec2 atMesh;
 // x: beat*smoothstep(0,0.3,bond), y: smoothstep(0.5,1,bond), z: clockY, w: crownFade or glowScale

@@ -1,5 +1,4 @@
-// Draws the two drifting dust layers as exact tiny quads on a degenerate-bridge
-// GridMesh(1, totalRows), shading ~0.5% of screen pixels instead of 100%.
+// The dust that drifts before the painting: a tiny box for each speck, all on one net, so that only their own points are drawn.
 
 layout(std140) uniform buf {
     mat4 toScreen;
