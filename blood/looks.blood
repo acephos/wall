@@ -35,13 +35,14 @@ const TURNING: u64 = 27
 const POOL: u64 = 28
 const RAYS: u64 = 29
 const AURORA: u64 = 30
-const MANY: u64 = 31
+const COAST: u64 = 31
+const MANY: u64 = 32
 
 fn recipe(i: u64) -> (str, str) {
     if i < LINE { return (BOX, "$STAGE_GLSL${if i == CLOCKWORK { CLOCKWORK_FRAG } else if i == PRISM { PRISM_FRAG } else if i == TECTONIC { TECTONIC_FRAG } else { SYNAPSE_FRAG }}") }
     if i == LINE { return (BOX, LINE_FRAG) }
-    if i <= MOUTH {
-        let what = if i == LAND { "#define LAND\n" } else if i == SHORE { "#define LAKE\n#define LAND\n" } else if i == LAKE { "#define LAKE\n" } else if i == FALL { "#define LAND\n#define FALL\n" } else { "#define LAKE\n#define LAND\n#define FALL\n" }
+    if i <= MOUTH || i == COAST {
+        let what = if i == LAKE { "#define LAKE\n" } else if i == COAST { "#define LAKE\n#define EDGE\n" } else { "#define LAND\n${if i == SHORE || i == MOUTH { "#define BANK\n" } else { "" }}${if i == FALL || i == MOUTH { "#define FALL\n" } else { "" }}" }
         return ("$NET$SCENE_GLSL$SCENE_VERT", "$SCENE_GLSL$what$VIEW_FRAG")
     }
     if i == SPRAY { return ("$NET$SCENE_GLSL$SPLASH_GLSL$SPRAY_VERT", SPRAY_FRAG) }
@@ -84,6 +85,15 @@ fn new_canvas(unit: u32, format: u32, w: i32, h: i32, levels: i32, way: i32) -> 
     G.bind_frame(0x8D40, 0)
     Canvas { frame: f.v, sheet, w, h }
 }
+/// Another sheet that is drawn at the same time.
+fn Canvas.and(c: Canvas, unit: u32, format: u32) needs { G } {
+    G.unit(0x84C0 + unit)
+    let sheet = texture_of(1, format, c.w, c.h, 0x2601)
+    G.bind_frame(0x8D40, c.frame)
+    G.frame_texture(0x8D40, 0x8CE1, 0x0DE1, sheet, 0)
+    G.draw_into(2, [0x8CE0, 0x8CE1])
+    G.bind_frame(0x8D40, 0)
+}
 fn Canvas.begin(c: Canvas) needs { G } {
     G.disable(0x0C11)
     G.bind_frame(0x8D40, c.frame)
@@ -102,6 +112,7 @@ struct Stage {
     empty: u32                  // where one is missing, nothing
     said: Option<Canvas> = .None   // the words of a song, for the lake
     pool: Option<Canvas> = .None   // the open lake, half as wide
+    bank: Option<Canvas> = .None   // and that before its shores: the surface, and the light under it
     rays: Option<Canvas> = .None   // the aurora: what it is along each ray, and how it looks
     aurora: Option<Canvas> = .None
     digits: Option<Canvas> = .None // the time, for the eyes
@@ -125,7 +136,7 @@ fn new_stage() -> Stage needs { G } {
     Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
 }
 
-const WHERE: [(str, i32); 20] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24)]
+const WHERE: [(str, i32); 22] = [("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26)]
 /// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
 fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
     if s.progs[i].p != 0 { return s.progs[i] }
@@ -252,8 +263,8 @@ fn Stage.piece(mut s: Stage, i: u64, area: u64, q: Quad, rows: i32) needs { G, C
     s.v[area + 3] = q.w
     s.net(i, if rows > 1 { std.f32.round((q.z - q.x) / 15.0).to_i32() } else { 1 }, rows) // as fine as the swell of the lake wants it
 }
-/// What is drawn next goes into one of our own pictures. `h`: how tall the whole would be that it is the lower part of.
-fn Stage.into(s: Stage, c: Option<Canvas>, h: i32) needs { G } { if c is .Some(c) { G.bind_frame(0x8D40, c.frame); G.viewport(0, 0, c.w, if h > 0 { h } else { c.h }) } }
+/// What is drawn next goes into one of our own pictures, which is a part of a whole of `h` rows, `low` of them below it.
+fn Stage.into(s: Stage, c: Option<Canvas>, low: i32, h: i32) needs { G } { if c is .Some(c) { G.bind_frame(0x8D40, c.frame); G.viewport(0, -low, c.w, h) } }
 /// The mountain and its lake.
 fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs { G, C } {
     let wide = n.at.x > 0.0
@@ -303,32 +314,40 @@ fn Stage.lake(mut s: Stage, n: Scenery, o: World, cover: [u8], now: f64) needs {
     let sky_w = (n.at.w / 2.0).to_i32()
     let sky_h: i32 = 545
     quad(mut s.v, Quad { x: first, y: 1647.0 + std.f32.max(r0 * 1.13, r0 * 0.91) + 50.0 - first, z: (n.at.w + 80.0) / sky_w.to_f32(), w: 1090.0 / sky_h.to_f32() })
+    let shore: f32 = if wide { 1202.0 } else { 1094.0 } // no land below this
+    let u = s.size.1.to_f32() / n.at.h
+    let low = s.size.1 - std.f32.ceil((shore + 1.0 - n.at.y) * u).to_i32() // rows of the screen below the lake before the shores
+    let banks = s.size.1 - low - std.f32.floor((879.0 - n.at.y) * u).to_i32() // and its own
+    quad(mut s.v, Quad { x: 0.5 / ((s.size.0 + 1) / 2).to_f32(), y: 1.0 / banks.to_f32(), z: low.to_f32(), w: 0.0 })
     one(mut s.v, [n.at.x, n.at.y, n.at.w, n.at.h, o.loud, o.energy.value(now), 0.0, 0.0])
     G.disable(0x0BE2)
-    let shore: f32 = if wide { 1202.0 } else { 1094.0 } // no land below this
+    let (w, h) = s.size
     let end = n.at.x + n.at.w
     let hole = Area {}
     std.mem.swap(mut hole, mut s.hole)
     // First what the sky and the lake show of the aurora
-    let (w, h) = s.size
     if s.rays is .None { s.rays = .Some(new_canvas(23, 0x881A, 1024, 4, 1, 0x2601)) }
     if s.aurora is .None { s.aurora = .Some(new_canvas(24, 0x8C3A, sky_w, sky_h, 1, 0x2601)) }
-    s.into(s.rays, 0)
+    s.into(s.rays, 0, 4)
     s.net(RAYS, 1, 1)
-    s.into(s.aurora, 0)
+    s.into(s.aurora, 0, sky_h)
     s.net(AURORA, 1, 1)
-    // The open lake, half as wide (pool.frag); a little of it lies under the shore
-    let top = ((shore - 4.0 - n.at.y) / n.at.h * h.to_f32()).to_i32()
-    if s.pool is .None { s.pool = .Some(new_canvas(22, 0x8059, (w + 1) / 2, h - top, 1, 0x2601)) }
-    s.into(s.pool, h)
+    // The lake, half as wide: before the shores, and the open water below them (pool.frag), of which a little lies under those
+    let pool = h - ((shore - 4.0 - n.at.y) / n.at.h * h.to_f32()).to_i32() // so many rows
+    if s.pool is .None { s.pool = .Some(new_canvas(22, 0x8059, (w + 1) / 2, pool, 1, 0x2601)) }
+    if s.bank is .None { let c = new_canvas(25, 0x881A, (w + 1) / 2, banks, 1, 0x2601); c.and(26, 0x881A); s.bank = .Some(c) }
+    s.into(s.bank, low, h)
+    s.piece(COAST, area, Quad { x: n.at.x, y: 878.0, z: end, w: shore + 2.0 }, 22)
+    s.into(s.pool, 0, h)
     s.piece(LAKE, area, Quad { x: n.at.x, y: shore - 6.0, z: end, w: 1920.0 }, 24)
     canvas_end((w, h))
-    s.box(POOL, 0.0, top.to_f32() / h.to_f32(), 1.0, 1.0 - top.to_f32() / h.to_f32(), 1.0)
+    let top = (h - pool).to_f32() / h.to_f32()
+    s.box(POOL, 0.0, top, 1.0, 1.0 - top, 1.0)
     if !wide {
         s.piece(FALL, area, Quad { x: 102.0, y: 212.0, z: 652.0, w: 880.0 }, 1)
-        s.piece(MOUTH, area, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore }, 22)
+        s.piece(MOUTH, area, Quad { x: 102.0, y: 880.0, z: 652.0, w: shore }, 1)
     }
-    s.piece(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, 22)
+    s.piece(SHORE, area, Quad { x: n.at.x, y: 880.0, z: end, w: shore }, 1)
     std.mem.swap(mut hole, mut s.hole) // the cover stands before the land only
     s.piece(LAND, area, Quad { x: n.at.x, y: 0.0, z: end, w: 880.0 }, 1)
     G.enable(0x0BE2)

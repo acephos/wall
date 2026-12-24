@@ -1944,6 +1944,7 @@ vec4 drops1;
 vec4 drops2;
 vec4 area;
 vec4 rays;
+vec4 bankAt;
 vec2 off;
 vec2 size;
 float loud;
@@ -2391,7 +2392,13 @@ fragColor = vec4(col, 1.0) * qt_Opacity;
 const VIEW_FRAG: str = r#"in vec2 at;
 in float air;
 in vec2 swell;
+#ifdef EDGE
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragUnder;
+#else
 out vec4 fragColor;
+#endif
+uniform sampler2D bank, under;
 uniform sampler2D grain;
 uniform sampler2D lit;
 uniform sampler2D tone;
@@ -2439,6 +2446,24 @@ float clear = c.a;
 vec3 k = c.rgb / max(clear, 0.004);
 return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
 }
+vec3 bank_(vec3 col, vec2 p, vec3 far, float dy, float rise, float sink, float sc, float go, vec2 from, float dense, float most, float whole) {
+float lay = dy < 0.0 ? exp(dy / rise) : exp(-dy * dy / (2.0 * sink * sink));
+if (lay < 0.015) return col;
+vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + from;
+float w1 = texture(grain, m0 * 0.55 + vec2(t * 0.0021, -t * 0.0007) * go).r, w2 = texture(grain, m0 * 0.5 - vec2(t * 0.0013, 0.0) * go).g;
+vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5;
+float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
+float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
+float thick = (0.10 + 0.9 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0);
+vec3 mist = far * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) + vec3(0.010, 0.013, 0.018);
+return mix(col, mist, min((1.0 - exp(-dense * thick * lay)) * whole, most));
+}
+vec3 misted(vec3 col, vec2 p, float clear, float there) {
+float dy = p.y - (level > 0.5 ? 792.0 : 866.0), whole = mix(1.0, smoothstep(0.96, 0.87, clear), there);
+vec3 far = haze(p);
+col = bank_(col, p, far, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
+return bank_(col, p, far * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
+}
 vec2 ring(vec2 p, vec2 from, float age, float speed, float wave, float spread) {
 vec2 d = p - from; float r = length(d) + 0.001, x = r - speed * age, s = spread * (0.6 + age);
 float k = x / s;
@@ -2467,7 +2492,11 @@ vec4 l = uv.y < 1.0 ? texture(lit, us) : vec4(0.0);
 vec4 l = vec4(0.0);
 #endif
 if (l.a < 0.996) {
-#ifndef LAKE
+#ifdef BANK
+vec2 b = (gl_FragCoord.xy - vec2(0.0, bankAt.z)) * bankAt.xy;
+col = texture(bank, b).rgb;
+deeper = texture(under, b).rgb;
+#elif !defined(LAKE)
 {
 float s = f.b; s *= s;
 float blink = 0.75 + 0.5 * texture(grain, p * 0.013 + vec2(t * 0.011, t * 0.007)).b;
@@ -2477,7 +2506,7 @@ col = sky(p) + a + s * blink * 0.75 * vec3(0.85, 0.92, 1.0) * (1.0 - min(0.55, 1
 }
 #else
 {
-float down = p.y - HY, dist = EYE * F / down;
+float down = max(p.y - HY, 0.3), dist = EYE * F / down;
 vec2 w = vec2((p.x - CX) / F * dist, dist);
 float foot = dist * dist / (F * EYE);
 float far = 1.0 / (1.0 + foot * 0.9);
@@ -2512,7 +2541,7 @@ float mirror = 0.02 + 0.98 * k2 * k2 * k;
 vec2 wv = w + n * 30.0;
 float v1 = texture(grain, wv * 0.0125 + vec2(t * 0.0016, -t * 0.0012)).r, v2 = texture(grain, wv * 0.0290 + vec2(-t * 0.0030, t * 0.0022) + v1 * 0.10).g;
 float thread = max(1.0 - abs(v1 * 1.1 + v2 * 0.9 - 1.0) * 10.0, 0.0); thread *= thread * thread;
-#ifdef LAND
+#ifdef EDGE
 float shelf = uv.y < 1.0 ? textureLod(lit, uv, 4.0).a * 0.6 + textureLod(lit, uv, 6.0).a * 0.8 : 0.0;
 float depth = mix(4.0, 0.30, smoothstep(0.0, 0.50, shelf)) + 5.0 * near;
 #else
@@ -2537,7 +2566,7 @@ vec3 glow = (mix(hue, hue2, 0.30 * smoothstep(0.4, 0.7, v2)) * own + vec3(0.35, 
 + between * (bedGlow * (0.045 + 0.40 * bass + 0.70 * pulse))) * (through * 0.55 * smoothstep(0.0, 90.0, down));
 float cau = smoothstep(0.30, 0.85, 0.55 * v1 + 0.45 * v2);
 glow += airy * (air / 0.007) * (0.0030 + 0.010 * cau + 0.012 * stones * exp(-path * 0.20)) * through * smoothstep(0.0, 60.0, down);
-#ifdef LAND
+#ifdef EDGE
 if (spread > 0.06 && r < 75.0) {
 vec3 sv = texture(grain, vec2(ang * 3.2, r * 0.010 - t * 0.018)).rgb;
 float foam = smoothstep(0.62, 0.86, sv.g * sv.r * 1.9) * spread * smoothstep(5.0, 25.0, r) * smoothstep(70.0, 30.0, r), c2 = sv.b;
@@ -2581,23 +2610,12 @@ col += leapNeon(L.y) * exp(-dot(d, d)) * smoothstep(0.0, 0.15, L.x) * smoothstep
 } else col = vec3(0.0);
 #ifdef LAND
 vec4 tn = vec4(1.0);
+#ifdef BANK
+if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, misted(land(l, tn, p), p, tn.a, 1.0), l.a); }
+#else
 if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, land(l, tn, p), l.a); }
-float line_ = level > 0.5 ? 792.0 : 866.0;
-for (int b_ = 0; b_ < 2; b_++) {
-float near_ = float(b_), dy = p.y - line_ - near_ * (level > 0.5 ? 78.0 : 52.0);
-float lay = dy < 0.0 ? exp(dy / mix(24.0, 18.0, near_)) : exp(-dy * dy / (2.0 * mix(30.0, 44.0, near_) * mix(30.0, 44.0, near_)));
-if (lay < 0.015) continue;
-float sc = mix(1.5, 0.6, near_), go = mix(0.7, 1.8, near_);
-vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + near_ * vec2(0.37, 0.61);
-float w1 = texture(grain, m0 * 0.55 + vec2(t * 0.0021, -t * 0.0007) * go).r, w2 = texture(grain, m0 * 0.5 - vec2(t * 0.0013, 0.0) * go).g;
-vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5;
-float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
-float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
-float thick = (0.10 + 0.9 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0);
-float m = (1.0 - exp(-mix(0.75, 0.40, near_) * thick * lay)) * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
-vec3 mist = haze(p) * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) * mix(1.0, 0.8, near_) + vec3(0.010, 0.013, 0.018);
-col = mix(col, mist, min(m, mix(0.28, 0.14, near_)));
-}
+col = misted(col, p, tn.a, l.a);
+#endif
 #endif
 #ifdef FALL
 vec2 q = (p - SHEET.xy) / SHEET.zw;
@@ -2650,7 +2668,11 @@ col = mix(col, air_, clamp(dense * 0.95, 0.0, 0.85));
 }
 }
 #endif
-#ifndef LAKE
+#ifdef EDGE
+fragColor = vec4(misted(col, p, 1.0, 0.0), 1.0);
+fragUnder = vec4(deeper, 1.0);
+#else
+#if !defined(LAKE) && !defined(BANK)
 col += written(p);
 #endif
 col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
@@ -2662,6 +2684,7 @@ col = pow(col, vec3(1.0 / 2.2));
 col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 #endif
 fragColor = vec4(col, 1.0) * qt_Opacity;
+#endif
 }
 "#
 

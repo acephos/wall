@@ -1,10 +1,17 @@
-// What the camera sees. Drawn in parts, as one program for all of it is too long
-// for omace's chip to run at full width. Each says what it has in it: LAKE if it
-// lies below the horizon, LAND if there is some (on the lake, a shore), FALL.
+// What the camera sees, drawn in parts, each no longer than it has to be. Each says what it has in it: LAND, LAKE, FALL.
+// The lake is worked out for every other point along a row: far more is seen of it from left to right than from near to
+// far, so nothing it shows is that narrow. EDGE is the part of it before the shores, put away for a moment as its surface
+// and the light under that; BANK is those shores, which take it from there.
 in vec2 at;
 in float air;
 in vec2 swell;
+#ifdef EDGE
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 fragUnder;
+#else
 out vec4 fragColor;
+#endif
+uniform sampler2D bank, under;
 uniform sampler2D grain;  // noise: three plain kinds, mipmapped
 uniform sampler2D lit;    // what moon, left and right sky do to the land; where it is
 uniform sampler2D tone;   // its color; how much of it the haze leaves
@@ -58,6 +65,30 @@ vec3 land(vec4 l, vec4 c, vec2 p) {
     return mix(haze(p), light * k * 0.95, smoothstep(0.0, 1.0, clear));
 }
 
+// Mist lies on the far water where it meets the far shore, in two banks: a far one hugging the shore in
+// small slow puffs and rising in wisps before the woods, and a nearer one lower down, in larger billows
+// that drift faster, as nearer things seem to. Each folds and rolls along at its own pace, and their tops
+// catch the light. Only what stands far off is behind them.
+// `clear`: how much the haze leaves of the land that is there.
+vec3 bank_(vec3 col, vec2 p, vec3 far, float dy, float rise, float sink, float sc, float go, vec2 from, float dense, float most, float whole) {
+    float lay = dy < 0.0 ? exp(dy / rise) : exp(-dy * dy / (2.0 * sink * sink));
+    if (lay < 0.015) return col;
+    vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + from;
+    float w1 = texture(grain, m0 * 0.55 + vec2(t * 0.0021, -t * 0.0007) * go).r, w2 = texture(grain, m0 * 0.5 - vec2(t * 0.0013, 0.0) * go).g;
+    vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5; // the banks fold over
+    float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
+    float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
+    float thick = (0.10 + 0.9 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0); // above the shore only the puffs rise
+    vec3 mist = far * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) + vec3(0.010, 0.013, 0.018);
+    return mix(col, mist, min((1.0 - exp(-dense * thick * lay)) * whole, most)); // thin: the far shore always shows through
+}
+vec3 misted(vec3 col, vec2 p, float clear, float there) {
+    float dy = p.y - (level > 0.5 ? 792.0 : 866.0), whole = mix(1.0, smoothstep(0.96, 0.87, clear), there);
+    vec3 far = haze(p);
+    col = bank_(col, p, far, dy, 24.0, 30.0, 1.5, 0.7, vec2(0.0), 0.75, 0.28, whole);
+    return bank_(col, p, far * 0.8, dy - (level > 0.5 ? 78.0 : 52.0), 18.0, 44.0, 0.6, 1.8, vec2(0.37, 0.61), 0.40, 0.14, whole);
+}
+
 // A ring that runs out over the lake from one place: how the water tips there
 vec2 ring(vec2 p, vec2 from, float age, float speed, float wave, float spread) {
     vec2 d = p - from; float r = length(d) + 0.001, x = r - speed * age, s = spread * (0.6 + age);
@@ -91,7 +122,11 @@ void main() {
 #endif
 
     if (l.a < 0.996) {
-#ifndef LAKE
+#ifdef BANK
+        vec2 b = (gl_FragCoord.xy - vec2(0.0, bankAt.z)) * bankAt.xy;
+        col = texture(bank, b).rgb;
+        deeper = texture(under, b).rgb;
+#elif !defined(LAKE)
         {
             float s = f.b; s *= s;
             float blink = 0.75 + 0.5 * texture(grain, p * 0.013 + vec2(t * 0.011, t * 0.007)).b;
@@ -102,7 +137,7 @@ void main() {
 #else
         {
             // ---- the lake: where on it this is, how it tips there, and what it shows
-            float down = p.y - HY, dist = EYE * F / down;
+            float down = max(p.y - HY, 0.3), dist = EYE * F / down;
             vec2 w = vec2((p.x - CX) / F * dist, dist);
             float foot = dist * dist / (F * EYE); // how much of it, away from us, one pixel holds
             float far = 1.0 / (1.0 + foot * 0.9);
@@ -142,7 +177,7 @@ void main() {
             // The bed glows, and is seen through the water. It shelves up to the banks (where land is near
             // on the map) and falls away to some 8 m out in the lake. Seen from above, the waves bend it more
             // the deeper it lies; the water dims it along the way the light comes up, and softens it.
-#ifdef LAND
+#ifdef EDGE
             float shelf = uv.y < 1.0 ? textureLod(lit, uv, 4.0).a * 0.6 + textureLod(lit, uv, 6.0).a * 0.8 : 0.0;
             float depth = mix(4.0, 0.30, smoothstep(0.0, 0.50, shelf)) + 5.0 * near; // meters
 #else
@@ -169,7 +204,7 @@ void main() {
             // bands under where it hangs, and lights the stones of the bed
             float cau = smoothstep(0.30, 0.85, 0.55 * v1 + 0.45 * v2);
             glow += airy * (air / 0.007) * (0.0030 + 0.010 * cau + 0.012 * stones * exp(-path * 0.20)) * through * smoothstep(0.0, 60.0, down);
-#ifdef LAND // Foam and spray drift out from under the fall
+#ifdef EDGE // Foam and spray drift out from under the fall
             if (spread > 0.06 && r < 75.0) {
                 // Foam stays at the fall's foot: a few streaks of it tear away, gone within some 60 m
                 vec3 sv = texture(grain, vec2(ang * 3.2, r * 0.010 - t * 0.018)).rgb;
@@ -220,27 +255,12 @@ void main() {
     } else col = vec3(0.0);
 #ifdef LAND
     vec4 tn = vec4(1.0);
+#ifdef BANK
+    if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, misted(land(l, tn, p), p, tn.a, 1.0), l.a); }
+#else
     if (l.a > 0.004) { tn = texture(tone, us); col = mix(col, land(l, tn, p), l.a); }
-    // Mist lies on the far water where it meets the far shore, in two banks: a far one hugging the shore in
-    // small slow puffs and rising in wisps before the woods, and a nearer one lower down, in larger billows
-    // that drift faster, as nearer things seem to. Each folds and rolls along at its own pace, and their tops
-    // catch the light. Only what stands far off is behind them.
-    float line_ = level > 0.5 ? 792.0 : 866.0;
-    for (int b_ = 0; b_ < 2; b_++) {
-        float near_ = float(b_), dy = p.y - line_ - near_ * (level > 0.5 ? 78.0 : 52.0);
-        float lay = dy < 0.0 ? exp(dy / mix(24.0, 18.0, near_)) : exp(-dy * dy / (2.0 * mix(30.0, 44.0, near_) * mix(30.0, 44.0, near_)));
-        if (lay < 0.015) continue;
-        float sc = mix(1.5, 0.6, near_), go = mix(0.7, 1.8, near_);
-        vec2 m0 = vec2(p.x * 0.0011, dy * 0.0105) * sc + near_ * vec2(0.37, 0.61);
-        float w1 = texture(grain, m0 * 0.55 + vec2(t * 0.0021, -t * 0.0007) * go).r, w2 = texture(grain, m0 * 0.5 - vec2(t * 0.0013, 0.0) * go).g;
-        vec2 mw = m0 + (vec2(w1, w2) - 0.5) * 0.5; // the banks fold over
-        float b1 = texture(grain, mw * 0.8 + vec2(-t * 0.0034, t * 0.0008) * go).g, b2 = texture(grain, mw * 1.9 + vec2(t * 0.0052, 0.0) * go).b, b3 = texture(grain, mw * 4.3 - vec2(t * 0.0080, t * 0.002) * go).r;
-        float puff = smoothstep(0.26, 0.76, b1 * 0.55 + b2 * 0.30 + b3 * 0.15);
-        float thick = (0.10 + 0.9 * puff * puff) * (dy < 0.0 ? 0.45 + 0.55 * puff : 1.0); // above the shore only the puffs rise
-        float m = (1.0 - exp(-mix(0.75, 0.40, near_) * thick * lay)) * mix(1.0, smoothstep(0.96, 0.87, tn.a), l.a);
-        vec3 mist = haze(p) * (1.7 + 1.1 * smoothstep(0.45, 0.9, b2 * 0.6 + b3 * 0.4)) * mix(1.0, 0.8, near_) + vec3(0.010, 0.013, 0.018);
-        col = mix(col, mist, min(m, mix(0.28, 0.14, near_))); // thin: the far shore always shows through
-    }
+    col = misted(col, p, tn.a, l.a);
+#endif
 #endif
 
 #ifdef FALL
@@ -300,8 +320,12 @@ void main() {
     }
 #endif
 
+#ifdef EDGE
+    fragColor = vec4(misted(col, p, 1.0, 0.0), 1.0);
+    fragUnder = vec4(deeper, 1.0);
+#else
     // What is sung stands in the air over the lake
-#ifndef LAKE
+#if !defined(LAKE) && !defined(BANK)
     col += written(p);
 #endif
     col *= 1.0 - 0.66 * smoothstep(1060.0, 1300.0, p.y);
@@ -314,4 +338,5 @@ void main() {
     col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
 #endif
     fragColor = vec4(col, 1.0) * qt_Opacity;
+#endif
 }

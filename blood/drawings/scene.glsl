@@ -41,6 +41,7 @@ layout(std140) uniform buf {
     vec4 drops2;
     vec4 area;     // what this part covers: left, top, right, bottom
     vec4 rays;     // the first ray of the aurora and how many units they span; how large one point of its picture is
+    vec4 bankAt;   // where the points of the lake before the shores are
     vec2 off;      // this screen's place in the world, and its size
     vec2 size;
     float loud;

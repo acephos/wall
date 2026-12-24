@@ -41,6 +41,7 @@ shareable extern service G {
     fn frames(n: i32, mut id: Id) = "glGenFramebuffers"
     fn bind_frame(kind: u32, id: u32) = "glBindFramebuffer"
     fn frame_texture(kind: u32, at: u32, t: u32, id: u32, level: i32) = "glFramebufferTexture2D"
+    fn draw_into(n: i32, @ptr which: [u32]) = "glDrawBuffers"
     fn unit(n: u32) = "glActiveTexture"
     fn texture_way(kind: u32, what: u32, v: i32) = "glTexParameteri"
     fn put_nodes(kind: u32, level: i32, x: i32, y: i32, w: i32, h: i32, format: u32, of: u32, @ptr data: [f32]) = "glTexSubImage2D"
