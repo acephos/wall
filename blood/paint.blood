@@ -58,7 +58,8 @@ const HANDS: u64 = 7
 fn shown() -> u8 needs { G, P, C } {
     let home = env("HOME")
     let run = { let r = env("XDG_RUNTIME_DIR"); if r.is_empty() { "/run/user/1000" } else { r } }
-    let root = above(above(real("/proc/self/exe")))
+    let me = real("/proc/self/exe")
+    let root = above(above(me))
     let conf_at = { let c = env("WALL_CONF"); if c.is_empty() { "$home/.config/omarchy/wall.json" } else { c } }
     let conf_said = file(conf_at)
     let conf = conf_of(conf_said) ?? Conf {}
@@ -104,6 +105,7 @@ fn shown() -> u8 needs { G, P, C } {
     let turn: i64 = 0          // which file the next cover goes into
     let loads = ""             // and which cover that is
     let calm = clock(0) + 15000.0 // from then on the other looks are made ready, so that a switch to them is at once
+    let anew = false
     while !s.desk.over {
         let at = clock(0)
         let pause = w.step(at)
@@ -119,7 +121,7 @@ fn shown() -> u8 needs { G, P, C } {
                 crew.all[LYRICS].mind(true, [tool.clone(), "lyrics", w.me.title.clone(), w.me.artist.clone(), w.me.album.clone(), "${(w.me.length / 1000.0 + 0.5).to_i64()}", w.me.video.clone()], false, at)
             }
         }
-        if check > 0.0 && at >= check { check = 0.0; let (m, open) = hypr.look(w.conf.monitor); if m != monitor { break }; s.stand(!open, monitor); news = true }
+        if check > 0.0 && at >= check { check = 0.0; let (m, open) = hypr.look(w.conf.monitor); if m != monitor { anew = true; break }; s.stand(!open, monitor); news = true }
         if check > 0.0 { pause = std.f64.min(pause, check - at) }
         if w.art_at > 0.0 && w.ready == w.art && s.art.front.of != w.art {
             if at >= w.art_at { s.art.go(at); w.fresh = true } else { pause = std.f64.min(pause, w.art_at - at) }
@@ -174,7 +176,7 @@ fn shown() -> u8 needs { G, P, C } {
             if raised && s.up { s.desk.rise() }
             if moved {
                 let (m, open) = hypr.look(w.conf.monitor)
-                if m != monitor { break }
+                if m != monitor { anew = true; break }
                 s.stand(!open, monitor)
                 check = clock(0) + 40.0 // what is closing may still be counted
                 news = true
@@ -190,7 +192,7 @@ fn shown() -> u8 needs { G, P, C } {
                 let old = w.conf.clone()
                 w.conf = new.clone()
                 // Another place, another chip: all begins anew
-                if new.side != old.side || new.monitor != old.monitor || new.drop != old.drop || new.chip != old.chip || new.game_file != old.game_file { break }
+                if new.side != old.side || new.monitor != old.monitor || new.drop != old.drop || new.chip != old.chip || new.game_file != old.game_file { anew = true; break }
                 if new.look != old.look && w.main() { w.order(new.look, clock(0), crew.all[LINK]) }
                 w.fresh = true
                 news = true
@@ -220,7 +222,7 @@ fn shown() -> u8 needs { G, P, C } {
             }
             if crew.all[i].pid < 0 {
                 news = true
-                if i == LINK { w.far = Far {}; w.fresh = true; if w.bonded && w.apart == 0.0 { w.apart = at + 6000.0 } }
+                if i == LINK { w.lost(at) }
                 if i == PLATES { s.stage.taken() }
                 if i == LYRICS && w.waiting { w.hear_words("{}", at) }
             }
@@ -232,7 +234,8 @@ fn shown() -> u8 needs { G, P, C } {
     }
     if s.desk.why != "" { warn("wall: the desktop says: ${s.desk.why}") }
     for i in 0..HANDS { crew.all[i].stop() }
-    0
+    if anew { begin_anew(me) }
+    1
 }
 
 /// On the screen, or out of sight.

@@ -4,7 +4,7 @@ namespace wall
 
 struct Uttered { text: str, x: f32 = 0.0, y: f32 = 0.0, wide: f32 = 0.0, at: f64 = 0.0, gap: bool = false }
 /// One line of the song, set: `tall` is one row of it.
-struct Strophe { index: u64, words: Vec<Uttered>, height: f32, tall: f32, rom: str, sized: f32 }
+struct Strophe { index: u64, words: Vec<Uttered>, height: f32, tall: f32, rom: str, set: Boards }
 struct Standing { index: u64, size: Glide, fade: Glide }
 
 struct Verse {
@@ -22,6 +22,8 @@ struct Verse {
 
 /// How the stage is set up: where, how large, and whether the lines stand in its middle.
 @derive(Copy) struct Boards { x: f32, y: f32, w: f32, h: f32, size: f32 = 98.0, middle: bool = true, soft: bool = false }
+/// Words set for one stand rightly in the other.
+fn Boards.like(a: Boards, b: Boards) -> bool { a.size == b.size && a.w == b.w && a.middle == b.middle && a.soft == b.soft }
 
 fn Verse.take(mut v: Verse, song: str, move lines: Vec<Line>, plain: bool) {
     v.song = song.clone()
@@ -118,7 +120,7 @@ fn Verse.strophe(v: Verse, i: u64, b: Boards, mut s: Sheet) -> Strophe needs { G
     }
     let height = tall * (row + 1).to_f32()
     if !l.rom.is_empty() { height += 4.0 + s.letters.set(l.rom, rom_type(b)).tall }
-    Strophe { index: i, words, height, tall, rom: l.rom.clone(), sized: b.size }
+    Strophe { index: i, words, height, tall, rom: l.rom.clone(), set: b }
 }
 fn rom_type(b: Boards) -> Type { Type { size: std.f32.round(44.0 * b.size / 98.0), face: PLAIN, room: b.w, lines: 3, lean: if b.middle { 1 } else { 0 } } }
 
@@ -138,7 +140,7 @@ fn Verse.put(mut v: Verse, mut s: Sheet, b: Boards, at: f64, long: f64, playing:
     let all = s.value(v.shown) * s.value(v.filled)
     if all < 0.01 || !there { return }
     if v.plain { v.stroll(mut s, b, at, long, playing, all, hues); return }
-    if v.sets.len() > 0 && v.sets[0].sized != b.size { v.sets.clear() }
+    if v.sets.len() > 0 && !v.sets[0].set.like(b) { v.sets.clear() }
     let gap = if b.middle { 118.0f32 } else { std.f32.round(44.0 * b.size / 98.0) }
     let now = v.current(at)
     let mid = std.num.max(now, 0).to_u64()

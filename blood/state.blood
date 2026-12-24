@@ -15,6 +15,7 @@ struct Wall {
     turn: f64 = 0.0
     bonded: bool = false  // together with the other wall; it may stumble for a moment
     apart: f64 = 0.0
+    silent: f64 = 0.0     // not heard from any more: from then on it is gone
     skew: f64 = 0.0       // how far the main wall's clock is ahead of ours
     // The song, on the main wall
     hold: bool = false    // it has only stopped for a moment, maybe
@@ -206,8 +207,11 @@ fn Wall.hear_far(mut w: Wall, line: str, now: f64, mut m: Music) -> str {
     }
     if v.get("lyrics") is .Some(l) { w.verse.take(l.word("key"), lines_of(l), false); w.fresh = true; return "" }
     let f = far_of(v)
-    if f.linked && (f.skew - w.skew).abs() > 3.0 { w.skew = f.skew }
-    if f.linked { w.bonded = true; w.apart = 0.0 } else if w.bonded && w.apart == 0.0 { w.apart = now + 6000.0 }
+    if !f.linked { w.lost(now); return "" }
+    if (f.skew - w.skew).abs() > 3.0 { w.skew = f.skew }
+    w.bonded = true
+    w.apart = 0.0
+    w.silent = 0.0
     if w.conf.side {
         if !f.look.is_empty() && f.look != w.look && w.turn == 0.0 { w.next = f.look.clone(); w.turn = now }
         if f.tune is .Some(t) { if !t.art.is_empty() { w.art = t.art.clone(); w.art_at = if t.art_at > 0.0 { t.art_at - f.skew } else { 0.0 }; w.forget = 0.0 } }
@@ -217,6 +221,11 @@ fn Wall.hear_far(mut w: Wall, line: str, now: f64, mut m: Music) -> str {
     if w.main() && !w.far.ready.is_empty() { w.arm_art(now) }
     w.fresh = true
     ""
+}
+/// The other wall can't be heard. Mostly it is back within a second, so for two nothing changes.
+fn Wall.lost(mut w: Wall, now: f64) {
+    if w.far.linked && w.silent == 0.0 { w.silent = now + 2000.0 }
+    if w.bonded && w.apart == 0.0 { w.apart = now + 6000.0 }
 }
 /// One 20 ms of the music. It reaches the room later, by as much as the speaker needs, and a picture is worked out for
 /// the moment it is seen.
@@ -274,10 +283,16 @@ fn Wall.step(mut w: Wall, now: f64) -> f64 {
     if w.art_wait > 0.0 && now >= w.art_wait { w.art_wait = 0.0; w.pick(now) }
     if w.arm > 0.0 && now >= w.arm { w.arm = 0.0; w.arm_art(now) }
     if w.forget > 0.0 && now >= w.forget { w.forget = 0.0; if !w.lit() { w.art = ""; w.art_at = 0.0; w.fresh = true } }
+    if w.silent > 0.0 && now >= w.silent {
+        w.silent = 0.0
+        w.far = Far {}
+        if w.conf.side && w.forget == 0.0 && !w.art.is_empty() { w.forget = now + 15000.0 }
+        w.fresh = true
+    }
     if w.apart > 0.0 && now >= w.apart { w.apart = 0.0; w.bonded = false; w.fresh = true }
     if w.turn > 0.0 && now >= w.turn { w.turn = 0.0; w.look = w.next.clone(); w.fresh = true }
     let next = 60000.0f64
-    for at in [w.held, w.art_wait, w.arm, w.forget, w.apart, w.turn, w.kick] { if at > 0.0 { next = std.f64.min(next, std.f64.max(0.0, at - now)) } }
+    for at in [w.held, w.art_wait, w.arm, w.forget, w.silent, w.apart, w.turn, w.kick] { if at > 0.0 { next = std.f64.min(next, std.f64.max(0.0, at - now)) } }
     next
 }
 

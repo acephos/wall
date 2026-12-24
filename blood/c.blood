@@ -47,6 +47,7 @@ shareable extern service C {
     fn pidfd(pid: i32, flags: u32) -> i32 = "pidfd_open"
     fn waitpid(pid: i32, mut status: Int, options: i32) -> i32 = "waitpid"
     fn kill(pid: i32, signal: i32) -> i32 = "kill"
+    fn become(@ptr path: [u8], @ptr words: [u64]) -> i32 = "execv"
     fn pipe(mut ends: Pair, flags: i32) -> i32 = "pipe2"
 
     fn socket(family: i32, kind: i32, protocol: i32) -> i32 = "socket"

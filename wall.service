@@ -2,7 +2,6 @@
 Description=The wall on the empty desktop
 PartOf=graphical-session.target
 After=graphical-session.target
-# It begins anew by itself when the monitor or its place changes
 StartLimitIntervalSec=0
 
 [Service]

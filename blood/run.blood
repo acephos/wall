@@ -13,6 +13,11 @@ fn surroundings() -> Vec<str> needs { C } {
     out
 }
 
+/// Begins this program anew, as itself. Comes back only if that fails.
+fn begin_anew(me: str) needs { C } {
+    provide { std.mem.Arena } { try { let words: [u64; 2] = [std.ffi.CStr.from_str(me)?.as_ptr(), 0]; C.become(z(me), words); () } catch { std.Malformed { .. } => () } }
+}
+
 /// Starts it and gives its process id, -1 if that fails. Without `env` it gets ours.
 fn begin(s: Start) -> i32 needs { C } {
     let a = Actions { w: [0; 12] }

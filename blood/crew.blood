@@ -57,7 +57,7 @@ fn Hand.hear(mut h: Hand, now: f64) -> Vec<str> needs { C } {
         let code = h.gone()
         if h.once && code == 0 { h.failures = 0; h.again = now + 1000.0; return lines }
         h.failures = if h.failures < 3 && now - h.began > 600000.0 { 1 } else { h.failures + 1 }
-        h.again = now + if h.failures > 3 { 10000.0 } else { 1000.0 }
+        h.again = now + if h.failures > 3 { 10000.0 } else if h.failures > 1 { 1000.0 } else { 50.0 }
         if code != 0 { warn("wall: $what ended with $code") }
         return lines
     }

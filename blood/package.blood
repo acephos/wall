@@ -10,7 +10,7 @@ Package {
             "socket", "connect", "bind", "listen", "accept4", "send", "recv", "setsockopt"
             "ppoll", "sendmsg", "calloc", "memcpy", "clock_nanosleep"
             "egl*", "gl*", "gbm_*", "pango_*", "cairo_*"
-            "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
+            "execv", "posix_spawnp", "posix_spawn_file_actions_*", "posix_spawnattr_*"
         ]
         linux: Link { }
     }

@@ -290,6 +290,7 @@ struct Link {
     clocks: Vec<Tick> = []
     shown: str = ""
     linked: bool = false
+    tries: i64 = 0  // since the last connection
     ms: i64 = 0
     skew: i64 = 0
 }
@@ -370,6 +371,7 @@ fn Link.greet(mut l: Link, fd: i32, now: i64) needs { C } {
     C.set(fd, 6, 1, Time { s: 1 }, 4) // TCP_NODELAY
     l.fd = fd
     l.joining = false
+    l.tries = 0
     l.heard = now
     l.got = std.bytes.Bytes.new()
     l.out = std.bytes.Bytes.new()
@@ -405,7 +407,8 @@ fn Link.part(mut l: Link) needs { C } {
     C.close(l.fd)
     l.fd = -1
     l.joining = false
-    l.door_at = us(1) + RETRY
+    l.door_at = us(1) + std.num.min(RETRY, 50000 << l.tries) // mostly it is back at once
+    if l.tries < 7 { l.tries += 1 }
     l.tell(false)
 }
 
