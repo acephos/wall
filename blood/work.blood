@@ -54,7 +54,7 @@ fn read_work(told: str, now: i64, mut next: i64, mut pids: Vec<i64>) -> str need
             ended = done(o)
         }
     }
-    jobs.sort_by({ (a: Job, b: Job) -> Ordering => if a.rank == b.rank { a.began.cmp(b.began) } else { a.rank.cmp(b.rank) } })
+    in_order(mut jobs, { (a: Job, b: Job) -> bool => if a.rank == b.rank { a.began < b.began } else { a.rank < b.rank } })
     let out = "{\"jobs\":["
     for i in 0..std.num.min(jobs.len(), 4) {
         if i > 0 { out.push(",") }

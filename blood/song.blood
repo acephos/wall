@@ -22,7 +22,7 @@ fn is_ascii(s: str) -> bool { let b: [u8] = s; for i in 0..b.len() { if b[i] > 1
 
 fn finished(move lines: Vec<Line>, synced: bool, source: str) -> Option<Song> {
     if lines.is_empty() { return .None }
-    if synced { lines.sort_by { (a: Line, b: Line) -> Ordering => a.at.cmp(b.at) } }
+    if synced { in_order(mut lines, { (a: Line, b: Line) -> bool => a.at < b.at }) }
     .Some(Song { synced, source: source.clone(), lines })
 }
 

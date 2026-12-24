@@ -88,7 +88,7 @@ fn Wall.is_lake(w: Wall) -> bool { w.look == "mercury" }
 fn Wall.labors(w: Wall) -> Vec<Labor> {
     let all = w.news.labors.clone()
     if w.far.linked { for j in w.far.labors { all.push(j.clone()) } }
-    all.sort_by { (a: Labor, b: Labor) -> Ordering => if rank(a.kind) == rank(b.kind) { a.began.cmp(b.began) } else { rank(a.kind).cmp(rank(b.kind)) } }
+    in_order(mut all, { (a: Labor, b: Labor) -> bool => if rank(a.kind) == rank(b.kind) { a.began < b.began } else { rank(a.kind) < rank(b.kind) } })
     all
 }
 fn Wall.failed(w: Wall) -> str { if !w.news.failed.is_empty() { w.news.failed.clone() } else if w.far.linked { w.far.failed.clone() } else { "" } }

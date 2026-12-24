@@ -52,7 +52,7 @@ fn Chats.read(mut c: Chats, now: i64) -> Option<str> needs { C } {
         ids.push(r[0])
         runs.push(Run { id: r[0].clone(), since: r[3].clone(), title: name, waiting })
     }
-    runs.sort_by({ (a: Run, b: Run) -> Ordering => if a.waiting != b.waiting { b.waiting.cmp(a.waiting) } else { b.since.cmp(a.since) } })
+    in_order(mut runs, { (a: Run, b: Run) -> bool => if a.waiting != b.waiting { a.waiting } else { a.since > b.since } })
     let out = std.bytes.Bytes.with_capacity(2048)
     out.push_str("{\"active\":[")
     for i in 0..std.num.min(runs.len(), SHOWN) {

@@ -7,21 +7,30 @@ cd "$(dirname "$(realpath "$0")")"
 blood=${BLOOD:-$(command -v blood || echo ~/.blood/bin/blood)}
 ./drawings.sh
 "$blood" pkg update >/dev/null # `image` goes with the compiler
-screen=../.screen
-mkdir -p ../bin $screen
-rm -f $screen/*.blood
-ln -f ./*.blood $screen/
-rm $screen/package.blood
-sed 's/name: "wall"/name: "screen"/; s/entry: "wall.main"/entry: "show.main"/; s/linux: Link { }/linux: Link { libs: ["EGL", "GLESv2", "gbm", "pangocairo-1.0", "pango-1.0", "cairo"] }/' package.blood > $screen/package.blood
-cp package.lock $screen/
-cat > $screen/show.blood <<'E2'
+"$blood" test
+# A program names the file of every place where it could stop, so the names are kept short: each part in a folder of one
+# letter. Of `image` come only the kinds of pictures that covers and scenes are made of.
+to=../.screen
+rm -rf $to
+mkdir -p ../bin $to/w
+ln ./*.blood $to/w/
+rm $to/w/{package,tests}.blood
+cp -r .blood/pkgs/"$(sed -n 's/.*hash: "blake3:\(.*\)"/\1/p' package.lock)" $to/i
+find $to/i -name '*_tests.blood' -delete
+sed -i 's/^ *test_.*//' $to/i/package.blood
+sed -i -E '/fn decode_raster_verified/,/^}/s/\.(Bmp|Qoi|Gif) => .*/.\1 => fail Error.Unsupported,/; /fn decode_raster_verified/,/^}/s/\.Ppm \{.*/.Ppm { .. } => fail Error.Unsupported,/' $to/i/decode.blood
+echo 'Workspace { members: ["w", "i"] }' > $to/workspace.blood
+sed 's#source: .Blood#source: .Path { path: "../i" }#' package.blood > $to/w/package.blood
+cd $to
+"$blood" build wall.main --release --opt s -o ../bin/wall.new
+sed -i 's/name: "wall"/name: "screen"/; s/entry: "wall.main"/entry: "show.main"/; s/linux: Link { }/linux: Link { libs: ["EGL", "GLESv2", "gbm", "pangocairo-1.0", "pango-1.0", "cairo"] }/' w/package.blood
+cat > w/show.blood <<'E2'
 namespace show
 pub fn main() -> u8 { provide { wall.G, wall.P, wall.C } { wall.shown() } }
 E2
-"$blood" test
-"$blood" build --release --opt s -o ../bin/wall.new
-(cd $screen && "$blood" build show.main --release --opt s -o ../bin/paint.new)
-strip ../bin/wall.new ../bin/paint.new
-mv ../bin/wall.new ../bin/wall
-mv ../bin/paint.new ../bin/paint
-ls -l ../bin/
+"$blood" build show.main --release --opt s -o ../bin/paint.new
+cd ../bin
+strip wall.new paint.new
+mv wall.new wall
+mv paint.new paint
+ls -l

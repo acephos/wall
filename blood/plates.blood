@@ -15,24 +15,70 @@ fn plates(to: str, all: [str]) -> i32 needs { C } {
 fn plate(path: str, w: u32, h: u32, to: str) -> bool needs { C } {
     let p = try { image.decode(bytes_in(path), image.Caps.default())? } catch { _ => return false }
     if p.w == 0 || p.h == 0 { return false }
+    // The colors as far as they are there, the way they are laid over each other
+    let points = std.mem.replace<Vec<u8>>(mut p.pixels, [])
+    for k in 0..points.len() / 4 { let a = points[k * 4 + 3].to_u32(); if a < 255 { for c in 0..3u64 { let t = points[k * 4 + c].to_u32() * a; points[k * 4 + c] = ((t + (t >> 8) + 128) >> 8).to_u8() } } }
+    let wide = p.w.to_u64()
     let from = (0u64, 0u64)
     let size = (p.w.to_u64(), p.h.to_u64())
     if w > 0 && h > 0 {
         // Large enough to fill all of it; what is too much is cut off on both sides
         let k = std.f64.max(w.to_f64() / p.w.to_f64(), h.to_f64() / p.h.to_f64())
         let (a, b) = (std.num.max(w, (p.w.to_f64() * k + 0.5).to_u32()), std.num.max(h, (p.h.to_f64() * k + 0.5).to_u32()))
-        if a != p.w || b != p.h { p = try { image.resample(p, a, b, .Lanczos)? } catch { _ => return false } }
+        points = sized(move points, wide, p.h.to_u64(), a.to_u64(), b.to_u64())
+        wide = a.to_u64()
         from = (((a - w) / 2).to_u64(), ((b - h) / 2).to_u64())
         size = (w.to_u64(), h.to_u64())
     }
-    // The colors as far as they are there, the way they are laid over each other
     let out = std.bytes.Bytes.with_capacity(40 + size.0 * size.1 * 4)
     out.push_str("plate ${size.0} ${size.1}\n")
-    for y in 0..size.1 {
-        let row = ((y + from.1) * p.w.to_u64() + from.0) * 4
-        for k in 0..size.0 { let a = p.pixels[(row + k * 4 + 3)..(row + k * 4 + 4)][0].to_u32(); for c in 0..3u64 { let t = p.pixels[row + k * 4 + c].to_u32() * a; out.push_byte(((t + (t >> 8) + 128) >> 8).to_u8()) }; out.push_byte(a.to_u8()) }
-    }
+    for y in 0..size.1 { let row = ((y + from.1) * wide + from.0) * 4; out.push_bytes(points[row..row + size.0 * 4]) }
     kept(to, out)
+}
+
+/// A picture of w by h points as one of a by b: Lanczos, as programs for pictures do it.
+fn sized(move p: Vec<u8>, w: u64, h: u64, a: u64, b: u64) -> Vec<u8> { if a == w && b == h { p } else { turned_to(turned_to(p, w, h, a), h, a, b) } }
+/// Its rows, `a` points long, as columns.
+fn turned_to(p: [u8], w: u64, h: u64, a: u64) -> Vec<u8> {
+    let step = w.to_f64() / a.to_f64()
+    let wide = std.f64.max(step, 1.0)
+    let out: Vec<u8> = std.Vec.filled(a * h * 4, 0)
+    let ways: Vec<(u64, u64, u64)> = [] // where each new point's old ones begin, how many there are, and where their shares stand
+    let share: Vec<f32> = []
+    for x in 0..a {
+        let middle = (x.to_f64() + 0.5) * step
+        let from = std.f64.max(middle - 3.0 * wide + 0.5, 0.0).to_u64()
+        let at = share.len()
+        let whole = 0.0f32
+        for i in from..std.num.min(w, (middle + 3.0 * wide + 0.5).to_u64()) {
+            let d = (i.to_f64() + 0.5 - middle) / wide * 3.141592653589793
+            let s = if d.abs() < 1e-9 { 1.0f32 } else { (std.f64.sin(d) / d * std.f64.sin(d / 3.0) / (d / 3.0)).to_f32() }
+            share.push(s)
+            whole += s
+        }
+        for k in at..share.len() { share[k] /= whole }
+        ways.push((from, share.len() - at, at))
+    }
+    for y in 0..h {
+        let row = p[y * w * 4..(y + 1) * w * 4]
+        for x in 0..a {
+            let (from, many, at) = ways[x]
+            let (r, g, b, o) = (0.5f32, 0.5f32, 0.5f32, 0.5f32)
+            let (s, q) = (share[at..at + many], row[from * 4..(from + many) * 4])
+            for i in 0..std.num.min(s.len(), q.len() / 4) {
+                r += s[i] * q[i * 4].to_f32()
+                g += s[i] * q[i * 4 + 1].to_f32()
+                b += s[i] * q[i * 4 + 2].to_f32()
+                o += s[i] * q[i * 4 + 3].to_f32()
+            }
+            let k = (x * h + y) * 4
+            out[k] = std.f32.clamp(r, 0.0, 255.0).to_u8()
+            out[k + 1] = std.f32.clamp(g, 0.0, 255.0).to_u8()
+            out[k + 2] = std.f32.clamp(b, 0.0, 255.0).to_u8()
+            out[k + 3] = std.f32.clamp(o, 0.0, 255.0).to_u8()
+        }
+    }
+    out
 }
 
 /// Whole or not at all.

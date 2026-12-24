@@ -323,7 +323,7 @@ fn Link.tell(mut l: Link, linked: bool) needs { C } {
     let ms: i64 = 0
     if !l.pings.is_empty() {
         let s = l.pings.clone()
-        s.sort()
+        in_order(mut s, { (a: i64, b: i64) -> bool => a < b })
         ms = s[s.len() / 2]
     }
     // Small changes in the delay are not worth a redraw

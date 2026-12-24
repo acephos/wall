@@ -171,10 +171,12 @@ fn real(path: str) -> str needs { C } {
 /// What lies in a folder, in order of name.
 fn names(dir: str) -> Vec<str> needs { C } {
     let out = unsorted(dir)
-    out.sort()
+    in_order(mut out, { (a: str, b: str) -> bool => a < b })
     out
 }
 
+/// Puts a short list in order, and leaves alone what is already: the one in `std` is made for long ones, and large.
+fn in_order<T>(mut v: Vec<T>, before: (T, T) -> bool) { for i in 1..std.num.max(v.len(), 1) { let k = i; while k > 0 && before(v[k], v[k - 1]) { v.swap(k, k - 1); k -= 1 } } }
 fn unsorted(dir: str) -> Vec<str> needs { C } {
     let out: Vec<str> = []
     let fd = C.open(z(dir), READ | 0x10000, 0)

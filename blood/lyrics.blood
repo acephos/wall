@@ -152,7 +152,7 @@ fn keep(dir: str, place: str, video: str, line: str) needs { C } {
     let all: Vec<(i64, str)> = []
     for n in names(dir) { if n.ends_with(".json") { all.push((written("$dir/$n"), n.clone())) } }
     if all.len() <= KEPT { return }
-    all.sort_by { (a: (i64, str), b: (i64, str)) -> Ordering => a.0.cmp(b.0) }
+    in_order(mut all, { (a: (i64, str), b: (i64, str)) -> bool => a.0 < b.0 })
     for i in 0..all.len() - KEPT { C.unlink(z("$dir/${all[i].1}")); () }
 }
 

@@ -83,7 +83,7 @@ fn artists(s: str) -> Vec<str> {
         }
         if one.len() > 1 && !out.contains(one) { out.push(one.clone()) }
     }
-    out.sort()
+    in_order(mut out, { (a: str, b: str) -> bool => a < b })
     out
 }
 /// The first artist as it is written.
