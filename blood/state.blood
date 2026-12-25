@@ -76,7 +76,7 @@ struct Eerie { text: str = "", x: f32 = 0.0, y: f32 = 0.0, size: f32 = 1.0, midd
 fn Wall.column(w: Wall) -> bool { w.look != "calm" && w.look != "eyes" }
 fn Wall.main(w: Wall) -> bool { !w.conf.side }
 /// A song is on, also while it only halts.
-fn Wall.music(w: Wall) -> bool { w.main() && w.me.there() && (w.me.playing || (w.hold && is_refryt(w.me.bus))) }
+fn Wall.music(w: Wall) -> bool { w.main() && w.me.there() && (w.me.playing || (w.hold && is_own_player(w.me.bus))) }
 fn Wall.other(w: Wall) -> Option<view Tune> from { w } { if !w.far.linked { return .None }; if w.far.tune is .Some(t) { .Some(t) } else { .None } }
 /// It is shown across both walls.
 fn Wall.duet(w: Wall) -> bool { if w.conf.side { w.far.shown && w.other().is_some() } else { w.music() && w.far.linked && w.far.shown } }

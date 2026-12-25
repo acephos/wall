@@ -149,3 +149,12 @@ test "side wall takes over when main wall is covered" {
     w.far.tune = .None
     assert !w.duet() && !w.lit() && !w.solo_side()
 }
+
+test "own music players take priority" {
+    assert player_rank("org.mpris.MediaPlayer2.apportd_music") == 2
+    assert player_rank("org.mpris.MediaPlayer2.refryt") == 1
+    assert player_rank("org.mpris.MediaPlayer2.chromium.instance1") == 0
+    assert is_own_player("org.mpris.MediaPlayer2.apportd_music")
+    assert is_own_player("org.mpris.MediaPlayer2.refryt")
+    assert !is_own_player("org.mpris.MediaPlayer2.mpv")
+}

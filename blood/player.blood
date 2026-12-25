@@ -1,6 +1,6 @@
 /// `wall player`: what plays on this computer, one JSON line whenever something about it changes:
 ///   {"bus": NAME, "playing": true, "title": .., "artist": .., "album": .., "video": .., "art": .., "length": ms, "position": ms, "at": when}
-/// refryt, which our phones cast to, goes before all others, and is told of also while it is paused.
+/// apportd-music and refryt go before all others, and are told of also while paused.
 namespace wall
 
 struct Track { bus: str, playing: bool = false, title: str = "", artist: str = "", rest: str = "", at: i64 = 0 }
@@ -52,19 +52,24 @@ fn Track.line(t: Track) -> str {
     done(o)
 }
 
-fn is_refryt(bus: str) -> bool { std.text.ascii_lower_str(bus).contains("refryt") }
+fn player_rank(bus: str) -> i64 {
+    let b = std.text.ascii_lower_str(bus)
+    if b.contains("apportd_music") { 2 } else if b.contains("refryt") { 1 } else { 0 }
+}
+fn is_own_player(bus: str) -> bool { player_rank(bus) > 0 }
 
 /// The one the wall shows, of all players there are.
 fn Bus.track(mut b: Bus) -> Track needs { C } {
     let best = Track { bus: "" }
+    let best_rank: i64 = -1
     let .Some(all) = b.ask("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", "", std.bytes.Bytes.new()) else { return best }
     for x in all.all {
         if !x.s.starts_with("$MPRIS.") { continue }
         let .Some(p) = b.property(x.s, "/org/mpris/MediaPlayer2", "$MPRIS.Player", "") else { continue }
         let t = track_of(x.s, p)
         if t.title.is_empty() && t.artist.is_empty() { continue }
-        let own = is_refryt(t.bus)
-        if (t.playing && (own || !best.playing)) || (own && !best.playing) { best = t }
+        let r = player_rank(t.bus)
+        if (t.playing && (!best.playing || r > best_rank)) || (!best.playing && r > 0 && r > best_rank) { best = t; best_rank = r }
     }
     best
 }
