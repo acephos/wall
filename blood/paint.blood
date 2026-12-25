@@ -137,7 +137,7 @@ fn shown() -> u8 needs { G, P, C } {
             let words = if c.listen.is_empty() { [tool.clone(), "call", c.peer.clone(), port].to_vec() } else { [tool.clone(), "listen", c.listen.clone(), port, c.peer.clone()].to_vec() }
             if crew.all[LINK].mind(!c.peer.is_empty(), words, true, at) { crew.sent = ""; crew.words = "" }
             crew.all[PLAYER].mind(w.main(), [tool.clone(), "player"], false, at)
-            crew.all[EAR].mind(s.up && w.main() && w.me.playing, [tool.clone(), "ear", w.me.bus.clone()], false, at)
+            crew.all[EAR].mind((s.up || (w.far.linked && w.far.shown)) && w.main() && w.me.playing, [tool.clone(), "ear", w.me.bus.clone()], false, at)
             if !w.art.is_empty() && w.ready != w.art && loads != w.art { crew.all[COVERS].stop(); crew.all[COVERS].again = 0.0; turn = (turn + 1) % 2; loads = w.art.clone() }
             crew.all[COVERS].mind(!w.art.is_empty() && w.ready != w.art, [tool.clone(), "cover", w.art.clone(), "$run/acephos-wall-cover-$turn"], false, at)
             if crew.all[PLATES].pid < 0 {
@@ -216,7 +216,7 @@ fn shown() -> u8 needs { G, P, C } {
                 else if i == LYRICS { w.hear_words(line, at); news = true }
                 else if i == PLATES { let n: u64 = 6; if line.starts_with("plate ") { s.stage.take((whole(line, mut n) ?? 99).to_u64(), "$run/acephos-wall-plate.${line[6..line.len()]}"); w.fresh = true } }
                 else if line == "ready" && loads == w.art {
-                    if s.art.load(loads, "$run/acephos-wall-cover-$turn", w.main()) { w.ready = loads.clone(); w.arm_art(at) }
+                    if s.art.load(loads, "$run/acephos-wall-cover-$turn", true) { w.ready = loads.clone(); w.arm_art(at) }
                     news = true
                 }
             }
@@ -282,7 +282,7 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
     if s.look != w.look { s.look = w.look.clone(); s.still = -1; w.fresh = true; s.stage.digits_of = ""; s.over.many = 0; s.said.many = 0; if s.art.turn < 0.0 && s.art.next.len() > 0 { s.art.turn = at - 1000.0 } }
 
     let lit: f32 = if w.lit() { 1.0 } else { 0.0 }
-    let across = w.has_words() && w.duet()
+    let across = w.has_words() && (w.duet() || (w.conf.side && w.lit()))
     let song = Ease { at: s.music.song, to: lit }
     song.step(dt, if w.column() { 380.0 } else { 700.0 })
     s.music.song = song.at
@@ -334,7 +334,7 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
         if !words.none() { s.sheet.lay() }
         if w.is_lake() && w.conf.side { s.write_on_lake(w) }
     }
-    if w.main() && !full { words = words.with(s.art.changed(dt, s.music, w.spot, unit)); s.art.shed(s.desk.size) }
+    if !full { words = words.with(s.art.changed(dt, s.music, w.spot, unit)); s.art.shed(s.desk.size) }
     let whole = Area { x: 0, y: 0, w: tw, h: th }
     words = words.within(whole)
     s.past = [words, s.past[0], s.past[1], s.past[2]]
@@ -347,7 +347,10 @@ fn Show.picture(mut s: Show, mut w: Wall) needs { G, P, C } {
         let age = s.glass.age()
         let mood = Mood { tint: s.tint.at, alarm: s.alarm.at, ground: s.ground }
         let long = w.long()
-        if long > 0.0 { mood.head = (w.place(at) / long).to_f32() * if w.duet() || w.conf.side { 2912.0 } else { 905.0 } }
+        if long > 0.0 {
+            let p = (w.place(at) / long).to_f32()
+            mood.head = if w.duet() { p * 2912.0 } else if w.conf.side { 813.0 + p * (2912.0 - 813.0) } else { p * 905.0 }
+        }
         let left = if w.conf.side { 0 } else { (420.0 * unit).to_i32() }
         let band = Area { x: left, y: 0, w: tw - left, h: ((if w.conf.side { 1130.0 - s.screen.y } else { 1060.0 }) * unit).to_i32() }
         if age == 0 || age > s.still || age > 4 {
@@ -443,7 +446,7 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
     let look = w.look.clone()
     let eyes = look == "eyes"
     if eyes {
-        s.world.mouth.go(if w.verse.voiced(w.place(at)) && duet { 1.0 } else { 0.0 }, at, 280.0)
+        s.world.mouth.go(if w.verse.voiced(w.place(at)) && (duet || (side && music)) { 1.0 } else { 0.0 }, at, 280.0)
         s.world.tall.go(w.verse.tall / 2.0, at, 240.0)
     }
     let own = side && !w.conf.picture.is_empty()
@@ -469,9 +472,9 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
     let there = 1.0 - dim
     s.stage.size = s.desk.size
     let peer = side || !w.conf.peer.is_empty()
-    let lined = !eyes && look != "calm" && peer && (!music || duet)
+    let lined = !eyes && look != "calm" && peer && (!music || duet || side)
     if lined { s.stage.wave(look, n, s.world, at, h) }
-    s.stage.hole = if side { Area {} } else { s.art.solid(u) }
+    s.stage.hole = s.art.solid(u)
     if look == "mercury" {
         s.stage.bind(15, if s.stage.said is .Some(c) { c.sheet } else { 0 })
         if s.stage.whole(w, look, s.root, s.desk.size) { s.stage.lake(n, s.world, s.art.shown, at) } else { s.paper(h.paper) }
@@ -480,9 +483,9 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
     else { s.stage.stage(if look == "clockwork" { CLOCKWORK } else if look == "prism" { PRISM } else if look == "tectonic" { TECTONIC } else { SYNAPSE }, n, s.world, at) }
     s.stage.hole = Area {}
     if eyes && w.eerie.there > 0.0 { let e = w.eerie; s.stage.time(mut s.sheet, e, n, s.world, at) }
-    if !side { s.art.draw(u, if eyes { .Some(h.paper) } else { .None }) }
-    if peer && (!music || duet) && !(eyes && duet && n.sings) { s.stage.line(look, n, s.world, at, h, there) }
-    s.labor(w, at, seen, h, there * if music && (duet || !side) { 0.0 } else { 1.0 })
+    s.art.draw(u, if eyes { .Some(h.paper) } else { .None })
+    if peer && (!music || duet || side) && !(eyes && (duet || side) && n.sings) { s.stage.line(look, n, s.world, at, h, there) }
+    s.labor(w, at, seen, h, there * if music { 0.0 } else { 1.0 })
     s.over.draw(s.sheet, s.desk.size, 1.0)
     s.sheet.draw()
 }

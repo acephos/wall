@@ -644,13 +644,15 @@ fn Stage.strung(mut s: Stage, look: str, n: Scenery, o: World, now: f64, h: Hues
     let wide = n.at.x > 0.0
     let whole = 3210.0f32
     let node: f32 = if wide { 2076.0 } else { 93.0 }
-    let sings = n.duet && n.sings
+    let solo_wide = wide && n.lit && !n.duet
+    let sings = (n.duet || solo_wide) && n.sings
     let linked = o.linked.value(now)
     let crossing = o.linked.to > 0.5 && !sings && o.pulse >= 0.0
     let pulse = if crossing { whole * o.pulse - n.at.x } else { 0.0 }
+    let head = if !sings { 0.0 } else if solo_wide { MARGIN + (2076.0 - MARGIN) * std.f32.clamp(n.place, 0.0, 1.0) } else { 93.0 + (whole - 93.0) * std.f32.clamp(n.place, 0.0, 1.0) - n.at.x }
     s.begin(0.0, 0.0, n.at.w, n.at.h, there * (0.6 + 0.4 * linked))
     pair(mut s.v, n.at.w, 112.0)
-    one(mut s.v, [n.at.x, node, if wide { 0.0 } else { 1.0 }, o.linked.to, if sings { 1.0 } else { 0.0 }, if sings { 93.0 + (whole - 93.0) * std.f32.clamp(n.place, 0.0, 1.0) - n.at.x } else { 0.0 }, pulse
+    one(mut s.v, [n.at.x, node, if wide { 0.0 } else { 1.0 }, o.linked.to, if sings { 1.0 } else { 0.0 }, head, pulse
         if !crossing { 0.0 } else if o.right { 1.0 } else { -1.0 }, if crossing { std.f32.max(0.0, 1.0 - (pulse - node).abs() / 260.0) } else { 0.0 }, style, o.t, o.kick, o.snap, o.voice, o.loud])
     for q in [o.low, o.high, o.strings[0], o.strings[1], o.strings[2], o.waves, o.claps, Quad { x: h.ink.r, y: h.ink.g, z: h.ink.b, w: 1.0 }, Quad { x: h.accent.r, y: h.accent.g, z: h.accent.b, w: 1.0 }, n.vivid2] { quad(mut s.v, q) }
     one(mut s.v, [n.tint, 0.0, 0.0, 0.0])

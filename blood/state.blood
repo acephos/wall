@@ -80,6 +80,8 @@ fn Wall.music(w: Wall) -> bool { w.main() && w.me.there() && (w.me.playing || (w
 fn Wall.other(w: Wall) -> Option<view Tune> from { w } { if !w.far.linked { return .None }; if w.far.tune is .Some(t) { .Some(t) } else { .None } }
 /// It is shown across both walls.
 fn Wall.duet(w: Wall) -> bool { if w.conf.side { w.far.shown && w.other().is_some() } else { w.music() && w.far.linked && w.far.shown } }
+/// A song on the side wall alone, while the main wall is covered.
+fn Wall.solo_side(w: Wall) -> bool { w.conf.side && !w.far.shown && w.other().is_some() }
 fn Wall.has_words(w: Wall) -> bool { w.verse.lines.len() > 0 && if w.conf.side { if w.other() is .Some(t) { t.synced } else { false } } else { w.verse.song == w.me.key() } }
 fn Wall.solo(w: Wall) -> bool { w.main() && w.music() && !w.duet() && w.has_words() }
 fn Wall.lit(w: Wall) -> bool { if w.conf.side { w.other().is_some() } else { w.music() } }

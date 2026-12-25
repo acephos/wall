@@ -139,3 +139,13 @@ test "what the other wall says" {
     for bad in ["{\"shown\":true", "{\"music\":[}", "{\"music\":{\"lines\":[{]}}", "{\"jobs\":[,,", "{\"a\" 1}", "{\"jobs\":[{\"name\":\"x\\"] { assert told_state(bad) == "" }
     assert told_state("{\"jobs\":[1,{},[],{\"name\":3}],\"busy\":\"x\",\"shown\":1,\"look\":{\"a\":[\"]\"]}}") == "\"shown\":false,\"busy\":0,\"waiting\":0,\"look\":\"\",\"ready\":\"\",\"news\":null,\"music\":null,\"jobs\":[{\"name\":\"\",\"kind\":\"\",\"began\":0,\"expect\":0,\"by\":\"\"},{\"name\":\"\",\"kind\":\"\",\"began\":0,\"expect\":0,\"by\":\"\"}],\"failed\":\"\""
 }
+
+test "side wall takes over when main wall is covered" {
+    let w = Wall { conf: Conf { side: true, name: "acephos", peer_name: "omace" }, home: "", run: "", look: "mercury" }
+    w.far = Far { linked: true, shown: true, tune: .Some(Tune { title: "DNA.", artist: "Kendrick Lamar", playing: true }) }
+    assert w.duet() && w.lit() && !w.solo_side()
+    w.far.shown = false
+    assert !w.duet() && w.lit() && w.solo_side()
+    w.far.tune = .None
+    assert !w.duet() && !w.lit() && !w.solo_side()
+}

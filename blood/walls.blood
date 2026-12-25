@@ -63,7 +63,8 @@ fn Wall.tall(mut w: Wall, mut s: Sheet, at: f64, shared: f64, voice: f32) needs 
     }
     s.fade = rest
     let name = if w.look == "ribbons" { LINE_Y - 185.5 } else { LINE_Y - 69.5 }
-    let working = !w.bonded && !music && s.labor(labors, failed, MARGIN, name, 912.0, 0.0, shared, h)
+    let link_end = if !music || (!solo && w.look != "ribbons") { w.link_status(mut s, MARGIN + 912.0, name, h) } else { MARGIN + 912.0 }
+    let working = !w.bonded && !music && s.labor(labors, failed, MARGIN, name, std.f32.max(200.0, link_end - MARGIN - 40.0), 0.0, shared, h)
     w.named.go(if !w.conf.name.is_empty() && !music && !working { 1.0 } else { 0.0 }, s.now, 280.0)
     s.fade = rest * s.value(w.named)
     s.say(w.conf.name, Type { size: 36.0, face: STRONG }, MARGIN, name - high(36.0) / 2.0, 0, h.ink, 1.0)
@@ -170,53 +171,94 @@ fn Wall.wide(mut w: Wall, mut s: Sheet, at: f64, shared: f64, voice: f32, turn: 
     let rise: f32 = if w.look == "ribbons" { 58.0 } else { 0.0 }
     let duet = w.duet()
     let song = w.lit()
-    let joined = w.far.linked && w.far.shown && w.other().is_none()
+    let solo = w.solo_side()
+    let joined = w.far.linked && w.far.shown && !song
     let d = day_at(at.to_i64())
     s.until(at + 60000.0 - at % 60000.0)
     w.dim.go(if column { 0.04 } else if eyes { if song { 0.14 } else { 0.2 } } else if song { 0.24 } else { 0.5 }, s.now, 260.0)
     let rest = 1.0 - s.value(w.dim)
     s.fade = rest
-    w.bar = Quad { x: 93.0, y: 38.0, z: LINE_Y, w: 3210.0 }
+    w.bar = if solo { Quad { x: 1134.0 + MARGIN, y: 38.0, z: LINE_Y, w: 1134.0 + 2076.0 } } else { Quad { x: 93.0, y: 38.0, z: LINE_Y, w: 3210.0 } }
     w.eerie.there = 0.0
-    // The main wall shows the time for both
-    w.clock.go(if joined || duet { 0.0 } else { 1.0 }, s.now, 280.0)
+    let classic = w.look == "mercury" || w.look == "clockwork"
+    let end = MARGIN + 1992.0
+    // The main wall shows the time for both; when it is covered and no song plays, show it clearly here
+    w.clock.go(if joined || song { 0.0 } else { 1.0 }, s.now, 280.0)
     let a = s.value(w.clock)
+    let clock_wide = 0.0f32
     if a > 0.01 {
         s.fade = rest * a
-        let classic = w.look == "mercury" || w.look == "clockwork"
-        if column { s.time(hours_of(d), clock_type(if classic { 169.6 } else { 148.8 }, w.look), MARGIN - 9.0, line - 180.0, 124.0, 0, h.ink, 1.0) }
+        if column { clock_wide = s.time(hours_of(d), clock_type(if classic { 200.0 } else { 176.0 }, w.look), MARGIN - 10.0, line - 208.0 - rise, 152.0, 0, h.bright, 1.0) }
         else if eyes { w.eerie = Eerie { text: hours_of(d), x: MARGIN, y: line - 416.0, there: rest * a, offx: 1134.0 + MARGIN, offy: w.conf.drop + line - 416.0, homex: 2214.0, homey: w.conf.drop + 440.0 } }
-        else { s.time(hours_of(d), Type { size: 424.0, face: SERIF, apart: -4.0 }, MARGIN - 21.0, line - 416.0, 310.0, 0, h.ink, 1.0) }
+        else { s.time(hours_of(d), Type { size: 424.0, face: SERIF, apart: -4.0 }, MARGIN - 21.0, line - 416.0, 310.0, 0, h.bright, 1.0); () }
+        s.fade = rest
+    }
+    // When the main wall is covered during a song, bring the cover, title, progress, clock, date and weather over here
+    w.alone.go(if solo { 1.0 } else { 0.0 }, s.now, 280.0)
+    let sa = s.value(w.alone)
+    let strip = line - 208.0 - rise
+    w.spot = Spot { x: MARGIN, y: strip, side: 148.0, round: 14.0, there: rest * sa }
+    if sa > 0.01 && w.other() is .Some(t) {
+        s.fade = rest * sa
+        let cw = s.time(hours_of(d), clock_type(if classic { 148.0 } else { 132.0 }, w.look), end, strip - 14.0, 110.0, 2, h.bright, 1.0)
+        let dx = end
+        if !w.news.temp.is_empty() {
+            let warm = s.letters.set(w.news.temp, DATE)
+            let wsign = s.letters.set(w.news.icon, SIGN)
+            let sw = if wsign.w > 0 { (wsign.left + wsign.w).to_f32() / s.unit + 10.0 } else { 0.0 }
+            s.put(warm, dx, strip + 104.0, 2, h.ink, 1.0)
+            s.put(wsign, dx - warm.wide - sw, strip + 104.0 + warm.foot - wsign.foot, 0, h.accent, 1.0)
+            dx -= warm.wide + sw + 24.0
+        }
+        let date_label = s.say("${WEEK[d.weekday.to_u64()][0..3]}, ${d.day} ${YEAR[d.month.to_u64()][0..3]}", DATE, dx, strip + 104.0, 2, h.ink, 0.86)
+        let right_used = std.f32.max(cw, end - (dx - date_label.wide))
+        let tx = MARGIN + 148.0 + 28.0
+        let troom = std.f32.max(300.0, end - right_used - tx - 48.0)
+        let ty = strip + 4.0
+        if !t.title.is_empty() { ty += s.say(t.title, Type { size: 38.0, face: STRONG, apart: -0.4, room: troom, lines: 1 }, tx, ty, 0, h.bright, 1.0).tall + 8.0 }
+        if !t.artist.is_empty() { s.say(t.artist, Type { size: 25.0, face: MEDIUM, room: troom, lines: 1 }, tx, ty, 0, h.ink, 0.74); () }
+        let p = w.place(at)
+        if w.playing() { s.until(at + 1000.0 - p % 1000.0) }
+        let py = strip + 148.0 - high(25.0)
+        let msign = s.letters.set(MUSIC_SIGN, Type { size: 26.0, face: 5 })
+        let msw = (msign.left + msign.w).to_f32() / s.unit
+        s.put(msign, tx, py + high(25.0) / 2.0 - msign.tall / 2.0, 0, h.accent, 1.0)
+        s.say("${count_of(p)} / ${count_of(w.long())}", EVEN, tx + msw + 14.0, py, 0, h.ink, 0.86)
         s.fade = rest
     }
     let lake = w.is_lake()
     let from = s.v.len()
-    let stage = if lake { Boards { x: MARGIN, y: 12.0, w: 1992.0, h: 256.0, soft: true } } else if column { Boards { x: MARGIN, y: 168.0, w: 1992.0, h: 404.0 } } else { Boards { x: MARGIN, y: 56.0, w: 1992.0, h: line - 166.0, middle: eyes } }
-    w.verse.put(mut s, stage, w.place(at), w.long(), w.playing(), voice, duet && w.has_words(), h)
+    let stage = if lake { Boards { x: MARGIN, y: 12.0, w: 1992.0, h: 256.0, soft: true } } else if column { Boards { x: MARGIN, y: 168.0, w: 1992.0, h: 404.0 } } else { Boards { x: MARGIN, y: 56.0, w: 1992.0, h: line - if solo { 310.0 } else { 166.0 }, middle: eyes } }
+    w.verse.put(mut s, stage, w.place(at), w.long(), w.playing(), voice, song && w.has_words(), h)
     // On the lake they are light in the sky, and on the water: its drawing takes them from a picture of their own
     if lake { w.aside = s.v[from..s.v.len()].to_vec(); s.v.truncate(from) }
 
     // Level with the main wall's date
     let middle = line - 96.0 - rise + if rise > 0.0 && duet { 26.0 } else { 0.0 } + 26.5
     let top = middle - high(25.0) / 2.0
-    let end = MARGIN + 1992.0
-    let x = end
-    if duet {
-        let p = w.place(at)
-        if w.playing() { s.until(at + 1000.0 - p % 1000.0) }
-        x -= s.say("${count_of(p)} / ${count_of(w.long())}", EVEN, x, top, 2, h.ink, if w.bonded { 0.86 } else { 0.6 }).wide
-    } else {
-        if w.bonded { x -= s.say("${w.far.ms} ms", EVEN, x, top, 2, h.ink, 0.55).wide + 16.0 }
-        x -= s.say(if w.bonded { "Linked to ${w.conf.peer_name}" } else { "${w.conf.peer_name} is away" }, EVEN, x, top, 2, h.ink, if w.bonded { 0.86 } else { 0.6 }).wide
-    }
-    let sign = s.letters.set(if duet { MUSIC_SIGN } else if w.bonded { LINKED_SIGN } else { APART_SIGN }, Type { size: 30.0, face: 5 })
-    x -= 16.0 + (sign.left + sign.w).to_f32() / s.unit // by its ink: it is wider than the room its font gives it
-    s.put(sign, x, middle - sign.tall / 2.0, 0, if w.bonded { h.accent } else { h.ink }, if w.bonded { 1.0 } else { 0.6 })
-    let from = MARGIN + if column && !joined && !duet { 420.0 } else { 0.0 } // beside the time
-    let working = s.labor(w.labors(), w.failed(), from, middle, 0.0, x - from - 60.0, shared, h)
-    if !duet && !working {
-        if joined { s.say(w.conf.name, Type { size: 36.0, face: STRONG }, from, middle - high(36.0) / 2.0, 0, h.ink, 1.0); () }
-        else { s.say("${WEEK[d.weekday.to_u64()]}, ${d.day} ${YEAR[d.month.to_u64()]}", DATE, from, middle - high(36.0) / 2.0, 0, h.ink, 1.0); () }
+    if 1.0 - sa > 0.01 {
+        s.fade = rest * (1.0 - sa)
+        let x = end
+        if duet {
+            let p = w.place(at)
+            if w.playing() { s.until(at + 1000.0 - p % 1000.0) }
+            x -= s.say("${count_of(p)} / ${count_of(w.long())}", EVEN, x, top, 2, h.ink, if w.bonded { 0.86 } else { 0.6 }).wide
+            let sign = s.letters.set(MUSIC_SIGN, Type { size: 30.0, face: 5 })
+            x -= 16.0 + (sign.left + sign.w).to_f32() / s.unit
+            s.put(sign, x, middle - sign.tall / 2.0, 0, if w.bonded { h.accent } else { h.ink }, if w.bonded { 1.0 } else { 0.6 })
+        } else {
+            x = w.link_status(mut s, end, middle, h)
+        }
+        let left_from = MARGIN + if column && !joined && !song { std.f32.max(clock_wide + 36.0, 420.0) } else { 0.0 } // beside the time
+        let working = s.labor(w.labors(), w.failed(), left_from, middle, 0.0, x - left_from - 60.0, shared, h)
+        if !duet && !working {
+            if joined { s.say(w.conf.name, Type { size: 36.0, face: STRONG }, left_from, middle - high(36.0) / 2.0, 0, h.ink, 1.0); () }
+            else {
+                let dl = s.say("${WEEK[d.weekday.to_u64()]}, ${d.day} ${YEAR[d.month.to_u64()]}", DATE, left_from, middle - high(36.0) / 2.0, 0, h.ink, 1.0)
+                if !w.news.temp.is_empty() && left_from + dl.wide + 260.0 < x { s.sky(w.news, left_from + dl.wide + 28.0, middle - high(36.0) / 2.0, false, 12.0, h) }
+            }
+        }
+        s.fade = rest
     }
 
     // This computer's chats

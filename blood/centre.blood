@@ -54,6 +54,8 @@ fn Wall.centred(mut w: Wall, mut s: Sheet, at: f64, shared: f64, turn: f32) need
     w.named.go(if !w.conf.name.is_empty() && !music { 1.0 } else { 0.0 }, s.now, 280.0)
     s.fade = rest * s.value(w.named)
     s.say(w.conf.name, Type { size: 36.0, face: STRONG }, MARGIN, 662.5 - high(36.0) / 2.0, 0, h.ink, 1.0)
+    w.link_status(mut s, MARGIN + 912.0, 662.5, h)
+    ()
     if a > 0.01 { s.fade = rest * a; w.lower(mut s, 1134.0, 46.0, ms, h) }
 
     // The song under its cover, left out of the dimming, so it stands clear of the cover's light

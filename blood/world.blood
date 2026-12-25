@@ -59,7 +59,7 @@ fn World.step(mut o: World, w: Wall, seen: f64, now: f64) {
     let busy = w.news.total + w.far.busy + w.news.labors.len().to_i64() + if w.far.linked { w.far.labors.len().to_i64() } else { 0 }
     o.energy.go(std.f32.min(1.0, busy.to_f32() / 4.0), now, 1200.0)
     o.alarm.go(if w.alarm() { 1.0 } else { 0.0 }, now, 900.0)
-    o.sung.go(if w.conf.side && w.duet() && w.has_words() { 1.0 } else { 0.0 }, now, 420.0)
+    o.sung.go(if w.conf.side && w.lit() && w.has_words() { 1.0 } else { 0.0 }, now, 420.0)
     let last = if w.far.linked && w.far.news.at > w.mine.at { w.far.news } else { w.mine }
     let since = (seen - last.at) / 1000.0
     o.news = Quad { x: last.x, y: LINE_Y, z: if since < 5.0 { std.f64.max(since, -1.0).to_f32() } else { -1.0 }, w: last.kind.to_f32() }

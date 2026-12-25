@@ -176,3 +176,17 @@ fn Sheet.labor(mut s: Sheet, all: Vec<Labor>, failed: str, x: f32, middle: f32, 
     if b.w > 0 { s.put(b, x + name.wide + a.wide + 52.0, y + name.foot - b.foot, 0, h.ink, 0.62) }
     true
 }
+
+/// The other computer's link, right-aligned to `end` on the line `middle`: icon, words, and round-trip time.
+/// Gives the left edge it took, so what sits on the left stays clear of it.
+fn Wall.link_status(w: Wall, mut s: Sheet, end: f32, middle: f32, h: Hues) -> f32 needs { G, P } {
+    if w.conf.peer_name.is_empty() { return end }
+    let top = middle - high(25.0) / 2.0
+    let x = end
+    if w.bonded { x -= s.say("${w.far.ms} ms", EVEN, x, top, 2, h.ink, 0.55).wide + 16.0 }
+    x -= s.say(if w.bonded { "Linked to ${w.conf.peer_name}" } else { "${w.conf.peer_name} is away" }, EVEN, x, top, 2, h.ink, if w.bonded { 0.86 } else { 0.6 }).wide
+    let sign = s.letters.set(if w.bonded { LINKED_SIGN } else { APART_SIGN }, Type { size: 30.0, face: 5 })
+    x -= 16.0 + (sign.left + sign.w).to_f32() / s.unit
+    s.put(sign, x, middle - sign.tall / 2.0, 0, if w.bonded { h.accent } else { h.ink }, if w.bonded { 1.0 } else { 0.6 })
+    x
+}
