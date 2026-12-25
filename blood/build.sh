@@ -17,7 +17,14 @@ rm -rf $to
 mkdir -p ../bin $to/w
 ln ./*.blood $to/w/
 rm $to/w/{package,tests}.blood
-cp -r .blood/pkgs/"$(sed -n 's/.*hash: "blake3:\(.*\)"/\1/p' package.lock)" $to/i
+hash=$(sed -n 's/.*hash: "blake3:\(.*\)"/\1/p' package.lock)
+cache=${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}
+if [ -d "$cache/v1/pkgs/$hash" ]; then
+  pkg="$cache/v1/pkgs/$hash"
+else
+  pkg=".blood/pkgs/$hash"
+fi
+cp -r "$pkg" $to/i
 find $to/i -name '*_tests.blood' -delete
 sed -i 's/^ *test_.*//' $to/i/package.blood
 sed -i -E '/fn decode_raster_verified/,/^}/s/\.(Bmp|Qoi|Gif) => .*/.\1 => fail Error.Unsupported,/; /fn decode_raster_verified/,/^}/s/\.Ppm \{.*/.Ppm { .. } => fail Error.Unsupported,/' $to/i/decode.blood
