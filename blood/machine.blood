@@ -66,7 +66,7 @@ fn Machine.find_sensors(mut m: Machine) needs { C } {
         if chip == "applesmc" {
             for n in names(dir) {
                 if n.starts_with("temp") && n.ends_with("_label") && file("$dir/$n") == "TCGC" {
-                    m.apple = Gauge.open("$dir/${n.replace("_label", "_input")}")
+                    m.apple = Gauge.open("$dir/${with(n, "_label", "_input")}")
                     break
                 }
             }
@@ -76,7 +76,7 @@ fn Machine.find_sensors(mut m: Machine) needs { C } {
         if n.starts_with("BAT") && m.battery.fd < 0 { m.battery = Gauge.open("/sys/class/power_supply/$n/capacity") }
     }
     for n in names("/sys/class/drm") {
-        if !n.starts_with("card") || n.contains("-") { continue }
+        if !n.starts_with("card") || has(n, "-") { continue }
         let dir = "/sys/class/drm/$n/device"
         if is_there("$dir/gpu_busy_percent") {
             let a = Amd { busy: Gauge.open("$dir/gpu_busy_percent"), temp: Gauge {}, built_in: true }
@@ -98,7 +98,7 @@ fn Machine.find_disks(mut m: Machine) needs { C } {
         if !is_there("/sys/block/$n/device") { continue }
         let size = counted("/sys/block/$n/size") * 512
         if size == 0 { continue }
-        let kind = if real("/sys/block/$n").contains("/usb") { "usb" } else if counted("/sys/block/$n/queue/rotational") != 0 { "hdd" } else { "ssd" }
+        let kind = if has(real("/sys/block/$n"), "/usb") { "usb" } else if counted("/sys/block/$n/queue/rotational") != 0 { "hdd" } else { "ssd" }
         let d = Disk { name: n.clone(), kind, size, busy: Gauge.open("/sys/block/$n/stat") }
         for o in old { if o.name == n { d.was = o.was } }
         m.disks.push(d)
@@ -106,8 +106,8 @@ fn Machine.find_disks(mut m: Machine) needs { C } {
     for o in old { o.busy.shut() }
     let seen: Vec<str> = []
     let parts: Vec<str> = []
-    for line in file("/proc/mounts").lines() {
-        let w = line.split(" ")
+    for line in cut_at(file("/proc/mounts"), "\n") {
+        let w = cut_at(line, " ")
         if w.len() < 3 || !w[0].starts_with("/dev/") || w[2] == "squashfs" || seen.contains(w[0]) { continue }
         seen.push(w[0].clone())
         let part = base(real(w[0]))
@@ -118,7 +118,7 @@ fn Machine.find_disks(mut m: Machine) needs { C } {
             part = under[0].clone()
         }
         let disk = m.disk_of(part)
-        if disk is .Some(i) { m.places.push(Mount { path: w[1].replace("\\040", " "), disk: i, root: w[1] == "/", boot: w[1] == "/boot" }) }
+        if disk is .Some(i) { m.places.push(Mount { path: with(w[1], "\\040", " "), disk: i, root: w[1] == "/", boot: w[1] == "/boot" }) }
     }
     // What lies beside Linux, such as Windows, is measured by a small service of ours at the start
     for part in json(file("/run/disk-space.json")).all {
@@ -296,7 +296,7 @@ fn Machine.write_gpus(mut m: Machine, mut out: std.bytes.Bytes) needs { C } {
 }
 /// What the card's own program said, for the next look.
 fn Machine.heard_card(mut m: Machine) needs { C } {
-    if m.card.hear() is .Some(s) { let w = s.replace(",", " "); let at: u64 = 0; let busy = whole(w, mut at) ?? -1; m.said = [busy, whole(w, mut at) ?? -1] }
+    if m.card.hear() is .Some(s) { let w = with(s, ",", " "); let at: u64 = 0; let busy = whole(w, mut at) ?? -1; m.said = [busy, whole(w, mut at) ?? -1] }
 }
 
 /// Load in percent and degrees of the NVIDIA card, told by duo-card.service of duo.

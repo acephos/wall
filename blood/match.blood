@@ -64,19 +64,19 @@ fn base_title(s: str) -> str {
 fn version(s: str) -> str {
     let out = ""
     let is = " ${norm(s)} "
-    for w in ["live", "remix", "acoustic", "instrumental", "karaoke", "sped", "slowed", "reverb"] { if is.contains(" $w ") { out.push(w); out.push(" ") } }
+    for w in ["live", "remix", "acoustic", "instrumental", "karaoke", "sped", "slowed", "reverb"] { if has(is, " $w ") { out.push(w); out.push(" ") } }
     out
 }
 
 /// The artists of a line such as "A, B & C feat. D", in order.
 fn artists(s: str) -> Vec<str> {
     let t = s.clone()
-    for c in [",", "&", "/"] { t = t.replace(c, "|") }
+    for c in [",", "&", "/"] { t = with(t, c, "|") }
     let out: Vec<str> = []
-    for part in t.split("|") {
+    for part in cut_at(t, "|") {
         let one = ""
         let words = norm(part)
-        for w in words.split(" ") {
+        for w in cut_at(words, " ") {
             if w == "feat" || w == "ft" || w == "x" { if one.len() > 1 && !out.contains(one) { out.push(one.clone()) }; one = ""; continue }
             if !one.is_empty() { one.push(" ") }
             one.push(w)
@@ -95,10 +95,10 @@ struct Wish { title: str, artist: str, album: str, long: i64, video: str } // lo
 fn Wish.gap(w: Wish, title: str, artist: str, long: i64) -> Option<i64> {
     let (ours, theirs) = (base_title(w.title), base_title(title))
     if ours.is_empty() || theirs.is_empty() || version(w.title) != version(title) { return .None }
-    if ours != theirs && !(ours.len() >= 4 && (theirs.contains(ours) || ours.contains(theirs))) { return .None }
+    if ours != theirs && !(ours.len() >= 4 && (has(theirs, ours) || has(ours, theirs))) { return .None }
     let (a, b) = (artists(w.artist), artists(artist))
     let same = a.is_empty() || b.is_empty()
-    for x in a { for y in b { if x.contains(y) || y.contains(x) { same = true } } }
+    for x in a { for y in b { if has(x, y) || has(y, x) { same = true } } }
     if !same { return .None }
     let off = if w.long > 0 && long > 0 { if long > w.long { long - w.long } else { w.long - long } } else { 0 }
     if off > 18000 { return .None }

@@ -149,7 +149,7 @@ fn Wall.hear_player(mut w: Wall, p: Player, now: f64) {
 fn Wall.tell_began(mut w: Wall) { if (w.began - w.told_far).abs() > 120.0 { w.told_far = std.f64.round(w.began) } }
 
 /// A cover as the player gives it, not a frame of the video.
-fn square(url: str) -> bool { url.starts_with("https://") && !url.contains("i.ytimg.com") && !url.contains("ytimg.com/vi") }
+fn square(url: str) -> bool { url.starts_with("https://") && !has(url, "i.ytimg.com") && !has(url, "ytimg.com/vi") }
 fn Wall.pick(mut w: Wall, now: f64) {
     if !w.music() { return }
     w.forget = 0.0

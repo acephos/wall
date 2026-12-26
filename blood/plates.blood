@@ -6,11 +6,13 @@ fn plates(to: str, all: [str]) -> i32 needs { C } {
     for i in 0..all.len() {
         let mark = all[i].rfind("@") ?? all[i].len()
         let path = all[i][0..mark].clone()
-        let (w, h) = if mark < all[i].len() { let s = all[i][mark + 1..all[i].len()]; let x = s.find("x") ?? 0; (std.num.parse_u32(s[0..x]) ?? 0, std.num.parse_u32(s[x + 1..s.len()]) ?? 0) } else { (0u32, 0u32) }
+        let (w, h) = if mark < all[i].len() { let s = all[i][mark + 1..all[i].len()]; let x = seek(s, 0, s.len(), "x") ?? 0; (points_of(s[0..x]), points_of(s[x + 1..s.len()])) } else { (0u32, 0u32) }
         if plate(path, w, h, "$to.$i") { say("plate $i") } else { warn("wall: ${path} can't be read"); say("none $i") }
     }
     0
 }
+
+fn points_of(s: str) -> u32 { let at: u64 = 0; let n = whole(s, mut at) ?? 0; if n > 100000 { 0 } else { n.to_u32() } }
 
 fn plate(path: str, w: u32, h: u32, to: str) -> bool needs { C } {
     let p = try { image_in(bytes_in(path))? } catch { _ => return false }

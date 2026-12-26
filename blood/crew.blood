@@ -116,7 +116,7 @@ fn Hypr.next(mut h: Hypr) -> (bool, bool) needs { C } {
         if end >= h.got.len() { break }
         let line = std.text.from_utf8_lossy(h.got.view_of()[from..end])
         from = end + 1
-        let what = line.split(">>")[0].clone()
+        let what = cut_at(line, ">>")[0].clone()
         for w in ["workspace", "focusedmon", "openwindow", "closewindow", "movewindow", "activespecial", "monitoradded", "monitorremoved", "moveworkspace"] { if what == w { moved = true } }
         if what == "openlayer" && !line.ends_with(">>acephos-wall") { raised = true }
     }

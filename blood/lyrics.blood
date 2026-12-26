@@ -135,7 +135,7 @@ fn first_list(v: Val, name: str) -> Option<Val> {
 
 /// Where a song is kept: by its words in small letters, its artists, and its length to five seconds.
 fn Wish.place(w: Wish) -> str {
-    let s = "${base_title(w.title)}|${std.text.join(artists(w.artist), ",")}|${(w.long + 2500) / 5000}"
+    let s = "${base_title(w.title)}|${strung(artists(w.artist), ",")}|${(w.long + 2500) / 5000}"
     let b: [u8] = s
     let (one, two) = (0xCBF29CE484222325u64, 0x9E3779B97F4A7C15u64)
     for i in 0..b.len() { one = mixed(one, b[i]); two = mixed(two, b[i]) }
@@ -224,7 +224,7 @@ fn lyrics(all: [str], home: str) -> i32 needs { C } {
     let dir = "$home/.cache/acephos-wall-lyrics"
     let place = w.place()
     if slurp("$dir/$place.json") is .Some(old) {
-        let cut = std.text.find_sub_in(old, 0, old.len(), "\n") ?? 0
+        let cut = seek(old, 0, old.len(), "\n") ?? 0
         let line = old[cut..old.len()].trim()
         let age = now() - written("$dir/$place.json")
         // Words without times, found for another video, are looked up again

@@ -184,7 +184,7 @@ fn Reader.value(mut r: Reader, kind: str, deep: u64) -> Val {
         }
         return Val { kind: 'm', all: out }
     }
-    if of == 'y' { let t = std.text.from_utf8_lossy(r.b[r.at..end]); r.at = end; return text_val(t.replace("\0", "")) } // a path as bytes
+    if of == 'y' { let t = std.text.from_utf8_lossy(r.b[r.at..end]); r.at = end; return text_val(with(t, "\0", "")) } // a path as bytes
     let inner = std.text.from_utf8_slice(s[1..s.len()]) ?? ""
     let out: Vec<Val> = []
     while r.at < end && !r.bad { out.push(r.value(inner, deep + 1)) }

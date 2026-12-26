@@ -11,7 +11,7 @@ fn rank(kind: str) -> i64 {
 /// Running, and not merely waiting to be cleared away.
 fn alive(pid: i64) -> bool needs { C } {
     let stat = file("/proc/$pid/stat")
-    !stat.is_empty() && !stat.contains(") Z ")
+    !stat.is_empty() && !has(stat, ") Z ")
 }
 
 fn sooner(mut next: i64, at: i64) { if next == 0 || at < next { next = at } }

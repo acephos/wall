@@ -187,3 +187,11 @@ test "eight sines and powers at once are the same to the last bit" {
     }
     for x in [0.0f32, 0.0000001, -0.0002, 0.0002441, 1.5707964, 3.1415927, -87.4, -0.3465736] { assert sines(std.simd.f32x8.splat(x)).to_array()[2] == x.sin(); assert powers(std.simd.f32x8.splat(-x.abs())).to_array()[2] == std.f32.exp(-x.abs()) }
 }
+
+test "the small words" {
+    assert hex("41") == .Some(65) && hex("fffD") == .Some(65533) && hex("00000000041") == .Some(65)
+    assert hex("") is .None && hex("4g") is .None && hex("1ffffffff") is .None
+    assert cut_at("a,,b", ",") == ["a", "", "b"] && cut_at("", ",") == [""] && cut_at("x", ",") == ["x"]
+    assert with("a and b and c", " and ", ", ") == "a, b, c" && with("12:30", ":", ".") == "12.30"
+    assert has("abc", "bc") && has("abc", "") && !has("abc", "cd") && !has("a", "ab")
+}

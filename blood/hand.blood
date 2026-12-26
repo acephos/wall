@@ -39,7 +39,7 @@ fn by_hand(home: str, all: Vec<str>) -> i32 needs { C } {
     let note = "$home/.local/state/omace/wall-note"
     if what == "say" {
         make_dirs(above(note))
-        return if replace(note, "${std.text.join(all[1..all.len()].to_vec(), " ")}\n") { 0 } else { warn("wall: the note can't be written"); 1 }
+        return if replace(note, "${strung(all[1..all.len()].to_vec(), " ")}\n") { 0 } else { warn("wall: the note can't be written"); 1 }
     }
     if what == "clear" { removed(note); return 0 }
     if what == "look" && is_look(more) && more != "arcade" { return change(home, "look", "\"$more\"") }

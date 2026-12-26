@@ -110,7 +110,7 @@ fn news_of(line: str) -> Option<News> needs { C } {
         }
         let fans: Vec<str> = []
         for f in m.items("fans") { fans.push(plainly(f.n, 0)) }
-        if !fans.is_empty() { n.fans = std.text.join(fans, "  ") }
+        if !fans.is_empty() { n.fans = strung(fans, "  ") }
         if fans.len() > 1 { n.fan = "Fans" }
         n.battery = m.whole("battery", -1)
         if !m.word("uptime").is_empty() { n.up = m.word("uptime") }
@@ -130,8 +130,8 @@ fn news_of(line: str) -> Option<News> needs { C } {
     for p in v.items("plans") { for q in p.items("pools") {
         if n.plans.len() >= 6 { break }
         let parts: Vec<Share> = []
-        for x in q.items("parts") { parts.push(Share { kind: if x.word("name").is_empty() { named_part(x.word("kind")) } else { x.word("name").replace(" and ", ", ") }, left: x.whole("left", 0), until: moment_of(x.word("until")) }) }
-        n.plans.push(Plan { name: p.word("name"), of: q.word("name").replace(" and ", ", "), old: p.yes("old"), parts })
+        for x in q.items("parts") { parts.push(Share { kind: if x.word("name").is_empty() { named_part(x.word("kind")) } else { with(x.word("name"), " and ", ", ") }, left: x.whole("left", 0), until: moment_of(x.word("until")) }) }
+        n.plans.push(Plan { name: p.word("name"), of: with(q.word("name"), " and ", ", "), old: p.yes("old"), parts })
     } }
     .Some(n)
 }

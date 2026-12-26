@@ -34,9 +34,9 @@ fn Asked.hear(mut a: Asked) -> Option<str> needs { C } {
 }
 
 fn weather(said: str) -> str {
-    let halves = said.split("\u{1e}")
+    let halves = cut_at(said, "\u{1e}")
     if halves.len() < 2 { return "{}" }
-    let parts = halves[0].split("·")
+    let parts = cut_at(halves[0], "·")
     for p in parts {
         let t = p.trim()
         if !t.starts_with("Temp") { continue }
@@ -145,7 +145,7 @@ fn note(path: str) -> str needs { C } {
 }
 
 fn linked() -> bool needs { C } {
-    for n in unsorted("/sys/class/bluetooth") { if n.contains(":") { return true } }
+    for n in unsorted("/sys/class/bluetooth") { if has(n, ":") { return true } }
     false
 }
 

@@ -9,7 +9,7 @@ struct Start { words: Vec<str>, env: Vec<str> = [], from: i32 = -1, to: i32 = -1
 /// Everything in our own environment, as NAME=VALUE.
 fn surroundings() -> Vec<str> needs { C } {
     let out: Vec<str> = []
-    for w in (slurp("/proc/self/environ") ?? "").split("\0") { if !w.is_empty() { out.push(w.clone()) } }
+    for w in cut_at(slurp("/proc/self/environ") ?? "", "\0") { if !w.is_empty() { out.push(w.clone()) } }
     out
 }
 

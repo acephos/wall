@@ -22,7 +22,7 @@ fn pool(id: str, label: str) -> str {
         if !low.ends_with(w) { continue }
         let rest = label[0..label.len() - w.len()].trim()
         if !rest.is_empty() { return rest.clone() }
-        let cut = std.text.find(id, "-") ?? 0
+        let cut = seek(id, 0, id.len(), "-") ?? 0
         if cut == 0 || !(id.ends_with("-5h") || id.ends_with("-weekly") || id.ends_with("-monthly")) { return "" }
         let first = id.byte(0)
         let o = std.bytes.Bytes.with_capacity(cut)
@@ -77,7 +77,7 @@ fn plan(told: str, old: bool) -> Option<str> {
     let c = json(told)
     if !c.yes("enabled") { return .None }
     let .Some(who) = thing(c, "auth") else { return .None }
-    if who.word("status") != "authenticated" || lower("${who.word("type")} ${who.word("label")}").contains("free") { return .None }
+    if who.word("status") != "authenticated" || has(lower("${who.word("type")} ${who.word("label")}"), "free") { return .None }
     let .Some(limits) = thing(c, "usageLimits") else { return .None }
     let all: Vec<Part> = []
     for w in limits.items("windows") {

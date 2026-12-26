@@ -59,7 +59,7 @@ fn Verse.spoken(v: Verse, i: u64) -> Vec<Uttered> {
     let l = v.lines[i]
     let b: [u8] = l.text
     let all = std.num.max(1, letters(l.text)).to_f64()
-    let spaced = l.text.contains(" ") || letters(l.text) < 13
+    let spaced = has(l.text, " ") || letters(l.text) < 13
     let span = v.till(i) - l.at.to_f64()
     let out: Vec<Uttered> = []
     let (at, n): (u64, u64) = (0, 0) // in bytes, and in letters

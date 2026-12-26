@@ -89,7 +89,7 @@ fn unescaped_path(s: str) -> str {
     let b: [u8] = s
     let o = std.bytes.Bytes.new()
     let i: u64 = 0
-    while i < b.len() { if b[i] == '%' && i + 2 < b.len() { o.push_byte((std.num.parse_u64_radix(s[i + 1..i + 3], 16) ?? 63).to_u8()); i += 3 } else { o.push_byte(b[i]); i += 1 } }
+    while i < b.len() { if b[i] == '%' && i + 2 < b.len() { o.push_byte((hex(s[i + 1..i + 3]) ?? 63).to_u8()); i += 3 } else { o.push_byte(b[i]); i += 1 } }
     std.text.from_utf8_lossy(o)
 }
 fn bytes_in(path: str) -> Vec<u8> needs { C } {

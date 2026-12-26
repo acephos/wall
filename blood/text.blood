@@ -81,14 +81,44 @@ fn below(path: str, top: str) -> str { if path == top { "." } else if path.start
 
 fn begun(s: str, n: u64) -> str { if s.len() <= n { s.clone() } else { s[0..s.floor_char_boundary(n)].clone() } }
 
+/// Where `what` stands in `s`, between `at` and `end`.
+fn seek(s: str, at: u64, end: u64, what: str) -> Option<u64> {
+    let b: [u8] = s
+    let w: [u8] = what
+    let i = at
+    while i + w.len() <= end {
+        if w.is_empty() || (b[i] == w[0] && b[i..i + w.len()] == w) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+fn has(s: str, what: str) -> bool { seek(s, 0, s.len(), what) is .Some }
+/// The parts of `s` between each `by`.
+fn cut_at(s: str, by: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while seek(s, at, s.len(), by) is .Some(i) { out.push(s[at..i].clone()); at = i + by.len() }
+    out.push(s[at..s.len()].clone())
+    out
+}
+fn strung(all: [str], by: str) -> str { let o = std.bytes.Bytes.new(); for i in 0..all.len() { if i > 0 { o.push_str(by) }; o.push_str(all[i]) }; done(o) }
+fn with(s: str, old: str, new: str) -> str { strung(cut_at(s, old), new) }
+/// The number that digits of sixteen kinds stand for, unless it is too large.
+fn hex(s: str) -> Option<u32> {
+    if s.is_empty() { return .None }
+    let n: u32 = 0
+    for i in 0..s.len() { if n >> 28 != 0 { return .None }; let c = s.byte(i) | 32; if c >= '0' && c <= '9' && s.byte(i) != c - 32 { n = n << 4 | (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { n = n << 4 | (c - 'a').to_u32() + 10 } else { return .None } }
+    .Some(n)
+}
+
 /// Whether `name` fits `pattern`, where * stands for anything and | parts one from the next.
 fn fits(name: str, pattern: str) -> bool {
-    for p in pattern.split("|") { if fits_one(name, p) { return true } }
+    for p in cut_at(pattern, "|") { if fits_one(name, p) { return true } }
     false
 }
 
 fn fits_one(name: str, pattern: str) -> bool {
-    let parts = pattern.split("*")
+    let parts = cut_at(pattern, "*")
     if parts.len() == 1 { return name == pattern }
     let first = parts[0]
     let last = parts[parts.len() - 1]
@@ -96,7 +126,7 @@ fn fits_one(name: str, pattern: str) -> bool {
     let at = first.len()
     for i in 1..parts.len() - 1 {
         if parts[i].is_empty() { continue }
-        let .Some(found) = std.text.find_sub_in(name, at, name.len() - last.len(), parts[i]) else { return false }
+        let .Some(found) = seek(name, at, name.len() - last.len(), parts[i]) else { return false }
         at = found + parts[i].len()
     }
     true
@@ -104,15 +134,15 @@ fn fits_one(name: str, pattern: str) -> bool {
 
 /// What stands between two marks, "" if they aren't there.
 fn between(s: str, from: str, to: str) -> str {
-    let .Some(i) = std.text.find_sub_in(s, 0, s.len(), from) else { return "" }
+    let .Some(i) = seek(s, 0, s.len(), from) else { return "" }
     let start = i + from.len()
-    let end = if to.is_empty() { s.len() } else { std.text.find_sub_in(s, start, s.len(), to) ?? s.len() }
+    let end = if to.is_empty() { s.len() } else { seek(s, start, s.len(), to) ?? s.len() }
     s[start..end].clone()
 }
 
 /// The value of a line `NAME:   123 kB`, as in /proc/meminfo.
 fn named(s: str, name: str) -> Option<i64> {
-    let .Some(i) = std.text.find_sub_in(s, 0, s.len(), name) else { return .None }
+    let .Some(i) = seek(s, 0, s.len(), name) else { return .None }
     let at = i + name.len()
     signed(s, mut at)
 }

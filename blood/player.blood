@@ -25,7 +25,7 @@ fn track_of(bus: str, all: Val) -> Track needs { C } {
         t.title = cut_to(m.word("xesam:title"), 300, false)
         let by: Vec<str> = []
         for a in m.items("xesam:artist") { by.push(cut_to(a.s, 200, false)) }
-        t.artist = if by.is_empty() { cut_to(m.word("xesam:artist"), 200, false) } else { std.text.join(by, ", ") }
+        t.artist = if by.is_empty() { cut_to(m.word("xesam:artist"), 200, false) } else { strung(by, ", ") }
         let o = std.bytes.Bytes.new()
         o.push_byte('{')
         text(mut o, "album", cut_to(m.word("xesam:album"), 200, false))
@@ -53,8 +53,8 @@ fn Track.line(t: Track) -> str {
 }
 
 fn player_rank(bus: str) -> i64 {
-    let b = std.text.ascii_lower_str(bus)
-    if b.contains("apportd_music") { 2 } else if b.contains("refryt") { 1 } else { 0 }
+    let b = lower(bus)
+    if has(b, "apportd_music") { 2 } else if has(b, "refryt") { 1 } else { 0 }
 }
 fn is_own_player(bus: str) -> bool { player_rank(bus) > 0 }
 

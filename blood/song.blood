@@ -10,7 +10,7 @@ struct Song { synced: bool, source: str, lines: Vec<Line>, cover: str = "", none
 
 /// One space between words, and not too long.
 fn tidy(s: str) -> str {
-    let out = std.text.join(s.split_whitespace(), " ")
+    let out = strung(s.split_whitespace(), " ")
     if letters(out) <= MAX_LETTERS { return out }
     let b: [u8] = out
     let (i, n): (u64, u64) = (0, 0)
@@ -29,7 +29,7 @@ fn finished(move lines: Vec<Line>, synced: bool, source: str) -> Option<Song> {
 /// "[01:23.45] words", with one or more times in front.
 fn from_lrc(all: str, source: str) -> Option<Song> {
     let lines: Vec<Line> = []
-    for part in all.split("\n") {
+    for part in cut_at(all, "\n") {
         let raw = part.clone()
         let b: [u8] = raw
         let times: Vec<i64> = []
@@ -46,7 +46,7 @@ fn from_lrc(all: str, source: str) -> Option<Song> {
             while at < b.len() && (is_digit(b[at]) || b[at] == '.' || b[at] == ':') { at += 1 }
             if at >= b.len() || b[at] != ']' || at == start { continue }
             let piece = std.text.from_utf8_lossy(b[start..at])
-            let secs = piece.replace(":", ".")
+            let secs = with(piece, ":", ".")
             times.push(min * 60000 + milli(secs))
             i = at + 1
             from = i
@@ -61,7 +61,7 @@ fn from_lrc(all: str, source: str) -> Option<Song> {
 
 fn from_plain(all: str, source: str) -> Option<Song> {
     let lines: Vec<Line> = []
-    for raw in all.split("\n") { let words = tidy(raw); if !words.is_empty() && lines.len() < MAX_LINES { lines.push(Line { text: words }) } }
+    for raw in cut_at(all, "\n") { let words = tidy(raw); if !words.is_empty() && lines.len() < MAX_LINES { lines.push(Line { text: words }) } }
     finished(lines, false, source)
 }
 
@@ -78,7 +78,7 @@ fn Node.whole_text(n: Node) -> str { let o = std.bytes.Bytes.new(); n.words(mut 
 fn plain_name(b: [u8]) -> str {
     let from: u64 = 0
     for i in 0..b.len() { if b[i] == ':' { from = i + 1 } }
-    std.text.ascii_lower_str(std.text.from_utf8_lossy(b[from..b.len()]))
+    lower(std.text.from_utf8_lossy(b[from..b.len()]))
 }
 
 /// Text with &amp; and its like put right.
@@ -91,7 +91,7 @@ fn unescaped(b: [u8]) -> str {
         while end < b.len() && b[end] != ';' && end - i < 12 { end += 1 }
         let name = std.text.from_utf8_lossy(b[i + 1..end])
         if name == "amp" { out.push_byte('&') } else if name == "lt" { out.push_byte('<') } else if name == "gt" { out.push_byte('>') } else if name == "quot" { out.push_byte('"') } else if name == "apos" { out.push_byte('\'') }
-        else if name.starts_with("#x") { push_letter(mut out, (std.num.parse_u64_radix(name[2..name.len()], 16) ?? 0xFFFD).to_u32()) }
+        else if name.starts_with("#x") { push_letter(mut out, hex(name[2..name.len()]) ?? 0xFFFD) }
         else if name.starts_with("#") { push_letter(mut out, whole_of(name[1..name.len()]).to_u32()) }
         else { out.push_byte('&'); i += 1; continue }
         i = end + 1
@@ -151,7 +151,7 @@ fn moment(s: str) -> i64 {
     if b.len() == 0 || !is_digit(b[0]) { return -1 }
     if t.ends_with("ms") { return whole_of(t) }
     let sum: i64 = 0
-    for part in t.split(":") { sum = sum * 60 + milli(part) }
+    for part in cut_at(t, ":") { sum = sum * 60 + milli(part) }
     sum
 }
 
@@ -166,7 +166,7 @@ fn Node.beats(n: Node, mut so_far: std.bytes.Bytes, mut out: Vec<(i64, i64)>) {
         for y in x.all { if !y.name.is_empty() { leaf = false } }
         if at >= 0 && leaf {
             let before = so_far.to_str() ?? ""
-            let place = letters(std.text.join(before.split_whitespace(), " ")).to_i64()
+            let place = letters(strung(before.split_whitespace(), " ")).to_i64()
             out.push((at, place + if place > 0 && before.ends_with(" ") { 1 } else { 0 }))
         }
         x.beats(mut so_far, mut out)
@@ -177,7 +177,7 @@ fn from_ttml(xml: str, source: str) -> Option<Song> {
     let p = Page { b: xml }
     let top = Node { all: p.inside(0) }
     let synced = true
-    for n in top.all { if n.name == "tt" && std.text.ascii_lower_str(n.mark("timing")) == "none" { synced = false } }
+    for n in top.all { if n.name == "tt" && lower(n.mark("timing")) == "none" { synced = false } }
     let latin: Vec<(str, str)> = [] // lines in Latin letters by their key
     let found: Vec<Node> = []
     top.each("transliteration", mut found)
