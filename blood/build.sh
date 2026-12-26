@@ -17,7 +17,7 @@ ln ./*.blood $to/w/
 rm $to/w/{package,tests}.blood
 cp package.blood $to/w/
 cd $to/w
-"$blood" build wall.main --release --opt s --strip-blame -o ../../bin/wall.new
+"$blood" build wall.main --release --opt z --strip-blame -o ../../bin/wall.new
 sed -i 's/name: "wall"/name: "screen"/; s/entry: "wall.main"/entry: "show.main"/; s/linux: Link { }/linux: Link { libs: ["EGL", "GLESv2", "gbm", "pangocairo-1.0", "pango-1.0", "cairo"] }/' package.blood
 cat > show.blood <<'E2'
 namespace show

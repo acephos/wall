@@ -163,12 +163,25 @@ fn lossless(b: [u8], mut s: Bits, w: u32, h: u32, whole: bool) -> Vec<u32> fails
     while i < all {
         if bits > 0 && (fresh || x & square == 0) { set = which[(y >> bits) * across.to_u64() + (x >> bits)].to_u64() * 5; fresh = false }
         t.fill(b)
-        let g = books[set].next(mut t)
+        // `Codes.next`, written out: this is where the time goes
+        let g = books[set].quick[t.hold & 511].to_u32()
+        if g & 15 == 15 { g = books[set].rare(t.hold) }
+        t.hold = t.hold >> (g & 15)
+        t.have -= g & 15
+        g >>= 4
         if g < 256 {
-            let r = books[set + 1].next(mut t)
-            if t.have < 30 { t.fill(b) }
-            let c = books[set + 2].next(mut t)
-            p[i] = books[set + 3].next(mut t) << 24 | r << 16 | g << 8 | c
+            // Red, blue and how clear it is
+            let v = g << 8
+            for k in 1..4u64 {
+                let e = books[set + k].quick[t.hold & 511].to_u32()
+                if e & 15 == 15 { e = books[set + k].rare(t.hold) }
+                t.hold = t.hold >> (e & 15)
+                t.have -= e & 15
+                e >>= 4
+                v |= e << (0x18001000u32 >> k.to_u32() * 8 & 31)
+                if t.have < 30 { t.fill(b) }
+            }
+            p[i] = v
         } else if g < 280 {
             let n = far(mut t, g - 256)
             let d = books[set + 4].next(mut t)

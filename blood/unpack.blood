@@ -136,14 +136,23 @@ fn run(b: [u8], mut from: Bits, words: view Codes, ways: view Codes, far: u64, m
     let (s, o) = (from, to)
     while true {
         if s.have < 15 { s.fill(b) }
-        let c = words.next(mut s)
+        // `Codes.next`, written out: this is where the time goes
+        let c = words.quick[s.hold & 511].to_u32()
+        if c & 15 == 15 { c = words.rare(s.hold) }
+        s.hold = s.hold >> (c & 15)
+        s.have -= c & 15
+        c >>= 4
         if c < 256 { if o >= out.len() { return false }; out[o] = c.to_u8(); o += 1; continue }
         c -= 256
         if c == 0 { from = s; to = o; return true }
         if c > 29 || s.at > b.len() + 8 { return false }
         s.fill(b)
         let n = if c < 9 { (c + 2).to_u64() } else if c == 29 { 258 } else { let x = (c - 1 >> 2) - 1; 3 + ((4 + (c - 1 & 3)) << x).to_u64() + s.take(x) }
-        let w = ways.next(mut s)
+        let w = ways.quick[s.hold & 511].to_u32()
+        if w & 15 == 15 { w = ways.rare(s.hold) }
+        s.hold = s.hold >> (w & 15)
+        s.have -= w & 15
+        w >>= 4
         if w > 29 { return false }
         let back = if w < 4 { (w + 1).to_u64() } else { let x = (w >> 1) - 1; 1 + ((2 + (w & 1)) << x).to_u64() + s.take(x) }
         if back > o || back > far || n > out.len() - o { return false }
