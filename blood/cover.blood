@@ -18,12 +18,12 @@ fn cover(address: str, to: str) -> i32 needs { C } {
         if ended(t.pid) != 0 { warn("wall: the cover did not come"); return 1 }
         std.bytes.Bytes.into_vec(move all)
     } else if address.starts_with("file:///") { bytes_in(unescaped_path(address[7..address.len()])) } else { return 1 }
-    let picture = try { image.decode(said, image.Caps.default())? } catch { _ => { warn("wall: the cover can't be read"); return 1 } }
+    let picture = try { image_in(said)? } catch { _ => { warn("wall: the cover can't be read"); return 1 } }
     let (w, h) = (picture.w, picture.h)
     if w == 0 || h == 0 { return 1 }
     let most = std.num.max(w, h)
     let (a, b) = if most > COVER * 5 / 4 { (std.num.max(1, w * COVER / most).to_u64(), std.num.max(1, h * COVER / most).to_u64()) } else { (w.to_u64(), h.to_u64()) }
-    let small = sized(std.mem.replace<Vec<u8>>(mut picture.pixels, []), w.to_u64(), h.to_u64(), a, b)
+    let small = sized(std.mem.replace<Vec<u8>>(mut picture.points, []), w.to_u64(), h.to_u64(), a, b)
     let (w, h) = (a, b)
     let out = std.bytes.Bytes.with_capacity(20000 + w * h * 4)
     out.push_str("cover $w $h\n")
@@ -41,34 +41,47 @@ fn light(p: [u8], w: u64, h: u64) -> Vec<u8> {
     let (x0, y0) = ((w - side) / 2, (h - side) / 2 + side * 21 / 100)
     let tall = std.num.max(1, side * 58 / 100)
     let out: Vec<u8> = std.Vec.filled(16384, 255)
-    for y in 0..64u64 { for x in 0..64u64 {
-        let (xa, xb) = (x0 + x * side / 64, x0 + std.num.max((x + 1) * side / 64, x * side / 64 + 1))
-        let (ya, yb) = (y0 + y * tall / 64, y0 + std.num.max((y + 1) * tall / 64, y * tall / 64 + 1))
-        let sum: [u64; 3] = [0; 3]
-        let n: u64 = 0
-        for j in ya..std.num.min(yb, h) { for i in xa..std.num.min(xb, w) { let k = (j * w + i) * 4; for c in 0..3u64 { sum[c] += p[k + c].to_u64() }; n += 1 } }
-        for c in 0..3u64 { out[(y * 64 + x) * 4 + c] = (sum[c] / std.num.max(1, n)).to_u8() }
-    } }
-    soften(move out)
-}
-/// Three times the mean of what is around each point.
-fn soften(move p: Vec<u8>) -> Vec<u8> {
-    let now = p
-    for _ in 0..3u64 {
-        for down in [false, true] {
-            let to: Vec<u8> = std.Vec.filled(16384, 255)
-            for y in 0..64i64 { for x in 0..64i64 { for c in 0..3u64 {
-                let sum: u32 = 0
-                for k in -4..5i64 {
-                    let at = if down { std.num.clamp(y + k, 0, 63) * 64 + x } else { y * 64 + std.num.clamp(x + k, 0, 63) }
-                    sum += now[at.to_u64() * 4 + c].to_u32()
-                }
-                to[(y * 64 + x).to_u64() * 4 + c] = (sum / 9).to_u8()
-            } } }
-            now = to
+    for y in 0..64u64 {
+        let (ya, yb) = (y0 + y * tall / 64, std.num.min(h, y0 + std.num.max((y + 1) * tall / 64, y * tall / 64 + 1)))
+        for x in 0..64u64 {
+            let (xa, xb) = (x0 + x * side / 64, std.num.min(w, x0 + std.num.max((x + 1) * side / 64, x * side / 64 + 1)))
+            let (r, g, b) = box_sum(p, w * 4, ya, yb, xa * 4, xb * 4)
+            let n = std.num.max(1, (yb - ya) * (xb - xa)).to_u32()
+            let k = (y * 64 + x) * 4
+            out[k] = (r / n).to_u8(); out[k + 1] = (g / n).to_u8(); out[k + 2] = (b / n).to_u8()
         }
     }
-    now
+    let spare: Vec<u8> = std.Vec.filled(16384, 255)
+    for _ in 0..3u64 { soften(out, mut spare, 4, 256); soften(spare, mut out, 256, 4) }
+    out
+}
+/// A box is at most 545 x 545 points of 255: far below what 32 bits hold.
+@overflow(wrap)
+fn box_sum(p: [u8], line: u64, ya: u64, yb: u64, xa: u64, xb: u64) -> (u32, u32, u32) {
+    let (r, g, b) = (0u32, 0u32, 0u32)
+    for y in ya..yb {
+        let row = p[y * line + xa..y * line + xb]
+        let i = 0u64
+        while i + 4 <= row.len() { r += row[i].to_u32(); g += row[i + 1].to_u32(); b += row[i + 2].to_u32(); i += 4 }
+    }
+    (r, g, b)
+}
+/// The mean of nine: each point and the four on both sides of it, `step` apart in lines `line` apart. The edge goes on
+/// outside. The sum slides along: one comes in, one goes out, so it is always that of nine points.
+@overflow(wrap)
+fn soften(p: [u8], mut to: [u8], step: u64, line: u64) {
+    for l in 0..64u64 { for c in 0..3u64 {
+        let first = l * line + c
+        let last = first + 63 * step
+        let sum = p[first].to_u32() * 5
+        for k in 1..5u64 { sum += p[first + k * step].to_u32() }
+        for x in 0..64u64 {
+            let at = first + x * step
+            to[at] = (sum / 9).to_u8()
+            sum += p[std.num.min(at + 5 * step, last)].to_u32()
+            sum -= p[if x < 4 { first } else { at - 4 * step }].to_u32()
+        }
+    } }
 }
 
 fn unescaped_path(s: str) -> str {

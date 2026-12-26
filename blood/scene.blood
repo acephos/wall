@@ -17,7 +17,7 @@ struct Mood { head: f32 = -99.0, tint: f32 = 0.0, alarm: f32 = 0.0, power: f32 =
 struct Texts { all: Vec<u8> }
 fn new_texts() -> Texts {
     let all: Vec<u8> = std.Vec.filled(PIECES[PIECES.len() - 1].to_u64(), 0)
-    let _ = unpacked(PACKED, 0, mut all) // whole and right: a test sees to that
+    let _ = unpacked(PACKED, 0, 32768, mut all) // whole and right: a test sees to that
     Texts { all }
 }
 fn compiled(kind: u32, t: Texts, first: u8, parts: [u8]) -> u32 needs { G, C } {

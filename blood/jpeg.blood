@@ -1,0 +1,375 @@
+/// JPEG, in one go or in steps that grow finer, with its colors at any spacing: covers come like this.
+namespace wall
+
+const ZIGZAG: [u8; 80] = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63] // whoever goes too far stays at the end
+/// The codes of a file that brings none: how many there are of each length, and what they stand for.
+const USUAL: [u8; 412] = b"\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x00\x03\x01\x01\x01\x01\x01\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x00\x02\x01\x03\x03\x02\x04\x03\x05\x05\x04\x04\x00\x00\x01\x7d\x01\x02\x03\x00\x04\x11\x05\x12\x21\x31\x41\x06\x13\x51\x61\x07\x22\x71\x14\x32\x81\x91\xa1\x08\x23\x42\xb1\xc1\x15\x52\xd1\xf0\x24\x33\x62\x72\x82\x09\x0a\x16\x17\x18\x19\x1a\x25\x26\x27\x28\x29\x2a\x34\x35\x36\x37\x38\x39\x3a\x43\x44\x45\x46\x47\x48\x49\x4a\x53\x54\x55\x56\x57\x58\x59\x5a\x63\x64\x65\x66\x67\x68\x69\x6a\x73\x74\x75\x76\x77\x78\x79\x7a\x83\x84\x85\x86\x87\x88\x89\x8a\x92\x93\x94\x95\x96\x97\x98\x99\x9a\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\x00\x02\x01\x02\x04\x04\x03\x04\x07\x05\x04\x04\x00\x01\x02\x77\x00\x01\x02\x03\x11\x04\x05\x21\x31\x06\x12\x41\x51\x07\x61\x71\x13\x22\x32\x81\x08\x14\x42\x91\xa1\xb1\xc1\x09\x23\x33\x52\xf0\x15\x62\x72\xd1\x0a\x16\x24\x34\xe1\x25\xf1\x17\x18\x19\x1a\x26\x27\x28\x29\x2a\x35\x36\x37\x38\x39\x3a\x43\x44\x45\x46\x47\x48\x49\x4a\x53\x54\x55\x56\x57\x58\x59\x5a\x63\x64\x65\x66\x67\x68\x69\x6a\x73\x74\x75\x76\x77\x78\x79\x7a\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x92\x93\x94\x95\x96\x97\x98\x99\x9a\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa"
+
+/// quick: what the next ten bits stand for * 256 + how many of them it takes; last, from: the last code of each length, and where it stands in `say`.
+struct Book { quick: [u16; 1024] = [0; 1024], last: [i32; 17] = [-1; 17], from: [i32; 17] = [0; 17], say: Vec<u8> = [], there: bool = false }
+/// One color of it. nx, ny: how many blocks of it are seen; wide, high: how many there are.
+struct Tone { id: u8, h: u32, v: u32, of: u64, q: [i32; 64] = [0; 64], set: bool = false, nx: u32 = 0, ny: u32 = 0, wide: u32 = 0, high: u32 = 0, waves: Vec<i16> = [] }
+
+@overflow(wrap)
+fn book(d: [u8], steady: bool) -> Book fails { Broken } {
+    let c = Book { there: true }
+    let (code, k) = (0u32, 0u64)
+    for l in 1..17u32 {
+        let n = d[(l - 1).to_u64()].to_u32()
+        need(code + n < 1u32 << l && k + n.to_u64() <= d.len() - 16)?
+        c.from[l.to_u64()] = k.to_i32() - code.to_i32()
+        if n > 0 { c.last[l.to_u64()] = (code + n - 1).to_i32() }
+        if l < 11 { for i in 0..n { for j in 0..1u32 << (10 - l) { c.quick[((code + i) << (10 - l) | j).to_u64()] = d[16 + k + i.to_u64()].to_u16() << 8 | l.to_u16() } } }
+        k += n.to_u64()
+        code = (code + n) * 2
+    }
+    need(k <= 256)?
+    c.say = d[16..16 + k].to_vec()
+    if steady { for s in c.say { need(s < 16)? } }
+    c
+}
+
+/// The bits, up to the next mark in the file; a real 255 has a nought behind it.
+struct Tape { at: u64, hold: u64 = 0, have: u32 = 0 }
+@overflow(wrap)
+fn Tape.fill(mut s: Tape, b: [u8]) {
+    while s.have <= 56 && s.at < b.len() {
+        let c = b[s.at]
+        if c == 255 { if s.at + 1 >= b.len() || b[s.at + 1] != 0 { break }; s.at += 1 }
+        s.at += 1
+        s.hold |= c.to_u64() << (56 - s.have)
+        s.have += 8
+    }
+}
+@inline @overflow(wrap)
+fn Tape.take(mut s: Tape, b: [u8], n: u32) -> i32 fails { Broken } {
+    if s.have < n { s.fill(b); need(s.have >= n)? }
+    let v = (s.hold >> 1 >> (63 - n)).to_i32()
+    s.hold = s.hold << n
+    s.have -= n
+    v
+}
+/// A number of `n` bits; the lower half of them are the ones below nought.
+@inline @overflow(wrap)
+fn Tape.number(mut s: Tape, b: [u8], n: u32) -> i32 fails { Broken } {
+    if n == 0 { return 0 }
+    let v = s.take(b, n)?
+    if v >> (n - 1).to_i32() == 0 { v - (1i32 << n.to_i32()) + 1 } else { v }
+}
+@inline @overflow(wrap)
+fn Tape.next(mut s: Tape, b: [u8], c: view Book, gently: bool) -> u32 fails { Broken } {
+    if s.have < 16 { s.fill(b) }
+    let e = c.quick[s.hold >> 54].to_u32()
+    if e == 0 || e & 255 > s.have { return s.rare(b, c, gently)? }
+    s.hold = s.hold << (e & 255)
+    s.have -= e & 255
+    e >> 8
+}
+@cold @overflow(wrap)
+fn Tape.rare(mut s: Tape, b: [u8], c: view Book, gently: bool) -> u32 fails { Broken } {
+    for l in 11..17u32 {
+        let code = (s.hold >> (64 - l)).to_i32()
+        if code > c.last[l.to_u64()] { continue }
+        let _ = s.take(b, l)?
+        let i = (code + c.from[l.to_u64()]).to_u64()
+        need(i < c.say.len())?
+        return c.say[i].to_u32()
+    }
+    // A code that doesn't exist counts as nought, as everyone reads it
+    need(gently)?
+    let _ = s.take(b, 17)?
+    0
+}
+
+fn jpeg(b: [u8]) -> Image fails { Broken } {
+    let quants: [[i32; 64]; 4] = [[0; 64]; 4]
+    let known: [bool; 4] = [false; 4]
+    let books: Vec<Book> = []
+    for _ in 0..8 { books.push(Book {}) }
+    let all: Vec<Tone> = []
+    let planes: Vec<Vec<u8>> = []
+    let (w, h, mh, mv, every, finer) = (0u32, 0u32, 1u32, 1u32, 0u64, false)
+    let (plain, adobe) = (false, -1i32) // what the file says of its colors
+    let (at, marks, seen, scans, toil, most) = (2u64, 0u32, 0u32, 0u32, 0u64, 0u64)
+    while true {
+        need(at + 2 <= b.len() && b[at] == 255)?
+        while at < b.len() && b[at] == 255 { at += 1 }
+        need(at < b.len())?
+        let m = b[at]
+        at += 1
+        if m == 0xd9 { break }
+        marks += 1
+        need(marks <= 4096)?
+        if m == 1 || m >= 0xd0 && m < 0xd8 { continue }
+        need(m >= 0xc0 && m <= 0xc2 || m == 0xc4 || m >= 0xda && m <= 0xdd || m >= 0xe0 && m < 0xf0 || m == 0xfe)?
+        need(b.len() - at >= 2)?
+        let long = be16(b, at).to_u64()
+        need(long >= 2 && long <= b.len() - at)?
+        let d = b[at + 2..at + long]
+        at += long
+        let i: u64 = 0
+        if m == 0xdb {
+            while i < d.len() {
+                let (k, two) = ((d[i] & 15).to_u64(), (d[i] >> 4).to_u64())
+                need(k < 4 && two < 2 && d.len() - i > 64 * (1 + two))?
+                for j in 0..64u64 { quants[k][ZIGZAG[j].to_u64()] = if two == 1 { be16(d, i + 1 + j * 2).to_i32() } else { d[i + 1 + j].to_i32() } }
+                known[k] = true
+                i += 1 + 64 * (1 + two)
+            }
+        } else if m == 0xc4 {
+            while i < d.len() {
+                need(d.len() - i >= 17 && d[i] < 32 && d[i] & 15 < 4)?
+                let k = (d[i] & 3 | d[i] >> 2).to_u64()
+                books[k] = book(d[i + 1..d.len()], k < 4)?
+                i += 17 + books[k].say.len()
+            }
+        } else if m == 0xdd {
+            need(d.len() == 2)?
+            every = be16(d, 0).to_u64()
+        } else if m == 0xe0 && d.len() >= 5 && std.bytes.eq(d[0..5], b"JFIF\x00") { plain = true }
+        else if m == 0xee && d.len() >= 12 && std.bytes.eq(d[0..5], b"Adobe") { adobe = d[11].to_i32() }
+        else if m <= 0xc2 {
+            need(all.len() == 0 && d.len() >= 9 && d[0] == 8 && (d[5] == 1 || d[5] == 3 || d[5] == 4) && d.len() == 6 + d[5].to_u64() * 3)?
+            h = be16(d, 1)
+            w = be16(d, 3)
+            sized_well(w, h)?
+            finer = m == 0xc2
+            for k in 0..d[5].to_u64() {
+                let (id, x, y) = (d[6 + k * 3], (d[7 + k * 3] >> 4).to_u32(), (d[7 + k * 3] & 15).to_u32())
+                need(x > 0 && x < 5 && y > 0 && y < 5 && d[8 + k * 3] < 4)?
+                for t in all { need(t.id != id)? }
+                mh = std.num.max(mh, x)
+                mv = std.num.max(mv, y)
+                all.push(Tone { id, h: x, v: y, of: d[8 + k * 3].to_u64() })
+            }
+            for t in mut all {
+                t.nx = (w * t.h + mh * 8 - 1) / (mh * 8)
+                t.ny = (h * t.v + mv * 8 - 1) / (mv * 8)
+                t.wide = (w + mh * 8 - 1) / (mh * 8) * t.h
+                t.high = (h + mv * 8 - 1) / (mv * 8) * t.v
+                most += t.wide.to_u64() * t.high.to_u64()
+            }
+            need(most * (if finer { 128 } else { 64 }) <= 536870912)?
+        } else if m == 0xda {
+            need(all.len() > 0 && d.len() >= 6)?
+            let n = d[0].to_u64()
+            need(n > 0 && n < 5 && d.len() == 4 + n * 2)?
+            let (from, to, was, by) = (d[1 + n * 2].to_u64(), d[2 + n * 2].to_u64(), (d[3 + n * 2] >> 4).to_u32(), (d[3 + n * 2] & 15).to_u32())
+            need(from <= to && to < 64 && was < 14 && by < 14)?
+            need(if finer { (was == 0 || by + 1 == was) && (from > 0 || to == 0) && (from == 0 || n == 1) } else { from == 0 && to == 63 && was == 0 && by == 0 })?
+            if !finer { for k in [0u64, 1, 4, 5] { if !books[k].there { books[k] = book(USUAL[(if k < 4 { k * 28 } else { 56 + (k - 4) * 178 })..412], k < 4)? } } }
+            // Whose turn it is, with which books
+            let turns: Vec<(u64, u64, u64)> = []
+            let (mask, units) = (0u32, 0u32)
+            for k in 0..n {
+                let (id, with) = (d[1 + k * 2], d[2 + k * 2])
+                let which = 9u64
+                for j in 0..all.len() { if all[j].id == id { which = j } }
+                need(which < 9 && mask >> which.to_u32() & 1 == 0)?
+                mask |= 1u32 << which.to_u32()
+                units += all[which].h * all[which].v
+                let (dc, ac) = ((with >> 4).to_u64(), (with & 15).to_u64() + 4)
+                need((finer && (from > 0 || was > 0) || dc < 4 && books[dc].there) && (finer && from == 0 || ac < 8 && books[ac].there))?
+                turns.push((which, dc, ac))
+                if !all[which].set { need(known[all[which].of])?; all[which].q = quants[all[which].of]; all[which].set = true }
+            }
+            need(n == 1 || units < 11)?
+            if from == 0 && was == 0 { need(seen & mask == 0)?; seen |= mask } else { need(seen & mask == mask)? }
+            let one = turns[0].0
+            let (cols, lines) = if n > 1 { (all[one].wide / all[one].h, all[one].high / all[one].v) } else { units = 1; (all[one].nx, all[one].ny) }
+            let total = cols.to_u64() * lines.to_u64()
+            // A picture has a bit for each block at least, and is not gone over again and again
+            scans += 1
+            toil += units.to_u64() * total * (to + 1 - from)
+            need(scans <= 64 && toil <= most * 1024 && (scans > 1 || total / 8 <= b.len() - at))?
+            if scans == 1 { for t in mut all { let n = t.wide.to_u64() * t.high.to_u64() * 64; if finer { t.waves = std.Vec.filled(n, 0) }; planes.push(std.Vec.filled(if finer { 0 } else { n }, 0)) } }
+            let s = Tape { at }
+            let (before, rest, stops) = ([0i32; 4], 0u32, 0u64)
+            for i in 0..total {
+                if every > 0 && i > 0 && i % every == 0 {
+                    need(s.mark(b)? == 0xd0 + (stops & 7).to_u8())?
+                    stops += 1
+                    s = Tape { at: s.at + 2 }
+                    before = [0; 4]
+                    rest = 0
+                }
+                let (mx, my) = ((i % cols.to_u64()).to_u32(), (i / cols.to_u64()).to_u32())
+                for (which, dc, ac) in turns {
+                    let (nx, ny) = if n > 1 { (all[which].h, all[which].v) } else { (1u32, 1u32) }
+                    let wide = all[which].wide.to_u64()
+                    for y in 0..ny { for x in 0..nx {
+                        let (bx, by_) = ((mx * nx + x).to_u64(), (my * ny + y).to_u64())
+                        if finer { finer_block(b, mut s, mut all[which].waves[(by_ * wide + bx) * 64..(by_ * wide + bx) * 64 + 64], books[if from == 0 { dc & 3 } else { ac }], from, to, was, by, mut before[which], mut rest)?; continue }
+                        let c: [i16; 64] = [0; 64]
+                        before[which] += s.number(b, s.next(b, books[dc], true)?)?
+                        c[0] = before[which].to_i16()
+                        let k: u64 = 1
+                        while k < 64 {
+                            let e = s.next(b, books[ac], true)?
+                            if e & 15 == 0 { if e != 240 { break }; k += 16; continue }
+                            k += (e >> 4).to_u64()
+                            c[ZIGZAG[k].to_u64()] = s.number(b, e & 15)?.to_i16()
+                            k += 1
+                        }
+                        seen_block(c, all[which].q, k == 1, mut planes[which], (by_ * wide * 8 + bx) * 8, wide * 8)
+                    } }
+                }
+            }
+            let next = s.mark(b)?
+            at = s.at
+            // Some end the last stretch as if another came
+            if next >= 0xd0 && next < 0xd8 {
+                need(every > 0 && !finer && total % every == 0 && next == 0xd0 + (stops & 7).to_u8())?
+                s.at += 2
+                let past = s.at
+                let after = s.mark(b)?
+                need(s.at == past && (after < 0xd0 || after > 0xd7))?
+                at = past
+            }
+        }
+    }
+    need(scans > 0 && seen == (1u32 << all.len().to_u32()) - 1)?
+    let wide = w.to_u64()
+    let points: Vec<u8> = std.Vec.filled(wide * h.to_u64() * 4, 255)
+    let line: Vec<Vec<u8>> = []
+    for k in 0..all.len() {
+        line.push(std.Vec.filled(wide, 0))
+        need(mh % all[k].h == 0 && mv % all[k].v == 0)?
+        if finer {
+            let n = all[k].wide.to_u64() * all[k].high.to_u64()
+            planes[k] = std.Vec.filled(n * 64, 0)
+            for i in 0..n { let x = i % all[k].wide.to_u64(); seen_block(all[k].waves[i * 64..i * 64 + 64], all[k].q, even_block(all[k].waves[i * 64 + 1..i * 64 + 64]), mut planes[k], (i - x) * 64 + x * 8, all[k].wide.to_u64() * 8) }
+        }
+    }
+    let as_they_are = !plain && (adobe == 0 || adobe < 0 && all.len() == 3 && all[0].id == 'R' && all[1].id == 'G' && all[2].id == 'B')
+    let sums: Vec<u32> = std.Vec.filled(wide, 0)
+    for y in 0..h.to_u64() {
+        for k in 0..all.len() { tone_row(planes[k], all[k].wide, w, h, mh / all[k].h, mv / all[k].v, y, mut sums, mut line[k]) }
+        painted(line, all.len(), as_they_are, adobe > 0, mut points[y * wide * 4..(y + 1) * wide * 4])
+    }
+    Image { w, h, points }
+}
+/// Goes to the next mark in the file and says which it is.
+@overflow(wrap)
+fn Tape.mark(mut s: Tape, b: [u8]) -> u8 fails { Broken } {
+    while s.at + 1 < b.len() {
+        if b[s.at] == 255 && b[s.at + 1] != 0 {
+            let i = s.at + 1
+            while i < b.len() && b[i] == 255 { i += 1 }
+            need(i < b.len())?
+            if b[i] != 0 { s.at = i - 1; return b[i] }
+            s.at = i
+        }
+        s.at += 1
+    }
+    fail Broken.Picture
+}
+
+/// One block of a picture that comes in steps: first its larger waves, `by` bits short, and then a bit more of each with every step.
+@overflow(wrap)
+fn finer_block(b: [u8], mut s: Tape, mut c: [i16], letters: view Book, from: u64, to: u64, was: u32, by: u32, mut before: i32, mut rest: u32) fails { Broken } {
+    if from == 0 {
+        if was > 0 { if s.take(b, 1)? != 0 { c[0] = c[0] | 1i16 << by.to_i16() }; return }
+        before += s.number(b, s.next(b, letters, false)?)?
+        c[0] = (before << by.to_i32()).to_i16()
+        return
+    }
+    let one = 1i32 << by.to_i32()
+    let k = from
+    while k <= to && rest == 0 {
+        let e = s.next(b, letters, false)?
+        let (run, size) = (e >> 4, e & 15)
+        if size == 0 && run < 15 { rest = 1u32 << run; if run > 0 { rest += s.take(b, run)?.to_u32() }; break }
+        let v = 0i32
+        if was == 0 { v = s.number(b, size)? * one } else if size > 0 { need(size == 1)?; v = if s.take(b, 1)? != 0 { one } else { -one } }
+        while k <= to {
+            let i = ZIGZAG[k].to_u64()
+            if was > 0 && c[i] != 0 { more(b, mut s, mut c[i], one)? } else { if run == 0 { break }; run -= 1 }
+            k += 1
+        }
+        if v != 0 { need(k <= to)?; c[ZIGZAG[k].to_u64()] = v.to_i16() }
+        k += 1
+    }
+    if rest > 0 {
+        if was > 0 { while k <= to { let i = ZIGZAG[k].to_u64(); if c[i] != 0 { more(b, mut s, mut c[i], one)? }; k += 1 } }
+        rest -= 1
+    }
+}
+/// One bit more of a wave that is there already.
+@inline @overflow(wrap)
+fn more(b: [u8], mut s: Tape, mut c: i16, one: i32) fails { Broken } {
+    let v = c.to_i32()
+    if s.take(b, 1)? != 0 && v & one == 0 { c = (if v >= 0 { v + one } else { v - one }).to_i16() }
+}
+
+fn even_block(c: [i16]) -> bool { let any = 0i16; for v in c { any |= v }; any == 0 }
+/// From waves to points: eight columns at once, and then its rows the same way.
+@overflow(wrap)
+fn seen_block(c: [i16], q: [i32; 64], flat: bool, mut to: [u8], at: u64, wide: u64) {
+    if flat {
+        let v = byte(((c[0].to_i32() * q[0] * 4).to_i16().to_i32() + 16 >> 5) + 128).to_u64() * 0x0101010101010101
+        for y in 0..8u64 { std.bytes.store_u64_le_slice(mut to, at + y * wide, v) }
+        return
+    }
+    let v: [i32; 64] = [0; 64]
+    for i in 0..64u64 { v[i] = c[i].to_i32() * q[i] }
+    waved(mut v, 11)
+    waved(mut v, 18)
+    for y in 0..8u64 { for x in 0..8u64 { to[at + y * wide + x] = byte(v[y * 8 + x] + 128) } }
+}
+@inline
+fn spread(n: i32) -> simd<i32, 8> { std.simd.i32x8.splat(n) }
+/// One way of it, by the numbers everyone uses (Loeffler, 13 bits); what comes out is turned on its side.
+@overflow(wrap)
+fn waved(mut v: [i32; 64], by: i32) {
+    let r: [simd<i32, 8>; 8] = [std.simd.i32x8.splat(0); 8]
+    for i in 0..8u64 { r[i] = std.simd.i32x8.load_slice(v, i * 8) }
+    let z = (r[2] + r[6]) * spread(4433)
+    let (a, c) = (z - r[6] * spread(15137), z + r[2] * spread(6270))
+    let half = spread(1 << (by - 1))
+    let (d, e) = (((r[0] + r[4]) << spread(13)) + half, ((r[0] - r[4]) << spread(13)) + half)
+    let even = [d + c, e + a, e - a, d - c]
+    let (s0, s1, s2, s3) = ((r[7] + r[1]) * spread(7373), (r[5] + r[3]) * spread(20995), (r[7] + r[3]) * spread(16069), (r[5] + r[1]) * spread(3196))
+    let all = (r[7] + r[3] + r[5] + r[1]) * spread(9633)
+    let odd = [r[1] * spread(12299) - s0 - s3 + all, r[3] * spread(25172) - s1 - s2 + all, r[5] * spread(16819) - s1 - s3 + all, r[7] * spread(2446) - s0 - s2 + all]
+    for i in 0..4u64 {
+        let (x, y) = (((even[i] + odd[i]) >> spread(by)).to_array(), ((even[i] - odd[i]) >> spread(by)).to_array())
+        for j in 0..8u64 { v[j * 8 + i] = x[j]; v[j * 8 + 7 - i] = y[j] }
+    }
+}
+
+/// Row `y` of one color, as wide as the picture: where it has fewer points, they are laid between each other.
+@overflow(wrap)
+fn tone_row(p: [u8], wide: u32, w: u32, h: u32, by_x: u32, by_y: u32, y: u64, mut sums: [u32], mut to: [u8]) {
+    let wide = wide.to_u64() * 8
+    let (n, high) = (((w + by_x - 1) / by_x).to_u64(), ((h + by_y - 1) / by_y).to_u64())
+    let soft = by_x == 2 && n > 2
+    if by_y == 2 && (soft || by_x == 1) {
+        let (near, far) = rows(p, wide, n, high, y)
+        blended(near, far, mut sums[0..n])
+        if soft { widened(sums[0..n], (8, 7), 4, mut to) } else { let r = 1 + (y & 1).to_u32(); for x in 0..n { to[x] = ((sums[x] + r) >> 2).to_u8() } }
+        return
+    }
+    let row = p[y / by_y.to_u64() * wide..y / by_y.to_u64() * wide + n]
+    if soft && by_y == 1 { for x in 0..n { sums[x] = row[x].to_u32() }; widened(sums[0..n], (1, 2), 2, mut to); return }
+    if by_x == 1 { let _ = std.slice.copy_bytes(mut to[0..n], row); return }
+    for x in 0..to.len() { to[x] = row[x / by_x.to_u64()] }
+}
+/// Its colors from light and two shades, or from the four inks of a printer.
+@overflow(wrap)
+fn painted(line: [Vec<u8>], many: u64, as_they_are: bool, turned: bool, mut to: [u8]) {
+    let one = line[0].view_of()
+    if many == 1 { for x in 0..one.len() { let v = one[x]; to[x * 4] = v; to[x * 4 + 1] = v; to[x * 4 + 2] = v }; return }
+    let (two, three) = (line[1].view_of(), line[2].view_of())
+    for x in 0..one.len() {
+        let v = [one[x], two[x], three[x]]
+        if !as_they_are && (many == 3 || turned) {
+            let (y, cb, cr) = (v[0].to_i32(), v[1].to_i32() - 128, v[2].to_i32() - 128)
+            v = [byte(y + (91881 * cr + 32768 >> 16)), byte(y - (22554 * cb + 46802 * cr + 32768 >> 16)), byte(y + (116130 * cb + 32768 >> 16))]
+        }
+        if many == 4 { let k = line[3][x].to_u32(); for i in 0..3u64 { let c = v[i].to_u32(); v[i] = (((if turned { 255 - c } else { c }) * k + 127) / 255).to_u8() } }
+        to[x * 4] = v[0]
+        to[x * 4 + 1] = v[1]
+        to[x * 4 + 2] = v[2]
+    }
+}
