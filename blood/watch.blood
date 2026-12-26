@@ -171,6 +171,7 @@ fn watch(home: str, run: str) needs { C } {
     let said_work = "{\"jobs\":[],\"ended\":null}"
     let said_paper = "\"\""
     let said_plans = "[]"
+    let plans: Vec<Tool> = []
 
     let new = Seen { chats: true, jobs: true, note: true, paper: true, plans: true }
     let changed = false
@@ -235,7 +236,7 @@ fn watch(home: str, run: str) needs { C } {
         }
         if new.plans {
             new.plans = false
-            let n = read_plans(p.plans, clock)
+            let n = read_plans(p.plans, clock, mut plans)
             if n != said_plans { said_plans = n; changed = true }
         }
         if changed {

@@ -18,6 +18,7 @@ struct Chats {
     counted: i64 = 0
     count: i64 = 0
     done: str = ""
+    want: Grid = Grid {} // where the two columns of a step are
     known: Vec<Step> = [] // steps already read, with the mark each row had
 }
 struct Step { row: u64, mark: u64 = 0, kind: str = "", told: str = "" }
@@ -118,7 +119,8 @@ fn Chats.who(mut c: Chats, now: i64) -> bool needs { C } {
 fn Chats.write_steps(mut c: Chats, mut out: std.bytes.Bytes, run: str) -> bool needs { C } {
     let .Some(index) = c.base.thing("${STEPS}_run_ordinal_idx") else { return false }
     let .Some(table) = c.base.thing(STEPS) else { return false }
-    let want = c.base.columns(STEPS, ["type", "payload_json"])
+    if c.want.turn != c.base.turn { c.want.want = c.base.columns(STEPS, ["type", "payload_json"]); c.want.turn = c.base.turn }
+    let want = c.want.want.clone()
     let rows: Vec<u64> = []
     if want.is_empty() || !c.base.last(c.base.things[index].top, run, 24, 0, mut rows) { return false }
     let seen: Vec<str> = []

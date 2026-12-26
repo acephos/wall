@@ -123,14 +123,23 @@ fn put_parts(mut o: std.bytes.Bytes, parts: Vec<Part>) {
     o.push_byte(']')
 }
 
-fn read_plans(dir: str, now: i64) -> str needs { C } {
+/// What a file said when it was written `at`, so that only what is new is read.
+struct Tool { file: str, at: i64, old: bool, said: Option<str> }
+
+fn read_plans(dir: str, now: i64, mut known: Vec<Tool>) -> str needs { C } {
     let all: Vec<str> = ["claudeAgent.json", "antigravity.json", "codex.json"] // these first, then the rest by name
     for f in names(dir) { if f.ends_with(".json") && !all.contains(f) { all.push(f.clone()) } }
     let out = "["
     let n: u64 = 0
     for f in all {
         if n >= MOST { break }
-        if plan(file("$dir/$f"), now - written("$dir/$f") > OLD) is .Some(p) {
+        let at = stamp("$dir/$f")
+        let old = now - at / 1000000 > OLD
+        let i = known.len()
+        for k in 0..known.len() { if known[k].file == f { i = k } }
+        if i == known.len() { known.push(Tool { file: f.clone(), at: -1, old, said: .None }) }
+        if known[i].at != at || known[i].old != old { known[i].said = plan(file("$dir/$f"), old); known[i].at = at; known[i].old = old }
+        if known[i].said is .Some(p) {
             if n > 0 { out.push(",") }
             out.push(p)
             n += 1

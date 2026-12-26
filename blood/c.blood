@@ -149,7 +149,9 @@ fn replace(path: str, words: str) -> bool needs { C } {
 
 fn is_there(path: str) -> bool needs { C } { C.access(z(path), 0) == 0 }
 /// When it was last written, in ms; 0 if there is no such file.
-fn written(path: str) -> i64 needs { C } { let s = Stat { w: [0; 18] }; if C.stat(z(path), mut s) == 0 { s.w[11] * 1000 + s.w[12] / 1000000 } else { 0 } }
+fn written(path: str) -> i64 needs { C } { stamp(path) / 1000000 }
+/// The same in billionths of a second: it is another one whenever something was written.
+fn stamp(path: str) -> i64 needs { C } { let s = Stat { w: [0; 18] }; if C.stat(z(path), mut s) == 0 { s.w[11] * 1000000000 + s.w[12] } else { 0 } }
 fn removed(path: str) -> bool needs { C } { C.unlink(z(path)) == 0 }
 
 fn make_dirs(path: str) needs { C } {
@@ -257,8 +259,8 @@ fn asked(path: str, words: str) -> Option<str> needs { C } {
 
 // ---------------------------------------------------------------- bytes
 
-fn u32_at(b: [u8], i: u64) -> u32 { b[i].to_u32() | (b[i + 1].to_u32() << 8) | (b[i + 2].to_u32() << 16) | (b[i + 3].to_u32() << 24) }
-fn u64_at(b: [u8], i: u64) -> u64 { u32_at(b, i).to_u64() | (u32_at(b, i + 4).to_u64() << 32) }
+fn u32_at(b: [u8], i: u64) -> u32 { std.bytes.load_u32_le(b, i) }
+fn u64_at(b: [u8], i: u64) -> u64 { std.bytes.load_u64_le(b, i) }
 /// Reads `buf` full from `at` in a file; false if it is shorter.
 fn get(fd: i32, mut buf: [u8], at: u64) -> bool needs { C } { C.pread(fd, mut buf, at.to_i64()) == buf.len().to_i64() }
 /// The number in `n` bytes, the greatest first.

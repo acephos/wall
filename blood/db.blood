@@ -11,8 +11,10 @@ namespace wall
 struct Base {
     main: i32 = -1, wal: i32 = -1, shm: i32 = -1, page: u64 = 0, frames: u64 = 0, salt: u64 = 0, places: Vec<u32> = [], ino: i64 = -1
     schema: u32 = 0, things: Vec<Thing> = []
-    turn: u64 = 1, first: Made = Made {}, read: Vec<u32> = []
+    turn: u64 = 1, first: Made = Made {}, read: Vec<u32> = [], desk: [Lay; 5] = [Lay {}, Lay {}, Lay {}, Lay {}, Lay {}]
 }
+/// The page last read at each step of the way down to a row: rows lie side by side, and share it.
+struct Lay { page: u64 = 0, turn: u64 = 0, at: u64 = 0, b: Vec<u8> = [] }
 /// Something made of these pages. It stays true until T3 writes one of them, and every page it writes joins the list above.
 /// turn: goes up when the list begins anew, and what was made before it no longer counts. at: how far the list has been looked through.
 struct Made { turn: u64 = 0, at: u64 = 0, pages: Vec<u32> = [] }
@@ -60,6 +62,8 @@ fn Base.begin(mut b: Base, path: str) -> bool needs { C } {
     if schema != b.schema || b.things.is_empty() {
         let all = Grid {}
         if !b.grid(mut all, 1, [1, 3, 4], every) || !b.held() { b.turn += 1; return false }
+        b.turn += 1 // a table may have moved
+        b.first.turn = b.turn
         b.things.clear()
         for l in all.leaves { for r in l.rows { b.things.push(Thing { name: r[0].clone(), top: whole_of(r[1]).to_u64(), sql: r[2].clone() }) } }
         b.schema = schema
@@ -108,12 +112,22 @@ fn Base.load(mut b: Base, page: u64, mut buf: [u8]) -> bool needs { C } {
     if page == 0 { return false }
     let i = b.places.len()
     let want = page.to_u32()
-    if !b.read.contains(want) { b.read.push(want) }
+    b.read.push(want)
     while i > 0 {
         i -= 1
         if b.places[i] == want { return get(b.wal, mut buf, 32 + i * (b.page + 24) + 24) }
     }
     get(b.main, mut buf, (page - 1) * b.page)
+}
+
+/// The same page as last time at this step, or a new one.
+fn Base.lay(mut b: Base, k: u64, page: u64) -> bool needs { C } {
+    if b.desk[k].page == page && b.desk[k].turn == b.turn && b.desk[k].at == b.places.len() && b.shm >= 0 && b.wal >= 0 { b.read.push(page.to_u32()); return true }
+    let buf = std.mem.replace<Vec<u8>>(mut b.desk[k].b, [])
+    if buf.len() != b.page { buf = std.Vec.filled(b.page, 0) }
+    let well = b.load(page, mut buf)
+    b.desk[k] = Lay { page: if well { page } else { 0 }, turn: b.turn, at: b.places.len(), b: buf }
+    well
 }
 
 /// SQLite's number of one to nine bytes.
@@ -153,7 +167,7 @@ fn row(b: [u8], want: [u64]) -> Vec<str> {
 }
 
 /// Some columns of a table's rows, page by page, and the pages that say where those are.
-struct Grid { turn: u64 = 0, at: u64 = 0, inner: Vec<u32> = [], leaves: Vec<Leaf> = [] }
+struct Grid { turn: u64 = 0, at: u64 = 0, want: Vec<u64> = [], inner: Vec<u32> = [], leaves: Vec<Leaf> = [] }
 struct Leaf { page: u32, rows: Vec<Vec<str>> }
 fn every(r: Vec<str>) -> bool { r.len() > 0 }
 
@@ -249,8 +263,9 @@ fn Base.columns(b: Base, table: str, names: [str]) -> Vec<u64> {
 }
 
 fn Base.table(mut b: Base, name: str, columns: [str], keep: fn(Vec<str>) -> bool, mut s: Grid) -> bool needs { C } {
-    let want = b.columns(name, columns)
     let .Some(i) = b.thing(name) else { return false }
+    if s.turn != b.turn || s.want.is_empty() { s.want = b.columns(name, columns) }
+    let want = s.want.clone()
     want.len() > 0 && b.grid(mut s, b.things[i].top, want, keep)
 }
 
@@ -313,9 +328,10 @@ fn compare(a: [u8], b: [u8]) -> i64 {
 /// All of the row with this number, also what lies on other pages; nothing if there is none, or if it still has this `mark`.
 fn Base.row_of(mut b: Base, top: u64, number: u64, mut mark: u64) -> Vec<u8> needs { C } {
     let page = top
-    let buf = std.Vec.filled<u8>(b.page, 0)
-    for _ in 0..20u64 {
-        if !b.load(page, mut buf) { return [] }
+    for k in 0..20u64 {
+        let k = std.num.min(k, 4)
+        if !b.lay(k, page) { return [] }
+        let buf = b.desk[k].b.view_of()
         let inner = buf[0] == 5
         if !inner && buf[0] != 13 { return [] }
         let list: u64 = if inner { 12 } else { 8 }
@@ -341,6 +357,7 @@ fn Base.row_of(mut b: Base, top: u64, number: u64, mut mark: u64) -> Vec<u8> nee
         let out = std.bytes.Bytes.with_capacity(len)
         out.push_bytes(buf[at..at + here])
         let next = if here < len { big(buf, at + here, 4) } else { 0 }
+        let buf = std.Vec.filled<u8>(if here < len { b.page } else { 0 }, 0)
         while out.len() < len {
             if next == 0 || !b.load(next, mut buf) { return [] }
             next = big(buf, 0, 4)
