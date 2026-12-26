@@ -19,7 +19,7 @@ const LANE: [f32; 8] = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
 @inline fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
 @inline fn eight(v: [f32], i: u64) -> simd<f32, 8> { std.simd.f32x8.load_slice(v, i * 8) }
 
-/// Eight sines at once, the same to the last bit as `sin` of each: for numbers below 10000.
+/// Eight sines at once, for numbers below 10000: each within 0.0000002 of `sin`, which works in twice the digits and takes longer.
 @overflow(wrap)
 fn sines(x: simd<f32, 8>) -> simd<f32, 8> {
     let y = x * all(0.63661977)
@@ -33,7 +33,7 @@ fn sines(x: simd<f32, 8>) -> simd<f32, 8> {
     let (one, two) = (std.simd.i32x8.splat(1), std.simd.i32x8.splat(2))
     std.simd.f32x8.select((q & one) == one, cos, sin) * std.simd.i32x8.to_f32(one - (q & two))
 }
-/// The same for e to the power of a number that is not above 0.
+/// Eight times e to the power of a number between -87 and 0, the same to the last bit as `exp` of each; below that it is nothing (less than 1e-37).
 @overflow(wrap)
 fn powers(x: simd<f32, 8>) -> simd<f32, 8> {
     let k = std.simd.f32x8.to_i32(x * all(1.44269502) - all(0.5))

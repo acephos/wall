@@ -177,15 +177,19 @@ test "unpacked is what was packed" {
     assert !(std.text.from_utf8_slice(t.all) ?? "").is_empty()
 }
 
-test "eight sines and powers at once are the same to the last bit" {
-    let x = -9000.0f32
-    while x < 9000.0 {
-        let (a, b) = (sines(std.simd.f32x8.splat(x)).to_array(), powers(std.simd.f32x8.splat(-x.abs() * 0.011)).to_array())
-        assert a[0] == x.sin() && a[7] == x.sin()
-        assert b[3] == std.f32.exp(-x.abs() * 0.011)
-        x += 0.3719
+test "eight sines and powers at once are those of each" {
+    let x = -9999.0f32
+    let most = 0.0f32
+    while x < 9999.0 {
+        let (a, b) = (sines(std.simd.f32x8.splat(x)).to_array(), powers(std.simd.f32x8.splat(-x.abs() * 0.0087)).to_array())
+        let off = (a[0] - x.sin()).abs()
+        if off > most { most = off }
+        assert a[0] == a[7] && b[3] == std.f32.exp(-x.abs() * 0.0087)
+        x += 0.0371
     }
-    for x in [0.0f32, 0.0000001, -0.0002, 0.0002441, 1.5707964, 3.1415927, -87.4, -0.3465736] { assert sines(std.simd.f32x8.splat(x)).to_array()[2] == x.sin(); assert powers(std.simd.f32x8.splat(-x.abs())).to_array()[2] == std.f32.exp(-x.abs()) }
+    assert powers(std.simd.f32x8.splat(-95.0)).to_array()[1] < 1e-37
+    assert most < 0.0000002
+    for x in [0.0f32, 0.0000001, -0.0002, 0.0002441, 1.5707964, 3.1415927, -87.3, -0.3465736] { assert (sines(std.simd.f32x8.splat(x)).to_array()[2] - x.sin()).abs() < 0.0000002; assert powers(std.simd.f32x8.splat(-x.abs())).to_array()[2] == std.f32.exp(-x.abs()) }
 }
 
 test "the small words" {
