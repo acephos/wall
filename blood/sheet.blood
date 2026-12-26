@@ -94,8 +94,8 @@ fn Pile.draw(p: Pile, s: Sheet, size: (i32, i32), up: f32) needs { G } {
     G.bind_set(0)
 }
 
-fn new_sheet(move letters: Letters, size: (i32, i32)) -> Sheet needs { G, P, C } {
-    let program = joined(FLAT_VERT, FLAT_FRAG)
+fn new_sheet(texts: Texts, move letters: Letters, size: (i32, i32)) -> Sheet needs { G, P, C } {
+    let program = joined(texts, 0, [FLAT_VERT], [FLAT_FRAG])
     G.use_program(program)
     G.set_whole(G.uniform(program, c"sheet"), 3)
     let unit = letters.unit

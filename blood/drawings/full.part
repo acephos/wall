@@ -1,0 +1,2 @@
+// All of one of our own pictures
+void main() { gl_Position = vec4(ofMesh * 2.0 - 1.0, 0.0, 1.0); }

@@ -2,17 +2,8 @@
 /// at a moment. The numbers a drawing reads lie in one block, in the order its text in drawings/ names them.
 namespace wall
 
-const HEAD: str = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
-// A net of points for a drawing that moves them: how many columns and rows it has is all that has to be told
-const NET: str = "uniform ivec2 mesh;\n#define ofMesh (vec2(gl_VertexID % (mesh.x + 1), gl_VertexID / (mesh.x + 1)) / vec2(mesh))\n#define placed vec4(ofMesh * size, 0.0, 1.0)\n"
-// One box, in parts of the screen from its top left; `up` is -1 into a picture that is read from its top
-const BOX: str = "uniform vec4 box; uniform float up; out vec2 atMesh;\nvoid main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = box.xy + c * box.zw; atMesh = c; gl_Position = vec4(p.x * 2.0 - 1.0, (1.0 - p.y * 2.0) * up, 0.0, 1.0); }\n"
-
 // The great mouth of the wall of eyes is so wide to each side, and all it is made of is told in this
 const LIPS: f32 = 1060.0
-// All of one of our own pictures
-const FULL: str = "void main() { gl_Position = vec4(ofMesh * 2.0 - 1.0, 0.0, 1.0); }\n"
-
 const CLOCKWORK: u64 = 0
 const PRISM: u64 = 1
 const TECTONIC: u64 = 2
@@ -54,44 +45,60 @@ const MANY: u64 = 51
 /// Not needed on this wall: the fall and the games are the tall one's, the mouth is the wide one's, and all of the painting at once always has its wave.
 fn unused(i: u64, side: bool) -> bool { i == PAINT + 3 || if side { (i >= FALL && i <= SPRAY) || (i >= ARCADE && i <= TURNING) } else { i == SINGS + 2 || i == SINGS + 3 || i == LINES + 1 } }
 
-fn recipe(i: u64) -> (str, str) {
-    if i == LINE { return (BOX, "$LINE_GLSL$LINE_FRAG") }
-    if i == GLOAM { return ("$NET$FULL", "$SCENE_GLSL$NIGHT_FRAG") }
-    if i == WAVE { return (BOX, "$LINE_GLSL$WAVE_FRAG") }
-    if i == YARNS { return ("$NET$WORLD_GLSL$THREAD_VERT", "$WORLD_GLSL$THREAD_FRAG") }
-    if i == SPARKS { return ("$NET$WORLD_GLSL$SPARK_VERT", "$WORLD_GLSL$SPARK_FRAG") }
-    if i == TOUCH { return ("$NET#define MODE_JOINED\n#define OWN\n$WORLD_GLSL$WORLD_VERT", "$WORLD_GLSL$TOUCH_FRAG") }
-    if i < LINE || i >= SOFT {
-        let k = if i >= LINES { i - LINES + 2 } else { i % 4 }
-        let (ours, all, soft) = if k == 0 { ("", CLOCKWORK_FRAG, CLOCKWORK_SOFT_FRAG) } else if k == 1 { (PRISM_GLSL, PRISM_FRAG, PRISM_SOFT_FRAG) } else if k == 2 { (TECTONIC_GLSL, TECTONIC_FRAG, TECTONIC_SOFT_FRAG) } else { (SYNAPSE_GLSL, SYNAPSE_FRAG, SYNAPSE_SOFT_FRAG) }
-        let told = if k == 0 { CLOCKWORK_VERT } else if k == 1 { PRISM_VERT } else { "void told() {}\n" }
-        let what = if i < LINE { all } else if i < LINES { soft } else if k == 2 { TECTONIC_LINES_FRAG } else { SYNAPSE_LINES_FRAG }
-        return ("$NET${if i < LINE { "" } else { "#define OWN\n" }}$STAGE_GLSL$told$STAGE_VERT", "$STAGE_GLSL$ours$what")
-    }
-    if i <= MOUTH || i == COAST {
-        let what = if i == LAKE { "#define LAKE\n" } else if i == COAST { "#define LAKE\n#define EDGE\n" } else { "#define LAND\n${if i == SHORE || i == MOUTH { "#define BANK\n" } else { "" }}${if i == FALL || i == MOUTH { "#define FALL\n" } else { "" }}" }
-        return ("$NET$SCENE_GLSL$SCENE_VERT", "$SCENE_GLSL$what$VIEW_FRAG")
-    }
-    if i == SPRAY { return ("$NET$SCENE_GLSL$SPLASH_GLSL$SPRAY_VERT", SPRAY_FRAG) }
-    if i == FISH { return ("$NET$SCENE_GLSL$FISH_VERT", "$SCENE_GLSL$FISH_FRAG") }
-    if i == LEAP { return ("$NET$SCENE_GLSL$LEAP_VERT", SPRAY_FRAG) }
-    if i == EYES { return ("$NET$EYES_GLSL$EYES_VERT", "$EYES_GLSL$EYES_FRAG") }
-    if i >= SINGS { return ("$NET$EYES_GLSL$EYES_VERT", "$EYES_GLSL#define SONG\n${if i % 2 == 1 { "#define LINE\n" } else { "" }}${if i >= SINGS + 2 { "#define SING\n" } else { "" }}$EYES_FRAG") }
-    if i >= FEEL { return ("$NET#define OWN\n$EYES_GLSL$EYES_VERT", "$EYES_GLSL$FLESH_GLSL${if i == FEEL { FEEL_FRAG } else if i == CELLS { CELLS_FRAG } else if i == GLARE { GLARE_FRAG } else { CHORDS_FRAG }}") }
-    if i == BUGS { return ("$NET$EYES_GLSL$BUGS_VERT", "$EYES_GLSL$BUGS_FRAG") }
-    if i == DIGITS { return ("$NET$EYES_GLSL$CLOCK_VERT", "$EYES_GLSL$CLOCK_FRAG") }
-    if i == DUST { return ("$NET$DUST_VERT", DUST_FRAG) }
-    if i < ARCADE {
-        let k = i - PAINT
-        let what = "#define MODE_${if k % 4 == 0 { "ALONE" } else if k % 4 == 1 { "JOINED" } else if k % 4 == 2 { "SONG" } else { "FULL" }}\n${if k > 3 { "#define HAS_WAVE\n" } else { "" }}"
-        return ("$NET$what$WORLD_GLSL$WORLD_VERT", "$what$WORLD_GLSL$WORLD_FRAG")
-    }
-    if i == ARCADE { return (BOX, "$ARCADE_GLSL$ARCADE_FRAG") }
-    if i == POOL { return ("$NET$SCENE_GLSL$SCENE_VERT", "$SCENE_GLSL$POOL_FRAG") }
-    if i == RAYS { return ("$NET$FULL", "$SCENE_GLSL$AURORA_GLSL$RAYS_FRAG") }
-    if i == AURORA { return ("$NET$FULL", "$SCENE_GLSL$AURORA_FRAG") }
-    (BOX, "${if i == TURNING { "#define TURN\n" } else { "" }}$ARCADE_GLSL$PORTAL_FRAG")
-}
+/// What each of them is made of: the texts that place its points, then those that color them; 0 is none.
+const RECIPES: [([u8; 5], [u8; 5]); 51] = [
+    ([NET_PART, STAGE_GLSL, CLOCKWORK_VERT, STAGE_VERT, 0], [STAGE_GLSL, CLOCKWORK_FRAG, 0, 0, 0]), // CLOCKWORK
+    ([NET_PART, STAGE_GLSL, PRISM_VERT, STAGE_VERT, 0], [STAGE_GLSL, PRISM_GLSL, PRISM_FRAG, 0, 0]), // PRISM
+    ([NET_PART, STAGE_GLSL, UNTOLD_PART, STAGE_VERT, 0], [STAGE_GLSL, TECTONIC_GLSL, TECTONIC_FRAG, 0, 0]), // TECTONIC
+    ([NET_PART, STAGE_GLSL, UNTOLD_PART, STAGE_VERT, 0], [STAGE_GLSL, SYNAPSE_GLSL, SYNAPSE_FRAG, 0, 0]), // SYNAPSE
+    ([BOX_PART, 0, 0, 0, 0], [LINE_GLSL, LINE_FRAG, 0, 0, 0]), // LINE
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, DO_LAND, VIEW_FRAG, 0, 0]), // LAND
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, DO_LAND, DO_BANK, VIEW_FRAG, 0]), // SHORE
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, DO_LAKE, VIEW_FRAG, 0, 0]), // LAKE
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, DO_LAND, DO_FALL, VIEW_FRAG, 0]), // FALL
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, DO_LAND, DO_BANK, DO_FALL, VIEW_FRAG]), // MOUTH
+    ([NET_PART, SCENE_GLSL, SPLASH_GLSL, SPRAY_VERT, 0], [SPRAY_FRAG, 0, 0, 0, 0]), // SPRAY
+    ([NET_PART, SCENE_GLSL, FISH_VERT, 0, 0], [SCENE_GLSL, FISH_FRAG, 0, 0, 0]), // FISH
+    ([NET_PART, SCENE_GLSL, LEAP_VERT, 0, 0], [SPRAY_FRAG, 0, 0, 0, 0]), // LEAP
+    ([NET_PART, EYES_GLSL, EYES_VERT, 0, 0], [EYES_GLSL, EYES_FRAG, 0, 0, 0]), // EYES
+    ([NET_PART, EYES_GLSL, BUGS_VERT, 0, 0], [EYES_GLSL, BUGS_FRAG, 0, 0, 0]), // BUGS
+    ([NET_PART, EYES_GLSL, CLOCK_VERT, 0, 0], [EYES_GLSL, CLOCK_FRAG, 0, 0, 0]), // DIGITS
+    ([NET_PART, DUST_VERT, 0, 0, 0], [DUST_FRAG, 0, 0, 0, 0]), // DUST
+    ([NET_PART, DO_MODE_ALONE, WORLD_GLSL, WORLD_VERT, 0], [DO_MODE_ALONE, WORLD_GLSL, WORLD_FRAG, 0, 0]), // PAINT
+    ([NET_PART, DO_MODE_JOINED, WORLD_GLSL, WORLD_VERT, 0], [DO_MODE_JOINED, WORLD_GLSL, WORLD_FRAG, 0, 0]), // PAINT + 1
+    ([NET_PART, DO_MODE_SONG, WORLD_GLSL, WORLD_VERT, 0], [DO_MODE_SONG, WORLD_GLSL, WORLD_FRAG, 0, 0]), // PAINT + 2
+    ([NET_PART, DO_MODE_FULL, WORLD_GLSL, WORLD_VERT, 0], [DO_MODE_FULL, WORLD_GLSL, WORLD_FRAG, 0, 0]), // PAINT + 3
+    ([NET_PART, DO_MODE_ALONE, DO_HAS_WAVE, WORLD_GLSL, WORLD_VERT], [DO_MODE_ALONE, DO_HAS_WAVE, WORLD_GLSL, WORLD_FRAG, 0]), // PAINT + 4
+    ([NET_PART, DO_MODE_JOINED, DO_HAS_WAVE, WORLD_GLSL, WORLD_VERT], [DO_MODE_JOINED, DO_HAS_WAVE, WORLD_GLSL, WORLD_FRAG, 0]), // PAINT + 5
+    ([NET_PART, DO_MODE_SONG, DO_HAS_WAVE, WORLD_GLSL, WORLD_VERT], [DO_MODE_SONG, DO_HAS_WAVE, WORLD_GLSL, WORLD_FRAG, 0]), // PAINT + 6
+    ([NET_PART, DO_MODE_FULL, DO_HAS_WAVE, WORLD_GLSL, WORLD_VERT], [DO_MODE_FULL, DO_HAS_WAVE, WORLD_GLSL, WORLD_FRAG, 0]), // PAINT + 7
+    ([BOX_PART, 0, 0, 0, 0], [ARCADE_GLSL, ARCADE_FRAG, 0, 0, 0]), // ARCADE
+    ([BOX_PART, 0, 0, 0, 0], [ARCADE_GLSL, PORTAL_FRAG, 0, 0, 0]), // PORTAL
+    ([BOX_PART, 0, 0, 0, 0], [DO_TURN, ARCADE_GLSL, PORTAL_FRAG, 0, 0]), // TURNING
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, POOL_FRAG, 0, 0, 0]), // POOL
+    ([NET_PART, FULL_PART, 0, 0, 0], [SCENE_GLSL, AURORA_GLSL, RAYS_FRAG, 0, 0]), // RAYS
+    ([NET_PART, FULL_PART, 0, 0, 0], [SCENE_GLSL, AURORA_FRAG, 0, 0, 0]), // AURORA
+    ([NET_PART, SCENE_GLSL, SCENE_VERT, 0, 0], [SCENE_GLSL, DO_LAKE, DO_EDGE, VIEW_FRAG, 0]), // COAST
+    ([NET_PART, DO_OWN, EYES_GLSL, EYES_VERT, 0], [EYES_GLSL, FLESH_GLSL, FEEL_FRAG, 0, 0]), // FEEL
+    ([NET_PART, DO_OWN, EYES_GLSL, EYES_VERT, 0], [EYES_GLSL, FLESH_GLSL, CELLS_FRAG, 0, 0]), // CELLS
+    ([NET_PART, DO_OWN, EYES_GLSL, EYES_VERT, 0], [EYES_GLSL, FLESH_GLSL, GLARE_FRAG, 0, 0]), // GLARE
+    ([NET_PART, DO_OWN, EYES_GLSL, EYES_VERT, 0], [EYES_GLSL, FLESH_GLSL, CHORDS_FRAG, 0, 0]), // CHORDS
+    ([NET_PART, EYES_GLSL, EYES_VERT, 0, 0], [EYES_GLSL, DO_SONG, EYES_FRAG, 0, 0]), // SINGS
+    ([NET_PART, EYES_GLSL, EYES_VERT, 0, 0], [EYES_GLSL, DO_SONG, DO_LINE, EYES_FRAG, 0]), // SINGS + 1
+    ([NET_PART, EYES_GLSL, EYES_VERT, 0, 0], [EYES_GLSL, DO_SONG, DO_SING, EYES_FRAG, 0]), // SINGS + 2
+    ([NET_PART, EYES_GLSL, EYES_VERT, 0, 0], [EYES_GLSL, DO_SONG, DO_LINE, DO_SING, EYES_FRAG]), // SINGS + 3
+    ([NET_PART, DO_OWN, STAGE_GLSL, CLOCKWORK_VERT, STAGE_VERT], [STAGE_GLSL, CLOCKWORK_SOFT_FRAG, 0, 0, 0]), // SOFT
+    ([NET_PART, DO_OWN, STAGE_GLSL, PRISM_VERT, STAGE_VERT], [STAGE_GLSL, PRISM_GLSL, PRISM_SOFT_FRAG, 0, 0]), // SOFT + 1
+    ([NET_PART, DO_OWN, STAGE_GLSL, UNTOLD_PART, STAGE_VERT], [STAGE_GLSL, TECTONIC_GLSL, TECTONIC_SOFT_FRAG, 0, 0]), // SOFT + 2
+    ([NET_PART, DO_OWN, STAGE_GLSL, UNTOLD_PART, STAGE_VERT], [STAGE_GLSL, SYNAPSE_GLSL, SYNAPSE_SOFT_FRAG, 0, 0]), // SOFT + 3
+    ([NET_PART, DO_OWN, STAGE_GLSL, UNTOLD_PART, STAGE_VERT], [STAGE_GLSL, TECTONIC_GLSL, TECTONIC_LINES_FRAG, 0, 0]), // LINES
+    ([NET_PART, DO_OWN, STAGE_GLSL, UNTOLD_PART, STAGE_VERT], [STAGE_GLSL, SYNAPSE_GLSL, SYNAPSE_LINES_FRAG, 0, 0]), // LINES + 1
+    ([NET_PART, WORLD_GLSL, THREAD_VERT, 0, 0], [WORLD_GLSL, THREAD_FRAG, 0, 0, 0]), // YARNS
+    ([NET_PART, DO_MODE_JOINED, DO_OWN, WORLD_GLSL, WORLD_VERT], [WORLD_GLSL, TOUCH_FRAG, 0, 0, 0]), // TOUCH
+    ([NET_PART, WORLD_GLSL, SPARK_VERT, 0, 0], [WORLD_GLSL, SPARK_FRAG, 0, 0, 0]), // SPARKS
+    ([BOX_PART, 0, 0, 0, 0], [LINE_GLSL, WAVE_FRAG, 0, 0, 0]), // WAVE
+    ([NET_PART, FULL_PART, 0, 0, 0], [SCENE_GLSL, NIGHT_FRAG, 0, 0, 0]) // GLOAM
+]
 
 @derive(Copy) struct Prog { p: u32 = 0, mesh: i32 = -1, box: i32 = -1, up: i32 = -1 }
 struct Mesh { cols: i32, rows: i32, buffer: u32, many: i32 }
@@ -137,6 +144,7 @@ struct Stage {
     v: Vec<f32> = []
     told: bool = false          // it has them as they are now
     at: i64 = ROOM              // and there they would go next
+    texts: Texts                // what they are made of, until all of them are
     progs: Vec<Prog>
     meshes: Vec<Mesh> = []
     plates: Vec<Plate> = []     // those that are there
@@ -164,21 +172,21 @@ struct Stage {
     hole: Area = Area {}        // nothing is drawn here: the cover will hide it
     size: (i32, i32)
 }
-fn new_stage() -> Stage needs { G } {
+fn new_stage(move texts: Texts) -> Stage needs { G } {
     let b = Id {}
     G.buffers(1, mut b)
     G.unit(0x84CF)
     let empty = texture(0x8058, 1, 1, 0x2600)
     G.put_picture(0x0DE1, 0, 0, 0, 1, 1, 0x1908, 0x1401, [0, 0, 0, 0])
-    Stage { block: b.v, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
+    Stage { block: b.v, texts, progs: std.Vec.filled(MANY, Prog {}), empty, size: (0, 0) }
 }
 
 const WHERE: [(str, i32); 34] = [("thin", 40), ("wave", 39), ("cover", 1), ("grain", 5), ("shape", 6), ("skin", 7), ("lit", 8), ("tone", 9), ("life", 10), ("litBelow", 11), ("toneBelow", 12), ("flow", 13), ("bed", 14), ("words", 15), ("picture", 16), ("together", 17), ("digits", 18), ("art", 19), ("scene", 20), ("pool", 22), ("ray_", 23), ("aurora", 24), ("bank", 25), ("under", 26), ("feel", 27), ("lit_", 28), ("cells", 29), ("glare", 30), ("lies", 31), ("shines", 32), ("soft", 33), ("light", 34), ("light_", 34), ("lie", 35)]
 /// Has the drawing ready; the first time that takes a moment, so it is done before it is needed.
 fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
     if s.progs[i].p != 0 { return s.progs[i] }
-    let (v, f) = recipe(i)
-    let p = joined("$HEAD$v", "$HEAD$f")
+    if s.texts.all.len() == 0 { s.texts = new_texts() }
+    let p = joined(s.texts, HEAD_PART, RECIPES[i].0, RECIPES[i].1)
     G.use_program(p)
     for x in WHERE { let at = name_of(p, x.0); if at >= 0 { G.set_whole(at, x.1) } }
     let plain = name_of(p, "plain")

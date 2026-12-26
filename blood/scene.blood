@@ -13,10 +13,19 @@ fn side(drop: f32) -> Screen { Screen { x: 1134.0, y: drop, w: 2160.0, h: 1215.0
 /// What the drawing needs to know besides the cloth.
 struct Mood { head: f32 = -99.0, tint: f32 = 0.0, alarm: f32 = 0.0, power: f32 = 1.0, dim: f32 = 1.0, ground: f64 = 0.0 }
 
-fn compiled(kind: u32, text: str) -> u32 needs { G, C } {
+/// All that is written in drawings/, one text behind the other.
+struct Texts { all: Vec<u8> }
+fn new_texts() -> Texts {
+    let all: Vec<u8> = std.Vec.filled(PIECES[PIECES.len() - 1].to_u64(), 0)
+    let _ = unpacked(PACKED, 0, mut all) // whole and right: a test sees to that
+    Texts { all }
+}
+fn compiled(kind: u32, t: Texts, first: u8, parts: [u8]) -> u32 needs { G, C } {
     let s = G.shader(kind)
+    let o = std.bytes.Bytes.with_capacity(65536)
+    for i in 0..parts.len() + 1 { let k = (if i == 0 { first } else { parts[i - 1] }).to_u64(); o.push_bytes(t.all[PIECES[k].to_u64()..PIECES[k + 1].to_u64()]) }
     provide { std.mem.Arena } {
-        let c = try { std.ffi.CStr.from_str(text)? } catch { _ => c"" }
+        let c = try { std.ffi.CStr.from_bytes(o)? } catch { _ => c"" }
         G.source(s, 1, Name { p: c.as_ptr() }, 0)
     }
     G.compile(s)
@@ -30,9 +39,10 @@ fn compiled(kind: u32, text: str) -> u32 needs { G, C } {
     }
     s
 }
-fn joined(v: str, f: str) -> u32 needs { G, C } {
+/// A drawing from its texts, `first` before each half.
+fn joined(t: Texts, first: u8, v: [u8], f: [u8]) -> u32 needs { G, C } {
     let p = G.program()
-    let parts = [compiled(0x8B31, v), compiled(0x8B30, f)]
+    let parts = [compiled(0x8B31, t, first, v), compiled(0x8B30, t, first, f)]
     for s in parts { G.attach(p, s) }
     G.link(p)
     for s in parts { G.detach(p, s); G.drop_shader(s) } // they are in the program now
@@ -57,10 +67,10 @@ fn texture_of(levels: i32, format: u32, w: i32, h: i32, way: i32) -> u32 needs {
     t.v
 }
 
-fn new_drawing() -> Drawing needs { G, C } {
-    let ground = joined(GROUND_VERT, GROUND_FRAG)
-    let haze = joined(GROUND_VERT, HAZE_FRAG)
-    let ribbon = joined(RIBBON_VERT, RIBBON_FRAG)
+fn new_drawing(texts: Texts) -> Drawing needs { G, C } {
+    let ground = joined(texts, 0, [GROUND_VERT], [GROUND_FRAG])
+    let haze = joined(texts, 0, [GROUND_VERT], [HAZE_FRAG])
+    let ribbon = joined(texts, 0, [RIBBON_VERT], [RIBBON_FRAG])
     let cloth = texture(0x8814, 8, 160, 0x2600)  // floating point, four to a node
     let cover = texture(0x8058, 64, 64, 0x2601)
     let places: Vec<i32> = []

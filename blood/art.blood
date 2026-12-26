@@ -23,14 +23,14 @@ struct Art {
     drawn: Drawn = Drawn {}
 }
 
-fn new_art(size: (i32, i32)) -> Art needs { G, C } {
-    let p = joined(ART_VERT, ART_FRAG)
+fn new_art(texts: Texts, size: (i32, i32)) -> Art needs { G, C } {
+    let p = joined(texts, 0, [ART_VERT], [ART_FRAG])
     G.use_program(p)
     G.set2(G.uniform(p, c"screen"), size.0.to_f32(), size.1.to_f32())
     G.set_whole(G.uniform(p, c"src"), 4)
     let halo = new_canvas(38, 0x881A, HALO, HALO, 1, 0x2601)
     G.set_whole(G.uniform(p, c"halo"), 38)
-    let r = joined(ART_VERT, HALO_FRAG)
+    let r = joined(texts, 0, [ART_VERT], [HALO_FRAG])
     G.use_program(r)
     G.set2(G.uniform(r, c"screen"), HALO.to_f32(), HALO.to_f32())
     G.set_whole(G.uniform(r, c"src"), 4)

@@ -84,9 +84,10 @@ fn shown() -> u8 needs { G, P, C } {
     let .Some(glass) = new_glass(w.conf.chip, size, desk.ways) else { return 1 }
     let screen = if w.conf.side { side(w.conf.drop) } else { TALL }
     let unit = size.0.to_f32() / screen.w
-    let drawing = new_drawing()
-    let sheet = new_sheet(new_letters(unit, root), size)
-    let s = Show { desk, glass, screen, drawing, silk: new_silk(), music: new_music(), sheet, art: new_art(size), up: true, past: [Area {}; 4], stage: new_stage(), world: new_world(), root, over: new_pile(), said: new_pile(), arcade: new_arcade(clock(0)), games: new_pile() }
+    let texts = new_texts()
+    let drawing = new_drawing(texts)
+    let sheet = new_sheet(texts, new_letters(unit, root), size)
+    let s = Show { desk, glass, screen, drawing, silk: new_silk(), music: new_music(), sheet, art: new_art(texts, size), up: true, past: [Area {}; 4], stage: new_stage(texts), world: new_world(), root, over: new_pile(), said: new_pile(), arcade: new_arcade(clock(0)), games: new_pile() }
     if w.main() { w.play = play_of(file(game_at)) }
     if covered { s.hide() }
 
@@ -126,7 +127,7 @@ fn shown() -> u8 needs { G, P, C } {
         if w.art_at > 0.0 && w.ready == w.art && s.art.front.of != w.art {
             if at >= w.art_at { s.art.go(at); w.fresh = true } else { pause = std.f64.min(pause, w.art_at - at) }
         }
-        if at >= calm && !w.lit() && s.stage.next < MANY { let i = s.stage.next; if !unused(i, w.conf.side) { s.stage.make(i); () }; s.stage.next += 1; calm = at + 150.0; news = true; if s.stage.next == MANY { G.rest_compiler() } }
+        if at >= calm && !w.lit() && s.stage.next < MANY { let i = s.stage.next; if !unused(i, w.conf.side) { s.stage.make(i); () }; s.stage.next += 1; calm = at + 150.0; news = true; if s.stage.next == MANY { G.rest_compiler(); s.stage.texts.all = [] } }
         if s.stage.next < MANY && !w.lit() { pause = std.f64.min(pause, std.f64.max(1.0, calm - at)) }
         if news || w.fresh || pause <= 0.0 {
             news = false
