@@ -14,5 +14,4 @@ Package {
         ]
         linux: Link { }
     }
-    deps: [Dep { name: "image", source: .Blood }]
 }
