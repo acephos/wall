@@ -66,6 +66,11 @@ shareable extern service G {
     fn use_part(i: u32) = "glEnableVertexAttribArray"
     fn each(i: u32, n: u32) = "glVertexAttribDivisor"
     fn set_pair(at: i32, a: i32, b: i32) = "glUniform2i"
+    fn room_for(kind: u32, bytes: i64, none: u64, how: u32) = "glBufferData"
+    fn map(kind: u32, from: i64, bytes: i64, how: u32) -> u64 = "glMapBufferRange"
+    fn put_numbers(to: u64, @ptr from: [f32], bytes: u64) -> u64 = "memcpy"
+    fn unmap(kind: u32) -> u8 = "glUnmapBuffer"
+    fn bind_range(kind: u32, at: u32, id: u32, from: i64, bytes: i64) = "glBindBufferRange"
     fn bind_base(kind: u32, at: u32, id: u32) = "glBindBufferBase"
     fn fill_steps(kind: u32, bytes: i64, @ptr data: [u32], how: u32) = "glBufferData"
     fn draw_steps(kind: u32, n: i32, of: u32, from: u64) = "glDrawElements"
@@ -105,5 +110,5 @@ shareable extern service G {
     fn room(n: u64, size: u64) -> u64 = "calloc"
     fn copy(to: u64, from: [u8]) -> u64 = "memcpy"
     fn send(fd: i32, message: u64, flags: i32) -> i64 = "sendmsg"
-    fn take(fd: i32, mut into: [u8]) -> i64 = "read"
+    fn take(fd: i32, mut into: [u8], how: i32) -> i64 = "recv"
 }

@@ -15,7 +15,8 @@ struct Desk {
     marks: u64 = 0     // pictures handed over for the first time
     count: u64 = 0     // pictures shown
     out: Vec<u8>
-    heard: Vec<u8>
+    heard: Vec<u8>     // room for what it says
+    had: u64 = 0       // and how much of that is the beginning of something longer
     registry: u32 = 0
     compositor: u32 = 0
     layers: u32 = 0
@@ -98,7 +99,7 @@ fn new_desk(run: str) -> Option<Desk> needs { G, C } {
     let to: Vec<u8> = [1, 0]
     put_word(mut to, path)
     if G.connect(fd, to, to.len().to_u32()) != 0 { return .None }
-    let d = Desk { fd, letter: G.room(1, 4096), out: [], heard: [], monitors: [], pictures: [], ways: [], freed: [], spare: [], size: (0, 0) }
+    let d = Desk { fd, letter: G.room(1, 4096), out: [], heard: std.Vec.filled(16384, 0), monitors: [], pictures: [], ways: [], freed: [], spare: [], size: (0, 0) }
     d.registry = d.id()
     d.say(1, 1, [d.registry])
     d.settle()
@@ -112,7 +113,7 @@ fn Desk.settle(mut d: Desk) needs { G } {
     let asked = d.asked
     d.say(1, 0, [asked])
     d.send()
-    while d.asked != 0 && !d.over { d.listen() }
+    while d.asked != 0 && !d.over { d.listen(true) }
 }
 
 fn Desk.bind(mut d: Desk, name: u32, kind: str, version: u32) -> u32 {
@@ -129,21 +130,24 @@ fn Desk.bind(mut d: Desk, name: u32, kind: str, version: u32) -> u32 {
 }
 
 /// Reads what has come and takes it in.
-fn Desk.listen(mut d: Desk) needs { G } {
-    let more: Vec<u8> = std.Vec.filled(16384, 0)
-    let n = G.take(d.fd, mut more)
-    if n <= 0 { d.over = true; return }
-    for b in more[0..n.to_u64()] { d.heard.push(b) }
+fn Desk.listen(mut d: Desk, wait: bool) needs { G } {
     let all: Vec<u8> = []
     std.mem.swap(mut all, mut d.heard)
-    let i: u64 = 0
-    while i + 8 <= all.len() {
-        let size = (at32(all, i + 4) >> 16).to_u64()
-        if size < 8 || i + size > all.len() { break }
-        d.take(at32(all, i), at32(all, i + 4) & 0xffff, all[i + 8..i + size])
-        i += size
-    }
-    for b in all[i..all.len()] { d.heard.push(b) }
+    let n = G.take(d.fd, mut all[d.had..all.len()], if wait { 0 } else { 0x40 })
+    if n > 0 {
+        let end = d.had + n.to_u64()
+        let i: u64 = 0
+        while i + 8 <= end {
+            let size = (at32(all, i + 4) >> 16).to_u64()
+            if size < 8 || i + size > end { break }
+            d.take(at32(all, i), at32(all, i + 4) & 0xffff, all[i + 8..i + size])
+            i += size
+        }
+        d.had = end - i
+        for k in 0..d.had { all[k] = all[i + k] }
+        if d.had == all.len() { d.why = "it says something endless"; d.over = true }
+    } else if n == 0 || wait { d.over = true }
+    std.mem.swap(mut all, mut d.heard)
 }
 
 fn Desk.take(mut d: Desk, from: u32, what: u32, v: [u8]) {
@@ -210,7 +214,7 @@ fn Desk.cover(mut d: Desk, monitor: str) -> bool needs { G } {
     d.say(d.layer, 2, [0xffffffffu32]) // over the bar's place too
     d.say(d.surface, 6, [])
     d.send()
-    while !d.ready && !d.over && !d.gone { d.listen() }
+    while !d.ready && !d.over && !d.gone { d.listen(true) }
     if d.over || d.gone { return false }
     let whole = d.id()
     let (w, h) = d.size
@@ -272,7 +276,7 @@ fn Desk.show(mut d: Desk, bo: u64, parts: [Area]) needs { G } {
         d.made = 0
         d.say(pack, 2, [w.to_u32(), h.to_u32(), 0x34325258u32, 0])
         d.send()
-        while d.pack != 0 && !d.over { d.listen() }
+        while d.pack != 0 && !d.over { d.listen(true) }
         if d.over { return }
         id = d.made
         d.say(pack, 0, [])

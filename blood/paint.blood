@@ -164,9 +164,12 @@ fn shown() -> u8 needs { G, P, C } {
         let long = if due { std.f64.min(pause, s.left()) } else { pause }
         long = std.f64.clamp(long, 0.0, 60000.0)
         let sec = (long / 1000.0).to_i64()
+        // While there is room for the next picture, what the desktop says about the last ones can wait until that is drawn
+        let later = due && long > 0.0
+        on.at[0].fd = if later { -1 } else { s.desk.fd }
         if C.ppoll(mut on, 10, Time { s: sec, ns: ((long - sec.to_f64() * 1000.0) * 1000000.0).to_i64() }, 0) < 0 { continue } // disturbed: what it says is old
-        if on.at[0].got != 0 {
-            s.desk.listen()
+        if on.at[0].got != 0 || (later && s.left() <= 0.2) {
+            s.desk.listen(!later)
             while s.desk.freed.len() > 0 { let bo = s.desk.freed[0]; without(mut s.desk.freed, 0); G.gbm_release(s.glass.pool, bo) }
             if s.desk.gone { s.hide(); check = clock(0) + 200.0 }
         }
@@ -393,7 +396,7 @@ fn Show.play_on(mut s: Show, mut w: Wall, at: f64, seen: f64, fresh: bool, full:
     let long = w.long()
     let all = w.labors()
     let along = if music { if long > 0.0 { (w.place(at) / long).to_f32() } else { -1.0f32 } } else if all.len() > 0 { along_of(all[0], seen) } else { -1.0f32 }
-    s.stage.set(w, "arcade", s.root, s.desk.size)
+    s.stage.set("arcade", w.conf.side)
     s.stage.bind(1, s.drawing.cover)
     s.stage.arcade(s.arcade, s.world, s.music.song, s.tint.at, along, !music, s.desk.size, at)
     if fresh || s.arcade.next <= at {
@@ -458,7 +461,7 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
             else if side { if music { Quad { x: 0.33, y: 0.36, z: 0.74, w: 0.82 } } else { Quad { x: 0.13, y: 0.15, z: 0.80, w: 0.87 } } }
             else if !music { Quad { x: 0.10, y: 0.15, z: 0.80, w: 0.94 } } else if duet { Quad { x: 0.30, y: 0.36, z: 0.80, w: 0.90 } } else { Quad { x: 0.62, y: 0.72, z: 0.88, w: 0.96 } }
         stops: if eyes { Quad { x: 0.46, y: if side { 0.80 } else { 0.67 }, z: dim, w: fade } } else if side { Quad { x: 0.23, y: 0.70, z: dim, w: fade } } else if !music { Quad { x: 0.30, y: 0.60, z: dim, w: fade } } else if duet { Quad { x: 0.28, y: 0.54, z: dim, w: fade } } else { Quad { x: 0.38, y: 0.68, z: dim, w: fade } }
-        halo: if side { Quad { x: 2624.0, y: drop + 190.0, z: 178.0, w: if own && s.stage.sheet("picture") != 0 { 1.0 } else { 0.0 } } } else { Quad { x: 738.0, y: 300.0, z: 235.0, w: if s.stage.sheet("picture") != 0 { 1.0 } else { 0.0 } } }
+        halo: if side { Quad { x: 2624.0, y: drop + 190.0, z: 178.0, w: if own && s.stage.sheet(16) != 0 { 1.0 } else { 0.0 } } } else { Quad { x: 738.0, y: 300.0, z: 235.0, w: if s.stage.sheet(16) != 0 { 1.0 } else { 0.0 } } }
         drips: if !side { Quad { x: 734.0, y: 112.0, z: 330.0, w: 1450.0 } } else if own { Quad { x: 1500.0, y: 92.0, z: 190.0, w: 1000.0 } } else { Quad { y: 1.0, w: 1.0 } }
         home: if side { (2214.0, drop + 440.0) } else { (540.0, 640.0) }
         lips: if side { (2214.0, drop + 56.0 + (LINE_Y - drop - 166.0) / 2.0) } else { (0.0, 0.0) }
@@ -468,7 +471,7 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
     }
     let h = hues_of(look)
     s.stage.bind(1, s.drawing.cover)
-    s.stage.set(w, look, s.root, s.desk.size)
+    s.stage.set(look, side)
     let there = 1.0 - dim
     s.stage.size = s.desk.size
     let peer = side || !w.conf.peer.is_empty()
@@ -477,9 +480,9 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
     s.stage.hole = s.art.solid(u)
     if look == "mercury" {
         s.stage.bind(15, if s.stage.said is .Some(c) { c.sheet } else { 0 })
-        if s.stage.whole(w, look, s.root, s.desk.size) { s.stage.lake(n, s.world, s.art.shown, at) } else { s.paper(h.paper) }
+        if s.stage.whole(side) { s.stage.lake(n, s.world, s.art.shown, at) } else { s.paper(h.paper) }
     } else if eyes { s.stage.eyes(n, s.world, at) }
-    else if look == "calm" { if s.stage.sheet("together") != 0 { s.stage.painting(n, s.world, at) } else { s.paper(h.paper) } }
+    else if look == "calm" { if s.stage.sheet(17) != 0 { s.stage.painting(n, s.world, at) } else { s.paper(h.paper) } }
     else { s.stage.stage(if look == "clockwork" { CLOCKWORK } else if look == "prism" { PRISM } else if look == "tectonic" { TECTONIC } else { SYNAPSE }, n, s.world, at) }
     s.stage.hole = Area {}
     if eyes && w.eerie.there > 0.0 { let e = w.eerie; s.stage.time(mut s.sheet, e, n, s.world, at) }
@@ -492,7 +495,7 @@ fn Show.scene(mut s: Show, mut w: Wall, at: f64, seen: f64) needs { G, P, C } {
 fn Show.paper(s: Show, c: Ink) needs { G } { G.clear_color(c.r, c.g, c.b, 1.0); G.clear(0x4000) }
 
 fn Show.labor(mut s: Show, w: Wall, at: f64, seen: f64, h: Hues, there: f32) needs { G } {
-    let all = w.labors()
+    let all = if w.busy() { w.labors() } else { [] }
     let on = all.len() > 0
     let side = w.conf.side
     let start: f32 = if side && !w.bonded { MARGIN } else { 93.0 }

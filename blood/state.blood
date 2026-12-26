@@ -88,6 +88,7 @@ fn Wall.lit(w: Wall) -> bool { if w.conf.side { w.other().is_some() } else { w.m
 fn Wall.playing(w: Wall) -> bool { if w.other() is .Some(t) { if w.conf.side { return t.playing } }; w.main() && w.me.playing }
 fn Wall.long(w: Wall) -> f64 { if w.conf.side { if w.other() is .Some(t) { t.length } else { 0.0 } } else { w.me.length } }
 fn Wall.is_lake(w: Wall) -> bool { w.look == "mercury" }
+fn Wall.busy(w: Wall) -> bool { w.news.labors.len() > 0 || (w.far.linked && w.far.labors.len() > 0) }
 fn Wall.labors(w: Wall) -> Vec<Labor> {
     let all = w.news.labors.clone()
     if w.far.linked { for j in w.far.labors { all.push(j.clone()) } }

@@ -133,6 +133,8 @@ fn canvas_end(size: (i32, i32)) needs { G } { G.bind_frame(0x8D40, 0); G.viewpor
 struct Stage {
     block: u32                  // where the drawings read their numbers
     v: Vec<f32> = []
+    told: bool = false          // it has them as they are now
+    at: i64 = ROOM              // and there they would go next
     progs: Vec<Prog>
     meshes: Vec<Mesh> = []
     plates: Vec<Plate> = []     // those that are there
@@ -163,8 +165,6 @@ struct Stage {
 fn new_stage() -> Stage needs { G } {
     let b = Id {}
     G.buffers(1, mut b)
-    G.bind_buffer(0x8A11, b.v)
-    G.bind_base(0x8A11, 0, b.v)
     G.unit(0x84CF)
     let empty = texture(0x8058, 1, 1, 0x2600)
     G.put_picture(0x0DE1, 0, 0, 0, 1, 1, 0x1908, 0x1401, [0, 0, 0, 0])
@@ -186,13 +186,28 @@ fn Stage.make(mut s: Stage, i: u64) -> Prog needs { G, C } {
 }
 fn name_of(p: u32, name: str) -> i32 needs { G } { provide { std.mem.Arena } { let c = try { std.ffi.CStr.from_str(name)? } catch { _ => return -1 }; G.uniform(p, c) } }
 
+const ROOM: i64 = 65536
+/// Hands the numbers over, if they are others than before: one behind the other in one large room, so the driver has nothing
+/// to wait for and nothing to look for. Only when that is full does it give another one.
+fn Stage.hand(mut s: Stage) needs { G } {
+    if s.told { return }
+    s.told = true
+    let n = (s.v.len() * 4).to_i64()
+    G.bind_buffer(0x8A11, s.block)
+    if s.at + n > ROOM { G.room_for(0x8A11, ROOM, 0, 0x88E0); s.at = 0 }
+    let to = G.map(0x8A11, s.at, n, 0x26) // written only, nothing kept, no waiting
+    if to == 0 { return }
+    let _ = G.put_numbers(to, s.v, s.v.len() * 4)
+    let _ = G.unmap(0x8A11)
+    G.bind_range(0x8A11, 0, s.block, s.at, n)
+    s.at += (n + 255) / 256 * 256
+}
 /// Hands over the numbers and draws a net of `cols` by `rows`.
 fn Stage.net(mut s: Stage, i: u64, cols: i32, rows: i32) needs { G, C } {
     let p = s.make(i)
     G.use_program(p.p)
     G.set_pair(p.mesh, cols, rows)
-    G.bind_buffer(0x8A11, s.block)
-    G.fill(0x8A11, (s.v.len() * 4).to_i64(), s.v, 0x88E0)
+    s.hand()
     if cols == 1 { for k in 0..s.parts() { s.part(k); G.draw(5, 0, (rows + 1) * 2) }; s.whole_again(); return } // side by side, they follow each other as they are
     let at: Option<u64> = .None
     for k in 0..s.meshes.len() { if s.meshes[k].cols == cols && s.meshes[k].rows == rows { at = .Some(k) } }
@@ -234,8 +249,7 @@ fn Stage.box(mut s: Stage, i: u64, x: f32, y: f32, w: f32, h: f32, up: f32) need
     G.use_program(p.p)
     G.set4(p.box, x, y, w, h)
     G.set1(p.up, up)
-    G.bind_buffer(0x8A11, s.block)
-    G.fill(0x8A11, (s.v.len() * 4).to_i64(), s.v, 0x88E0)
+    s.hand()
     for k in 0..s.parts() { s.part(k); G.draw(5, 0, 4) }
     s.whole_again()
 }
@@ -249,6 +263,7 @@ fn cells(room: f32, step: f32) -> f32 { std.f32.ceil(room / step) + 2.0 }
 /// Begins a block: what stands at x, y in units, on a screen of w by h, and how much of it is there.
 fn Stage.begin(mut s: Stage, x: f32, y: f32, w: f32, h: f32, there: f32) {
     s.v.clear()
+    s.told = false
     one(mut s.v, [2.0 / w, 0.0, 0.0, 0.0, 0.0, -2.0 / h, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0 * x / w - 1.0, 1.0 - 2.0 * y / h, 0.0, 1.0, there])
 }
 
@@ -275,7 +290,6 @@ struct Scenery {
 }
 
 fn Stage.bind(s: Stage, unit: u32, sheet: u32) needs { G } { G.unit(0x84C0 + unit); G.bind_texture(0x0DE1, if sheet == 0 { s.empty } else { sheet }) }
-fn Stage.has(s: Stage, name: str) -> bool { for p in s.plates { if p.name == name { return true } }; false }
 
 /// Its soft light, for every fourth point of the screen and a little beyond.
 fn Stage.soften(mut s: Stage, at: Screen, i: u64) needs { G, C } {
@@ -371,6 +385,7 @@ fn Stage.piece(mut s: Stage, i: u64, area: u64, q: Quad) needs { G, C } {
     s.v[area + 1] = q.y
     s.v[area + 2] = q.z
     s.v[area + 3] = q.w
+    s.told = false
     s.net(i, if i == LAND || i == SHORE { 6 } else if i == FALL || i == MOUTH { 2 } else { 1 }, 1) // the haze changes along it
 }
 /// The same, but for some parts of it, one below the other.
@@ -748,7 +763,11 @@ fn Stage.take(mut s: Stage, i: u64, from: str) needs { G, C } {
 }
 /// All of them are read, or can't be.
 fn Stage.taken(mut s: Stage) { for x in s.list { s.read.push(x.path.clone()) }; s.list.clear() }
-fn Stage.sheet(s: Stage, name: str) -> u32 { for p in s.plates { if p.name == name { return p.sheet } }; 0 }
+fn Stage.sheet(s: Stage, unit: u32) -> u32 { for p in s.plates { if p.unit == unit { return p.sheet } }; 0 }
 /// Everything a look draws with, in its place.
-fn Stage.set(s: Stage, w: Wall, look: str, root: str, size: (i32, i32)) needs { G } { for x in needs_of(look, w, root, size) { s.bind(x.unit, s.sheet(x.name)) } }
-fn Stage.whole(s: Stage, w: Wall, look: str, root: str, size: (i32, i32)) -> bool { for x in needs_of(look, w, root, size) { if s.sheet(x.name) == 0 { return false } }; true }
+fn Stage.set(s: Stage, look: str, side: bool) needs { G } {
+    let (from, to) = if look == "mercury" { (5u32, 15u32) } else if look == "calm" { (16u32, 18u32) } else if look == "arcade" && !side { (19u32, 20u32) } else { (0u32, 0u32) }
+    for unit in from..to { s.bind(unit, s.sheet(unit)) }
+}
+/// All that the lake is made of is there: COMMON, LANDS and, on the tall wall alone, FALLS.
+fn Stage.whole(s: Stage, side: bool) -> bool { for unit in 5u32..if side { 13u32 } else { 15u32 } { if s.sheet(unit) == 0 { return false } }; true }
