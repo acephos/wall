@@ -176,3 +176,14 @@ test "unpacked is what was packed" {
     let t = new_texts()
     assert !(std.text.from_utf8_slice(t.all) ?? "").is_empty()
 }
+
+test "eight sines and powers at once are the same to the last bit" {
+    let x = -9000.0f32
+    while x < 9000.0 {
+        let (a, b) = (sines(std.simd.f32x8.splat(x)).to_array(), powers(std.simd.f32x8.splat(-x.abs() * 0.011)).to_array())
+        assert a[0] == x.sin() && a[7] == x.sin()
+        assert b[3] == std.f32.exp(-x.abs() * 0.011)
+        x += 0.3719
+    }
+    for x in [0.0f32, 0.0000001, -0.0002, 0.0002441, 1.5707964, 3.1415927, -87.4, -0.3465736] { assert sines(std.simd.f32x8.splat(x)).to_array()[2] == x.sin(); assert powers(std.simd.f32x8.splat(-x.abs())).to_array()[2] == std.f32.exp(-x.abs()) }
+}
