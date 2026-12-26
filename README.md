@@ -95,25 +95,26 @@ Changes to the file count at once. From a terminal: `wall look ribbons`, `wall s
 
 ## What it costs
 
-Measured on 24 December 2026 with a song and its words on both screens.
+Memory, processor and size measured on 26 December 2026, freshly started, with the eyes at rest on both screens; the rest on
+24 December with a song and its words.
 
 | | Mac mini from 2014, 1080 × 1920 | Laptop with a Ryzen 5 5600H, 2560 × 1440 |
 |:---|---:|---:|
-| Memory, all of it | 64 MB | 53 MB |
-| Processor, of one core | 3.3 % | 1.0 % |
+| Memory, all of it | 53 MB | 42 MB |
+| Processor, of one core | 1.9 % | 0.9 % |
 | Memory behind an open window | 9 MB | |
 | Processor behind an open window | 0.01 % | |
 
 | In detail | |
 |:---|:---|
-| **Size** | `paint` 648 KB, `wall` 888 KB. Nothing else to install |
+| **Size** | `paint` 505 KB, `wall` 400 KB. Nothing else to install |
 | **One picture of the lake** | 7.0 ms on the Mac's Intel Iris 5100, which we hold at 700 MHz to keep it cool |
 | **One picture of the others** | calm 1.7 · synapse 1.8 · prism 1.9 · tectonic 2.0 · ribbons 2.3 · clockwork 2.5 · eyes 3.7 ms |
 | **In step** | 38 of 38 changes of song, cover and look came within 22 ms on both screens, most within 7 |
 
 ## Made with Blood
 
-The whole wall is written in **[Blood](https://github.com/anomalyco/blood)**, [Anomaly](https://github.com/anomalyco)'s systems language: 10,500 lines
+The whole wall is written in **[Blood](https://github.com/anomalyco/blood)**, [Anomaly](https://github.com/anomalyco)'s systems language: 12,300 lines
 without any unsafe code, and the drawings in GLSL. The numbers above are its doing. It became two programs:
 
 - `paint` is the wall. It speaks Wayland itself and draws every look straight on the graphics chip.

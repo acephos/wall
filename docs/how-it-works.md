@@ -27,6 +27,8 @@ chip taught us, all of it measured:
   the song's line came out in steps.
 - The driver keeps a copy of every compiled piece of a program for as long as it may be needed, about 0.3 MB each, so the pieces are
   let go once a drawing is put together (`scene.blood`).
+- The drawings' texts lie packed in the program (`drawings.sh`, `unpack.blood`), and only those the wall needs are unpacked. The
+  numbers for the chip go into one room that is kept, and only when they have changed.
 
 Words are set by Pango and drawn once by Cairo, side by side on one sheet in the chip's memory (`letters.blood`), so a picture takes
 them from there for next to nothing. `page.blood` and `walls.blood` say what stands where, `sheet.blood` finds out which boxes have
@@ -43,7 +45,9 @@ tenth of a second when they end, and ended when they hang. A break in the link s
 Everything the pictures can't do themselves is the helper, `bin/wall`. It speaks to the sound server, PipeWire, the message bus and
 T3's database directly, by their own protocols and file format, so it needs no library but libc and starts in about 2 ms. The wall
 starts it once for each thing it has to know (`crew.blood`), and every one of them says it line by line. A cover is a picture made by a
-stranger, so the helper reads that too and hands the wall nothing but points.
+stranger, so the helper reads that too and hands the wall nothing but points. Its readers for PNG, JPEG and WebP are its own
+(`picture.blood`, `jpeg.blood`, `webp.blood`): they work on eight points at once and give the points the usual libraries give, and a
+damaged file is refused, never half shown. The pictures of a look are read by two processes at once.
 
 The music is heard by `wall ear` on the main machine: every 20 ms the loudness of eight bands, and the moments a
 drum, a note or a sharp sound begins, each stamped with when it sounded. The
@@ -56,7 +60,8 @@ says, `wall sync MS` moves effects and lyrics together.
 What the wall knows of the computer comes from `wall watch`: a JSON line whenever
 something changes. It sleeps until the kernel tells it that T3's database, the job file, the note or the wallpaper
 changed, so those show within milliseconds; only the sensors are asked, every 8 s. It reads the pages of the
-database itself (`db.blood`), never writing.
+database itself (`db.blood`), never writing, and only what is new: the log beside the database tells which pages T3 has written
+since the last look, and of those only the columns that are shown are read (`chats.blood`).
 `wall listen` and `wall call` keep the two walls in touch: one loop without threads that walks once over each
 message and passes on only what a wall may say.
 
