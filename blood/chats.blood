@@ -10,14 +10,18 @@ const SHOWN: u64 = 4 // chats the wall has room for
 struct Chats {
     base: Base = Base {}
     path: str
-    runs: str = "" // the chats at work when the two below were counted
+    runs: Vec<Run> = [] // the chats at work, and what they were made of
+    working: Grid = Grid {}
+    titles: Grid = Grid {}
+    asks: Grid = Grid {}
+    ids: str = "" // the chats at work when the two below were counted
     counted: i64 = 0
     count: i64 = 0
     done: str = ""
     known: Vec<Step> = [] // steps already read, with the mark each row had
 }
 struct Step { row: u64, mark: u64 = 0, kind: str = "", told: str = "" }
-struct Run { id: str, since: str, title: str, waiting: bool }
+struct Run { id: str, since: str, title: str, waiting: bool, steps: str = "", from: Made = Made {} }
 
 /// When this day began here, written the way T3 writes times.
 fn day_start(now: i64) -> str needs { C } {
@@ -36,57 +40,78 @@ fn two(n: i32) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// The JSON for the wall, or nothing when the database cannot be read now.
 fn Chats.read(mut c: Chats, now: i64) -> Option<str> needs { C } {
+    let out = c.said(now)
+    if out is .None { c.base.turn += 1 } // what was read may be mixed
+    out
+}
+fn Chats.said(mut c: Chats, now: i64) -> Option<str> needs { C } {
     if !c.base.begin(c.path) { return .None }
-    let (titles, asks, all): (Vec<Vec<str>>, Vec<Vec<str>>, Vec<Vec<str>>) = ([], [], [])
-    if !c.base.table(RUNS, ["run_id", "thread_id", "status", "requested_at", "completed_at"], mut all) { return .None }
-    if !c.base.table(THREADS, ["thread_id", "title", "deleted_at"], mut titles) || !c.base.table(ASKS, ["thread_id", "status", "resolved_at"], mut asks) { return .None }
-    let runs: Vec<Run> = []
-    let ids = ""
-    for r in all {
-        if !r[4].is_empty() || !(r[2] == "running" || r[2] == "starting" || r[2] == "waiting") { continue }
-        let title: Option<str> = .None
-        for t in titles { if t[0] == r[1] && t[2].is_empty() { title = .Some(clean(t[1], 34)) } }
-        let .Some(name) = title else { continue }
-        let waiting = false
-        for a in asks { if a[0] == r[1] && a[1] == "pending" && a[2].is_empty() { waiting = true } }
-        ids.push(r[0])
-        runs.push(Run { id: r[0].clone(), since: r[3].clone(), title: name, waiting })
-    }
-    in_order(mut runs, { (a: Run, b: Run) -> bool => if a.waiting != b.waiting { a.waiting } else { a.since > b.since } })
+    if !c.who(now) { return .None }
     let out = std.bytes.Bytes.with_capacity(2048)
     out.push_str("{\"active\":[")
-    for i in 0..std.num.min(runs.len(), SHOWN) {
+    for i in 0..std.num.min(c.runs.len(), SHOWN) {
         next(mut out)
         out.push_byte('{')
-        text(mut out, "title", runs[i].title)
-        text(mut out, "started", runs[i].since)
-        flag(mut out, "waiting", runs[i].waiting)
+        text(mut out, "title", c.runs[i].title)
+        text(mut out, "started", c.runs[i].since)
+        flag(mut out, "waiting", c.runs[i].waiting)
         key(mut out, "steps")
+        if !c.base.still(mut c.runs[i].from) {
+            let steps = std.bytes.Bytes.with_capacity(256)
+            let id = c.runs[i].id.clone()
+            c.base.read.clear()
+            if !c.write_steps(mut steps, id) { return .None }
+            c.runs[i].from = c.base.made()
+            c.runs[i].steps = done(steps)
+        }
         out.push_byte('[')
-        if !c.write_steps(mut out, runs[i].id) { return .None }
+        out.push_str(c.runs[i].steps)
         out.push_str("]}")
     }
-    out.push_byte(']')
-    // These two change only when a chat starts or ends
-    if ids != c.runs || now - c.counted > 60000 || now < c.counted {
-        let today = day_start(now)
-        c.count = 0
-        let last = ""
-        c.done = ""
-        for r in all {
-            if r[3] >= today { c.count += 1 }
-            if r[4] <= last { continue }
-            for t in titles { if t[0] == r[1] && t[2].is_empty() { last = r[4].clone(); c.done = clean(t[1], 60) } }
-        }
-        c.runs = ids
-        c.counted = now
-    }
     if !c.base.held() { c.counted = 0; return .None }
-    num(mut out, "total", runs.len().to_i64())
+    out.push_byte(']')
+    num(mut out, "total", c.runs.len().to_i64())
     text(mut out, "last", c.done)
     num(mut out, "today", c.count)
     out.push_byte('}')
     .Some(done(out))
+}
+fn title_of(titles: Grid, chat: str, most: u64) -> Option<str> { for l in titles.leaves { for t in l.rows { if t[0] == chat { return .Some(clean(t[1], most)) } } }; .None }
+/// Reads which chats are at work.
+fn Chats.who(mut c: Chats, now: i64) -> bool needs { C } {
+    if !c.base.table(RUNS, ["run_id", "thread_id", "status", "requested_at", "completed_at"], { r => r[4].is_empty() && (r[2] == "running" || r[2] == "starting" || r[2] == "waiting") }, mut c.working) { return false }
+    if !c.base.table(THREADS, ["thread_id", "title", "deleted_at"], { r => r[2].is_empty() }, mut c.titles) { return false }
+    if !c.base.table(ASKS, ["thread_id", "status", "resolved_at"], { r => r[1] == "pending" && r[2].is_empty() }, mut c.asks) { return false }
+    let runs: Vec<Run> = []
+    let ids = ""
+    for l in c.working.leaves { for r in l.rows {
+        let .Some(name) = title_of(c.titles, r[1], 34) else { continue }
+        let waiting = false
+        for l in c.asks.leaves { for a in l.rows { if a[0] == r[1] { waiting = true } } }
+        ids.push(r[0])
+        let new = Run { id: r[0].clone(), since: r[3].clone(), title: name, waiting }
+        for old in mut c.runs { if old.id == new.id { new.steps = old.steps.clone(); new.from = std.mem.replace<Made>(mut old.from, Made {}) } }
+        runs.push(new)
+    } }
+    in_order(mut runs, { (a: Run, b: Run) -> bool => if a.waiting != b.waiting { a.waiting } else { a.since > b.since } })
+    c.runs = runs
+    // These two change only when a chat starts or ends
+    if ids != c.ids || now - c.counted > 60000 || now < c.counted {
+        let today = day_start(now)
+        c.count = 0
+        let last = ""
+        c.done = ""
+        let all = Grid {}
+        if !c.base.table(RUNS, ["thread_id", "requested_at", "completed_at"], every, mut all) { return false }
+        for l in all.leaves { for r in l.rows {
+            if r[1] >= today { c.count += 1 }
+            if r[2] <= last { continue }
+            if title_of(c.titles, r[0], 60) is .Some(t) { last = r[2].clone(); c.done = t }
+        } }
+        c.ids = ids
+        c.counted = now
+    }
+    true
 }
 
 /// A run's newest steps in plain words, never the raw command.

@@ -7,9 +7,26 @@
 namespace wall
 
 /// `places`: which page each frame of the second file holds, as far as we have read that list. `ino`: which second file that was.
+/// read: the pages read lately
 struct Base {
     main: i32 = -1, wal: i32 = -1, shm: i32 = -1, page: u64 = 0, frames: u64 = 0, salt: u64 = 0, places: Vec<u32> = [], ino: i64 = -1
     schema: u32 = 0, things: Vec<Thing> = []
+    turn: u64 = 1, first: Made = Made {}, read: Vec<u32> = []
+}
+/// Something made of these pages. It stays true until T3 writes one of them, and every page it writes joins the list above.
+/// turn: goes up when the list begins anew, and what was made before it no longer counts. at: how far the list has been looked through.
+struct Made { turn: u64 = 0, at: u64 = 0, pages: Vec<u32> = [] }
+
+fn Base.still(b: Base, mut m: Made) -> bool {
+    if m.turn == 0 || m.turn != b.turn || m.at > b.places.len() || b.wal < 0 || b.shm < 0 { return false }
+    for p in b.places[m.at..b.places.len()] { if m.pages.contains(p) { return false } }
+    m.at = b.places.len()
+    true
+}
+/// Everything read since the last time belongs to it.
+fn Base.made(mut b: Base) -> Made {
+    let pages = std.mem.replace<Vec<u32>>(mut b.read, [])
+    Made { turn: b.turn, at: b.places.len(), pages }
 }
 /// A table or an index: where it begins, and the words that made it.
 struct Thing { name: str, top: u64, sql: str }
@@ -17,6 +34,8 @@ struct Thing { name: str, top: u64, sql: str }
 fn Base.shut(mut b: Base) needs { C } {
     for fd in [b.main, b.wal, b.shm] { if fd >= 0 { C.close(fd); () } }
     b.main = -1; b.wal = -1; b.shm = -1; b.ino = -1; b.salt = 0; b.schema = 0
+    b.turn += 1
+    b.places.clear()
 }
 
 fn number_of(path: str) -> i64 needs { C } { let s = Stat { w: [0; 18] }; if C.stat(z(path), mut s) == 0 { s.w[1] } else { 0 } }
@@ -32,14 +51,17 @@ fn Base.begin(mut b: Base, path: str) -> bool needs { C } {
         b.ino = ino
     }
     if b.main < 0 || !b.list() { return false }
+    if b.still(mut b.first) { return true }
     let first = std.Vec.filled<u8>(b.page, 0)
+    b.read.clear()
     if !b.load(1, mut first) { return false }
+    b.first = b.made()
     let schema = u32_at(first, 40)
     if schema != b.schema || b.things.is_empty() {
-        let all: Vec<Vec<str>> = []
-        if !b.rows(1, [1, 3, 4], mut all) || !b.held() { return false }
+        let all = Grid {}
+        if !b.grid(mut all, 1, [1, 3, 4], every) || !b.held() { b.turn += 1; return false }
         b.things.clear()
-        for r in all { b.things.push(Thing { name: r[0].clone(), top: whole_of(r[1]).to_u64(), sql: r[2].clone() }) }
+        for l in all.leaves { for r in l.rows { b.things.push(Thing { name: r[0].clone(), top: whole_of(r[1]).to_u64(), sql: r[2].clone() }) } }
         b.schema = schema
     }
     true
@@ -61,7 +83,7 @@ fn Base.list(mut b: Base) -> bool needs { C } {
     let size = h[14].to_u64() | (h[15].to_u64() << 8)
     b.page = if size == 1 { 65536 } else { size }
     if b.page < 512 || frames > 4000000 { return false }
-    if salt != b.salt || frames < b.places.len() { b.places.clear() }
+    if salt != b.salt || frames < b.places.len() { b.places.clear(); b.turn += 1 }
     b.frames = frames
     b.salt = salt
     let buf: [u8; 16384] = [0; 16384]
@@ -69,7 +91,7 @@ fn Base.list(mut b: Base) -> bool needs { C } {
         let done_ = b.places.len()
         let (block, from): (u64, u64) = if done_ < 4062 { (0u64, 136 + done_ * 4) } else { ((done_ - 4062) / 4096 + 1, (done_ - 4062) % 4096 * 4) }
         let here = std.num.min(frames - done_, (16384 - from) / 4)
-        if !get(b.shm, mut buf[0..here * 4], block * 32768 + from) { b.places.clear(); return false }
+        if !get(b.shm, mut buf[0..here * 4], block * 32768 + from) { b.places.clear(); b.turn += 1; return false }
         for i in 0..here { b.places.push(u32_at(buf, i * 4)) }
     }
     true
@@ -82,10 +104,11 @@ fn Base.held(b: Base) -> bool needs { C } {
     get(b.shm, mut h, 0) && u64_at(h, 32) == b.salt && u32_at(h, 16).to_u64() >= b.frames && u32_at(h, 96).to_u64() <= b.frames
 }
 
-fn Base.load(b: Base, page: u64, mut buf: [u8]) -> bool needs { C } {
+fn Base.load(mut b: Base, page: u64, mut buf: [u8]) -> bool needs { C } {
     if page == 0 { return false }
     let i = b.places.len()
     let want = page.to_u32()
+    if !b.read.contains(want) { b.read.push(want) }
     while i > 0 {
         i -= 1
         if b.places[i] == want { return get(b.wal, mut buf, 32 + i * (b.page + 24) + 24) }
@@ -129,32 +152,64 @@ fn row(b: [u8], want: [u64]) -> Vec<str> {
     out
 }
 
-/// Every row of the table whose first page is `top`.
-fn Base.rows(b: Base, top: u64, want: [u64], mut out: Vec<Vec<str>>) -> bool needs { C } {
-    let todo: Vec<u64> = [top]
+/// Some columns of a table's rows, page by page, and the pages that say where those are.
+struct Grid { turn: u64 = 0, at: u64 = 0, inner: Vec<u32> = [], leaves: Vec<Leaf> = [] }
+struct Leaf { page: u32, rows: Vec<Vec<str>> }
+fn every(r: Vec<str>) -> bool { r.len() > 0 }
+
+/// The rows that `keep` wants, of the table whose first page is `top`: all of them, or, when they are known, those of the pages that are new.
+fn Base.grid(mut b: Base, mut s: Grid, top: u64, want: [u64], keep: fn(Vec<str>) -> bool) -> bool needs { C } {
     let buf = std.Vec.filled<u8>(b.page, 0)
-    let read: u64 = 0
-    while !todo.is_empty() {
-        let page = todo.pop() ?? 0
-        read += 1
-        if read > 20000 || !b.load(page, mut buf) { return false }
-        let head: u64 = if page == 1 { 100 } else { 0 }
-        let kind = buf[head]
-        let cells = big(buf, head + 3, 2)
-        if kind != 13 && kind != 5 { return false }
-        let list = head + (if kind == 5 { 12 } else { 8 })
-        if list + cells * 2 > b.page { return false }
-        if kind == 5 { todo.push(big(buf, head + 8, 4)) }
-        for i in 0..cells {
-            let at = big(buf, list + i * 2, 2)
-            if at + 4 > b.page { return false }
-            if kind == 5 { todo.push(big(buf, at, 4)); continue }
-            let len = varint(buf, mut at)
-            varint(buf, mut at)
-            let here = b.here(len)
-            if at + here > b.page { return false }
-            out.push(row(buf[at..at + here], want))
+    let known = s.turn == b.turn && s.at <= b.places.len() && b.shm >= 0 && b.wal >= 0
+    let changed: Vec<u32> = []
+    if known { for i in s.at..b.places.len() { let p = b.places[i]; if s.inner.contains(p) { known = false }; if !changed.contains(p) { changed.push(p) } } }
+    s.turn = 0
+    if known {
+        for i in 0..s.leaves.len() {
+            if !changed.contains(s.leaves[i].page) { continue }
+            let rows: Vec<Vec<str>> = []
+            if !b.load(s.leaves[i].page.to_u64(), mut buf) || !b.leaf(buf, want, keep, mut rows) { return false }
+            s.leaves[i].rows = rows
         }
+    } else {
+        s.inner.clear()
+        s.leaves.clear()
+        let todo: Vec<u64> = [top]
+        while !todo.is_empty() {
+            let page = todo.pop() ?? 0
+            if s.inner.len() + s.leaves.len() >= 20000 || !b.load(page, mut buf) { return false }
+            let head: u64 = if page == 1 { 100 } else { 0 }
+            if buf[head] == 13 {
+                let rows: Vec<Vec<str>> = []
+                if !b.leaf(buf, want, keep, mut rows) { return false }
+                s.leaves.push(Leaf { page: page.to_u32(), rows })
+                continue
+            }
+            let cells = big(buf, head + 3, 2)
+            if buf[head] != 5 || head + 12 + cells * 2 > b.page { return false }
+            s.inner.push(page.to_u32())
+            todo.push(big(buf, head + 8, 4))
+            for i in 0..cells { let at = big(buf, head + 12 + i * 2, 2); if at + 4 > b.page { return false }; todo.push(big(buf, at, 4)) }
+        }
+    }
+    s.turn = b.turn
+    s.at = b.places.len()
+    true
+}
+/// The rows of one page. Only the table of tables begins with the head of the file.
+fn Base.leaf(b: Base, buf: [u8], want: [u64], keep: fn(Vec<str>) -> bool, mut out: Vec<Vec<str>>) -> bool {
+    let head: u64 = if buf[0] == 'S' { 100 } else { 0 }
+    let cells = big(buf, head + 3, 2)
+    if buf[head] != 13 || head + 8 + cells * 2 > b.page { return false }
+    for i in 0..cells {
+        let at = big(buf, head + 8 + i * 2, 2)
+        if at + 4 > b.page { return false }
+        let len = varint(buf, mut at)
+        varint(buf, mut at)
+        let here = b.here(len)
+        if at + here > b.page { return false }
+        let r = row(buf[at..at + here], want)
+        if keep(r) { out.push(r) }
     }
     true
 }
@@ -193,15 +248,14 @@ fn Base.columns(b: Base, table: str, names: [str]) -> Vec<u64> {
     out
 }
 
-/// These columns of every row of a table.
-fn Base.table(b: Base, name: str, columns: [str], mut out: Vec<Vec<str>>) -> bool needs { C } {
+fn Base.table(mut b: Base, name: str, columns: [str], keep: fn(Vec<str>) -> bool, mut s: Grid) -> bool needs { C } {
     let want = b.columns(name, columns)
     let .Some(i) = b.thing(name) else { return false }
-    want.len() > 0 && b.rows(b.things[i].top, want, mut out)
+    want.len() > 0 && b.grid(mut s, b.things[i].top, want, keep)
 }
 
 /// The numbers of the last `most` rows, latest first, that an index has under this word.
-fn Base.last(b: Base, page: u64, word: str, most: u64, deep: u64, mut out: Vec<u64>) -> bool needs { C } {
+fn Base.last(mut b: Base, page: u64, word: str, most: u64, deep: u64, mut out: Vec<u64>) -> bool needs { C } {
     let buf = std.Vec.filled<u8>(b.page, 0)
     if deep > 20 || !b.load(page, mut buf) { return false }
     let inner = buf[0] == 2
@@ -257,7 +311,7 @@ fn compare(a: [u8], b: [u8]) -> i64 {
 }
 
 /// All of the row with this number, also what lies on other pages; nothing if there is none, or if it still has this `mark`.
-fn Base.row_of(b: Base, top: u64, number: u64, mut mark: u64) -> Vec<u8> needs { C } {
+fn Base.row_of(mut b: Base, top: u64, number: u64, mut mark: u64) -> Vec<u8> needs { C } {
     let page = top
     let buf = std.Vec.filled<u8>(b.page, 0)
     for _ in 0..20u64 {
