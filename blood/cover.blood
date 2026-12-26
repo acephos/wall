@@ -25,11 +25,12 @@ fn cover(address: str, to: str) -> i32 needs { C } {
     let (a, b) = if most > COVER * 5 / 4 { (std.num.max(1, w * COVER / most).to_u64(), std.num.max(1, h * COVER / most).to_u64()) } else { (w.to_u64(), h.to_u64()) }
     let small = sized(std.mem.replace<Vec<u8>>(mut picture.points, []), w.to_u64(), h.to_u64(), a, b)
     let (w, h) = (a, b)
-    let out = std.bytes.Bytes.with_capacity(20000 + w * h * 4)
-    out.push_str("cover $w $h\n")
-    out.push_bytes(light(small, w, h))
-    out.push_bytes(small)
-    if !kept(to, out) { return 1 }
+    let fd = beside(to)
+    if fd < 0 { return 1 }
+    put(fd, "cover $w $h\n")
+    put(fd, light(small, w, h))
+    put(fd, small)
+    if !kept(to, fd) { return 1 }
     say("ready")
     0
 }

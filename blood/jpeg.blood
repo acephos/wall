@@ -30,55 +30,70 @@ fn book(d: [u8], steady: bool) -> Book fails { Broken } {
 }
 
 /// The bits, up to the next mark in the file; a real 255 has a nought behind it.
+@derive(Copy)
 struct Tape { at: u64, hold: u64 = 0, have: u32 = 0 }
-@overflow(wrap)
-fn Tape.fill(mut s: Tape, b: [u8]) {
-    while s.have <= 56 && s.at < b.len() {
-        let c = b[s.at]
-        if c == 255 { if s.at + 1 >= b.len() || b[s.at + 1] != 0 { break }; s.at += 1 }
-        s.at += 1
-        s.hold |= c.to_u64() << (56 - s.have)
-        s.have += 8
+@inline(never) @overflow(wrap)
+fn topped(s: Tape, b: [u8]) -> Tape {
+    let t = s
+    if t.at + 8 <= b.len() {
+        // Eight at once, when none of them is 255
+        let v = std.bytes.load_u64_be(b, t.at)
+        if (~v - 0x0101010101010101) & v & 0x8080808080808080 == 0 {
+            let n = (64 - t.have) >> 3
+            t.hold |= v >> t.have
+            t.at += n.to_u64()
+            t.have += n * 8
+            return t
+        }
     }
+    while t.have <= 56 && t.at < b.len() {
+        let c = b[t.at]
+        if c == 255 { if t.at + 1 >= b.len() || b[t.at + 1] != 0 { break }; t.at += 1 }
+        t.at += 1
+        t.hold |= c.to_u64() << (56 - t.have)
+        t.have += 8
+    }
+    t
 }
-@inline @overflow(wrap)
+@inline(always) @overflow(wrap)
 fn Tape.take(mut s: Tape, b: [u8], n: u32) -> i32 fails { Broken } {
-    if s.have < n { s.fill(b); need(s.have >= n)? }
+    if s.have < n { s = topped(s, b); need(s.have >= n)? }
     let v = (s.hold >> 1 >> (63 - n)).to_i32()
     s.hold = s.hold << n
     s.have -= n
     v
 }
 /// A number of `n` bits; the lower half of them are the ones below nought.
-@inline @overflow(wrap)
+@inline(always) @overflow(wrap)
 fn Tape.number(mut s: Tape, b: [u8], n: u32) -> i32 fails { Broken } {
     if n == 0 { return 0 }
     let v = s.take(b, n)?
     if v >> (n - 1).to_i32() == 0 { v - (1i32 << n.to_i32()) + 1 } else { v }
 }
-@inline @overflow(wrap)
+@inline(always) @overflow(wrap)
 fn Tape.next(mut s: Tape, b: [u8], c: view Book, gently: bool) -> u32 fails { Broken } {
-    if s.have < 16 { s.fill(b) }
+    if s.have < 16 { s = topped(s, b) }
     let e = c.quick[s.hold >> 54].to_u32()
-    if e == 0 || e & 255 > s.have { return s.rare(b, c, gently)? }
+    if e == 0 || e & 255 > s.have { let (t, v) = rare(s, b, c, gently)?; s = t; return v }
     s.hold = s.hold << (e & 255)
     s.have -= e & 255
     e >> 8
 }
-@cold @overflow(wrap)
-fn Tape.rare(mut s: Tape, b: [u8], c: view Book, gently: bool) -> u32 fails { Broken } {
+@inline(never) @overflow(wrap)
+fn rare(s: Tape, b: [u8], c: view Book, gently: bool) -> (Tape, u32) fails { Broken } {
+    let t = s
     for l in 11..17u32 {
-        let code = (s.hold >> (64 - l)).to_i32()
+        let code = (t.hold >> (64 - l)).to_i32()
         if code > c.last[l.to_u64()] { continue }
-        let _ = s.take(b, l)?
+        let _ = t.take(b, l)?
         let i = (code + c.from[l.to_u64()]).to_u64()
         need(i < c.say.len())?
-        return c.say[i].to_u32()
+        return (t, c.say[i].to_u32())
     }
     // A code that doesn't exist counts as nought, as everyone reads it
     need(gently)?
-    let _ = s.take(b, 17)?
-    0
+    let _ = t.take(b, 17)?
+    (t, 0)
 }
 
 fn jpeg(b: [u8]) -> Image fails { Broken } {
@@ -182,7 +197,7 @@ fn jpeg(b: [u8]) -> Image fails { Broken } {
             scans += 1
             toil += units.to_u64() * total * (to + 1 - from)
             need(scans <= 64 && toil <= most * 1024 && (scans > 1 || total / 8 <= b.len() - at))?
-            if scans == 1 { for t in mut all { let n = t.wide.to_u64() * t.high.to_u64() * 64; if finer { t.waves = std.Vec.filled(n, 0) }; planes.push(std.Vec.filled(if finer { 0 } else { n }, 0)) } }
+            if scans == 1 { for t in mut all { let n = t.wide.to_u64() * t.high.to_u64() * 64; if finer { t.waves = std.Vec.filled(n, 0) }; planes.push(std.Vec.filled(if finer { 0 } else { n + 32 }, 0)) } }
             let s = Tape { at }
             let (before, rest, stops) = ([0i32; 4], 0u32, 0u64)
             for i in 0..total {
@@ -230,23 +245,24 @@ fn jpeg(b: [u8]) -> Image fails { Broken } {
     }
     need(scans > 0 && seen == (1u32 << all.len().to_u32()) - 1)?
     let wide = w.to_u64()
-    let points: Vec<u8> = std.Vec.filled(wide * h.to_u64() * 4, 255)
+    let points: Vec<u8> = std.Vec.filled(wide * h.to_u64() * 4 + 32, 0)
     let line: Vec<Vec<u8>> = []
     for k in 0..all.len() {
-        line.push(std.Vec.filled(wide, 0))
+        line.push(std.Vec.filled(wide + 48, 0))
         need(mh % all[k].h == 0 && mv % all[k].v == 0)?
         if finer {
             let n = all[k].wide.to_u64() * all[k].high.to_u64()
-            planes[k] = std.Vec.filled(n * 64, 0)
+            planes[k] = std.Vec.filled(n * 64 + 32, 0)
             for i in 0..n { let x = i % all[k].wide.to_u64(); seen_block(all[k].waves[i * 64..i * 64 + 64], all[k].q, even_block(all[k].waves[i * 64 + 1..i * 64 + 64]), mut planes[k], (i - x) * 64 + x * 8, all[k].wide.to_u64() * 8) }
         }
     }
     let as_they_are = !plain && (adobe == 0 || adobe < 0 && all.len() == 3 && all[0].id == 'R' && all[1].id == 'G' && all[2].id == 'B')
-    let sums: Vec<u32> = std.Vec.filled(wide, 0)
+    let sums: Vec<u8> = std.Vec.filled(wide * 2 + 80, 0)
     for y in 0..h.to_u64() {
         for k in 0..all.len() { tone_row(planes[k], all[k].wide, w, h, mh / all[k].h, mv / all[k].v, y, mut sums, mut line[k]) }
-        painted(line, all.len(), as_they_are, adobe > 0, mut points[y * wide * 4..(y + 1) * wide * 4])
+        painted(line, wide, all.len(), as_they_are, adobe > 0, mut points[y * wide * 4..points.len()])
     }
+    points.truncate(wide * h.to_u64() * 4)
     Image { w, h, points }
 }
 /// Goes to the next mark in the file and says which it is.
@@ -296,7 +312,7 @@ fn finer_block(b: [u8], mut s: Tape, mut c: [i16], letters: view Book, from: u64
     }
 }
 /// One bit more of a wave that is there already.
-@inline @overflow(wrap)
+@inline(always) @overflow(wrap)
 fn more(b: [u8], mut s: Tape, mut c: i16, one: i32) fails { Broken } {
     let v = c.to_i32()
     if s.take(b, 1)? != 0 && v & one == 0 { c = (if v >= 0 { v + one } else { v - one }).to_i16() }
@@ -311,19 +327,20 @@ fn seen_block(c: [i16], q: [i32; 64], flat: bool, mut to: [u8], at: u64, wide: u
         for y in 0..8u64 { std.bytes.store_u64_le_slice(mut to, at + y * wide, v) }
         return
     }
-    let v: [i32; 64] = [0; 64]
-    for i in 0..64u64 { v[i] = c[i].to_i32() * q[i] }
-    waved(mut v, 11)
-    waved(mut v, 18)
-    for y in 0..8u64 { for x in 0..8u64 { to[at + y * wide + x] = byte(v[y * 8 + x] + 128) } }
+    let r: [simd<i32, 8>; 8] = [spread(0); 8]
+    for i in 0..8u64 { r[i] = std.simd.i32x8.widen_i16(std.simd.i16x8.load_slice(c, i * 8)) * std.simd.i32x8.load_slice(q, i * 8) }
+    let v = waved(r, 11)
+    let t: [i32; 64] = [0; 64] // turned on its side
+    for i in 0..8u64 { let x = v[i].to_array(); for j in 0..8u64 { t[j * 8 + i] = x[j] } }
+    for i in 0..8u64 { r[i] = std.simd.i32x8.load_slice(t, i * 8) }
+    v = waved(r, 18)
+    for i in 0..8u64 { v[i] = v[i] + spread(128) }
+    let (a, d) = (four(v[0], v[1], v[2], v[3]).to_array(), four(v[4], v[5], v[6], v[7]).to_array())
+    for y in 0..8u64 { std.bytes.store_u32_le_slice(mut to, at + y * wide, a[y].to_u32()); std.bytes.store_u32_le_slice(mut to, at + y * wide + 4, d[y].to_u32()) }
 }
-@inline
-fn spread(n: i32) -> simd<i32, 8> { std.simd.i32x8.splat(n) }
-/// One way of it, by the numbers everyone uses (Loeffler, 13 bits); what comes out is turned on its side.
+/// One way of it, by the numbers everyone uses (Loeffler, 13 bits).
 @overflow(wrap)
-fn waved(mut v: [i32; 64], by: i32) {
-    let r: [simd<i32, 8>; 8] = [std.simd.i32x8.splat(0); 8]
-    for i in 0..8u64 { r[i] = std.simd.i32x8.load_slice(v, i * 8) }
+fn waved(r: [simd<i32, 8>; 8], by: i32) -> [simd<i32, 8>; 8] {
     let z = (r[2] + r[6]) * spread(4433)
     let (a, c) = (z - r[6] * spread(15137), z + r[2] * spread(6270))
     let half = spread(1 << (by - 1))
@@ -332,44 +349,35 @@ fn waved(mut v: [i32; 64], by: i32) {
     let (s0, s1, s2, s3) = ((r[7] + r[1]) * spread(7373), (r[5] + r[3]) * spread(20995), (r[7] + r[3]) * spread(16069), (r[5] + r[1]) * spread(3196))
     let all = (r[7] + r[3] + r[5] + r[1]) * spread(9633)
     let odd = [r[1] * spread(12299) - s0 - s3 + all, r[3] * spread(25172) - s1 - s2 + all, r[5] * spread(16819) - s1 - s3 + all, r[7] * spread(2446) - s0 - s2 + all]
-    for i in 0..4u64 {
-        let (x, y) = (((even[i] + odd[i]) >> spread(by)).to_array(), ((even[i] - odd[i]) >> spread(by)).to_array())
-        for j in 0..8u64 { v[j * 8 + i] = x[j]; v[j * 8 + 7 - i] = y[j] }
-    }
+    let out: [simd<i32, 8>; 8] = [half; 8]
+    for i in 0..4u64 { out[i] = (even[i] + odd[i]) >> spread(by); out[7 - i] = (even[i] - odd[i]) >> spread(by) }
+    out
 }
 
 /// Row `y` of one color, as wide as the picture: where it has fewer points, they are laid between each other.
 @overflow(wrap)
-fn tone_row(p: [u8], wide: u32, w: u32, h: u32, by_x: u32, by_y: u32, y: u64, mut sums: [u32], mut to: [u8]) {
+fn tone_row(p: [u8], wide: u32, w: u32, h: u32, by_x: u32, by_y: u32, y: u64, mut sums: [u8], mut to: [u8]) {
     let wide = wide.to_u64() * 8
     let (n, high) = (((w + by_x - 1) / by_x).to_u64(), ((h + by_y - 1) / by_y).to_u64())
     let soft = by_x == 2 && n > 2
     if by_y == 2 && (soft || by_x == 1) {
-        let (near, far) = rows(p, wide, n, high, y)
-        blended(near, far, mut sums[0..n])
-        if soft { widened(sums[0..n], (8, 7), 4, mut to) } else { let r = 1 + (y & 1).to_u32(); for x in 0..n { to[x] = ((sums[x] + r) >> 2).to_u8() } }
+        let (near, far) = rows(p, wide, high, y)
+        if soft { widened(near, far, n, (8, 7), mut sums, mut to) } else { let r = 1 + (y & 1).to_u32(); for x in 0..n { to[x] = ((near[x].to_u32() * 3 + far[x].to_u32() + r) >> 2).to_u8() } }
         return
     }
-    let row = p[y / by_y.to_u64() * wide..y / by_y.to_u64() * wide + n]
-    if soft && by_y == 1 { for x in 0..n { sums[x] = row[x].to_u32() }; widened(sums[0..n], (1, 2), 2, mut to); return }
-    if by_x == 1 { let _ = std.slice.copy_bytes(mut to[0..n], row); return }
-    for x in 0..to.len() { to[x] = row[x / by_x.to_u64()] }
+    let row = p[y / by_y.to_u64() * wide..p.len()]
+    if soft && by_y == 1 { widened(row, row, n, (4, 8), mut sums, mut to); return } // four times too much, and that goes with the four bits
+    if by_x == 1 { let _ = std.slice.copy_bytes(mut to[0..n], row[0..n]); return }
+    for x in 0..w.to_u64() { to[x] = row[x / by_x.to_u64()] }
 }
+const TINTS: [i32; 13] = [256, 91881, -11728000, 16, 0, 22554, 46802, -8844800, 0, 0, 116130, -14831872, 0]
 /// Its colors from light and two shades, or from the four inks of a printer.
 @overflow(wrap)
-fn painted(line: [Vec<u8>], many: u64, as_they_are: bool, turned: bool, mut to: [u8]) {
+fn painted(line: [Vec<u8>], n: u64, many: u64, as_they_are: bool, turned: bool, mut to: [u8]) {
     let one = line[0].view_of()
-    if many == 1 { for x in 0..one.len() { let v = one[x]; to[x * 4] = v; to[x * 4 + 1] = v; to[x * 4 + 2] = v }; return }
+    if many == 1 { for x in 0..n { std.bytes.store_u32_le_slice(mut to, x * 4, one[x].to_u32() * 0x10101 | 0xff000000) }; return }
     let (two, three) = (line[1].view_of(), line[2].view_of())
-    for x in 0..one.len() {
-        let v = [one[x], two[x], three[x]]
-        if !as_they_are && (many == 3 || turned) {
-            let (y, cb, cr) = (v[0].to_i32(), v[1].to_i32() - 128, v[2].to_i32() - 128)
-            v = [byte(y + (91881 * cr + 32768 >> 16)), byte(y - (22554 * cb + 46802 * cr + 32768 >> 16)), byte(y + (116130 * cb + 32768 >> 16))]
-        }
-        if many == 4 { let k = line[3][x].to_u32(); for i in 0..3u64 { let c = v[i].to_u32(); v[i] = (((if turned { 255 - c } else { c }) * k + 127) / 255).to_u8() } }
-        to[x * 4] = v[0]
-        to[x * 4 + 1] = v[1]
-        to[x * 4 + 2] = v[2]
-    }
+    if !as_they_are && (many == 3 || turned) { tinted(one, two, three, n, TINTS, mut to) }
+    else { for x in 0..n { std.bytes.store_u32_le_slice(mut to, x * 4, one[x].to_u32() | two[x].to_u32() << 8 | three[x].to_u32() << 16 | 0xff000000) } }
+    if many == 4 { for x in 0..n { let k = line[3][x].to_u32(); for i in 0..3u64 { let c = to[x * 4 + i].to_u32(); to[x * 4 + i] = (((if turned { 255 - c } else { c }) * k + 127) / 255).to_u8() } } }
 }

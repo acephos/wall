@@ -159,24 +159,26 @@ fn lossless(b: [u8], mut s: Bits, w: u32, h: u32, whole: bool) -> Vec<u32> fails
     let (i, x, y, set, saved) = (0u64, 0u64, 0u64, 0u64, 0u64)
     let (row, square) = (wide.to_u64(), (1u64 << bits) - 1)
     let fresh = true
+    let t = s // by itself it stays where numbers are quickest
     while i < all {
         if bits > 0 && (fresh || x & square == 0) { set = which[(y >> bits) * across.to_u64() + (x >> bits)].to_u64() * 5; fresh = false }
-        s.fill(b)
-        let g = books[set].next(mut s)
+        t.fill(b)
+        let g = books[set].next(mut t)
         if g < 256 {
-            let r = books[set + 1].next(mut s)
-            s.fill(b)
-            let c = books[set + 2].next(mut s)
-            p[i] = books[set + 3].next(mut s) << 24 | r << 16 | g << 8 | c
+            let r = books[set + 1].next(mut t)
+            if t.have < 30 { t.fill(b) }
+            let c = books[set + 2].next(mut t)
+            p[i] = books[set + 3].next(mut t) << 24 | r << 16 | g << 8 | c
         } else if g < 280 {
-            let n = far(mut s, g - 256)
-            let d = books[set + 4].next(mut s)
+            let n = far(mut t, g - 256)
+            let d = books[set + 4].next(mut t)
             need(d < 40)?
-            s.fill(b)
-            let back = far(mut s, d)
+            t.fill(b)
+            let back = far(mut t, d)
             if back > 120 { back -= 120 } else { let v = NEAR[back - 1].to_i64(); back = std.num.max(1, (v >> 4) * row.to_i64() + 8 - (v & 15)).to_u64() }
             need(back <= i && n <= all - i)?
-            for _ in 0..n { p[i] = p[i - back]; i += 1 }
+            if back >= n && n > 8 { std.slice.copy_within(mut p, i, i - back, n) } else { for k in i..i + n { p[k] = p[k - back] } }
+            i += n
             x += n
             while x >= row { x -= row; y += 1 }
             fresh = true
@@ -191,13 +193,14 @@ fn lossless(b: [u8], mut s: Bits, w: u32, h: u32, whole: bool) -> Vec<u32> fails
         x += 1
         if x == row { x = 0; y += 1 }
     }
+    s = t
     need(s.at - (s.have >> 3).to_u64() <= b.len())?
     // What was changed for packing, the other way round
     for i in 0..changes.len() { p = undone(changes[changes.len() - 1 - i], move p, h) }
     p
 }
 /// How far or how long: a few bits for the size of the number, and then the number.
-@inline @overflow(wrap)
+@inline(always) @overflow(wrap)
 fn far(mut s: Bits, k: u32) -> u64 { if k < 4 { return (k + 1).to_u64() }; let x = (k - 2) >> 1; ((2 + (k & 1)) << x).to_u64() + s.take(x) + 1 }
 
 /// Reads one set of codes for `n` letters.
@@ -246,6 +249,13 @@ fn mean(a: u32, b: u32) -> u32 { (((a ^ b) & 0xfefefefe) >> 1) + (a & b) }
 @inline @overflow(wrap)
 fn part(a: u32, i: u32) -> i32 { (a >> i & 255).to_i32() }
 
+/// a + b - c from 0 to 255, for two of them side by side: 256 more keeps each above nought and below 1024.
+@inline(always) @overflow(wrap)
+fn edged(a: u32, b: u32, c: u32) -> u32 {
+    let v = a + b + 0x1000100 - c
+    let over = v >> 9 & 0x10001
+    (v | over * 255) & (v >> 8 & 0x10001 | over) * 255
+}
 @overflow(wrap)
 fn undone(c: Change, move p: Vec<u32>, h: u32) -> Vec<u32> {
     let (row, high) = (c.w.to_u64(), h.to_u64())
@@ -260,19 +270,42 @@ fn undone(c: Change, move p: Vec<u32>, h: u32) -> Vec<u32> {
         } }
         return out
     }
-    for y in 0..high { for x in 0..row {
-        let i = y * row + x
-        let t = c.table[(y >> c.bits) * across + (x >> c.bits)]
-        if c.kind == 1 {
-            let v = p[i]
-            let g = (v >> 8).to_i8().to_i32()
-            let r = part(v, 16) + (t.to_i8().to_i32() * g >> 5) & 255
-            let l = part(v, 0) + ((t >> 8).to_i8().to_i32() * g >> 5) + ((t >> 16).to_i8().to_i32() * r.to_i8().to_i32() >> 5) & 255
-            p[i] = v & 0xff00ff00 | (r << 16 | l).to_u32()
-            continue
+    for y in 0..high {
+        let (at, x) = (y * row, 0u64)
+        while x < row {
+            // One square of the table: the same way for all of these
+            let t = c.table[(y >> c.bits) * across + (x >> c.bits)]
+            let end = std.num.min(row, ((x >> c.bits) + 1) << c.bits)
+            if c.kind == 1 {
+                let (a, d, e) = (t.to_i8().to_i32(), (t >> 8).to_i8().to_i32(), (t >> 16).to_i8().to_i32())
+                for i in at + x..at + end {
+                    let v = p[i]
+                    let g = (v >> 8).to_i8().to_i32()
+                    let r = part(v, 16) + (a * g >> 5)
+                    let l = part(v, 0) + (d * g >> 5) + (e * r.to_i8().to_i32() >> 5)
+                    p[i] = v & 0xff00ff00 | ((r & 255) << 16 | l & 255).to_u32()
+                }
+            } else {
+                let i = at + x
+                let l = if i > 0 { p[i - 1] } else { 0xff000000 }
+                if y == 0 { for k in i..at + end { l = plus(p[k], l); p[k] = l } }
+                else {
+                    if x == 0 { l = plus(p[i], p[i - row]); p[i] = l; i += 1 }
+                    let how = t >> 8 & 15
+                    let (corner, above) = (p[i - row - 1], p[i - row])
+                    while i < at + end {
+                        let next = p[i - row + 1]
+                        l = plus(p[i], likely(how, l, above, corner, next))
+                        p[i] = l
+                        corner = above
+                        above = next
+                        i += 1
+                    }
+                }
+            }
+            x = end
         }
-        p[i] = plus(p[i], if y == 0 { if x == 0 { 0xff000000 } else { p[i - 1] } } else if x == 0 { p[i - row] } else { likely(t >> 8 & 15, p[i - 1], p[i - row], p[i - row - 1], p[i - row + 1]) })
-    } }
+    }
     p
 }
 /// What a point most likely is, from the ones to its left, above it, and above it on either side.
@@ -294,11 +327,8 @@ fn likely(how: u32, l: u32, t: u32, tl: u32, tr: u32) -> u32 {
             for i in [0u32, 8, 16, 24] { d += (part(t, i) - part(tl, i)).abs() - (part(l, i) - part(tl, i)).abs() }
             if d < 0 { l } else { t }
         },
-        12 | 13 => {
-            let (a, out) = (if how == 12 { l } else { mean(l, t) }, 0u32)
-            for i in [0u32, 8, 16, 24] { let (v, c) = (part(a, i), part(tl, i)); out |= byte(if how == 12 { v + part(t, i) - c } else { v + (v - c) / 2 }).to_u32() << i }
-            out
-        },
+        12 => edged(l & 0xff00ff, t & 0xff00ff, tl & 0xff00ff) | edged(l >> 8 & 0xff00ff, t >> 8 & 0xff00ff, tl >> 8 & 0xff00ff) << 8,
+        13 => { let (a, out) = (mean(l, t), 0u32); for i in [0u32, 8, 16, 24] { let v = part(a, i); out |= byte(v + (v - part(tl, i)) / 2).to_u32() << i }; out },
         _ => 0xff000000,
     }
 }
@@ -319,9 +349,17 @@ const GUESS: [u8; 128] = b"\x06\x07\x08\x09\x06\x07\x08\x09\x06\x07\x08\x09\x06\
 /// Yes or no, by how likely it is.
 @derive(Copy)
 struct Odds { b: [u8], at: u64 = 0, hold: u64 = 0, have: i32 = -8, wide: u32 = 255, out: bool = false }
-@inline @overflow(wrap)
-fn Odds.ask(mut s: Odds, chance: u32) -> bool {
-    if s.have < 0 { s.fill(); if s.have < 0 { s.out = true; return false } }
+@inline(never)
+fn Odds.ask(mut s: Odds, chance: u32) -> bool { s.asks(chance) }
+@inline(always) @overflow(wrap)
+fn Odds.asks(mut s: Odds, chance: u32) -> bool {
+    if s.have < 0 {
+        let (at, hold, have) = more_odds(s.b, s.at, s.hold, s.have)
+        s.at = at
+        s.hold = hold
+        s.have = have
+        if have < 0 { s.out = true; return false }
+    }
     let cut = ((s.wide - 1) * chance >> 8) + 1
     let line = cut.to_u64() << s.have.to_u32()
     let yes = s.hold >= line
@@ -331,8 +369,8 @@ fn Odds.ask(mut s: Odds, chance: u32) -> bool {
     s.have -= by.to_i32()
     yes
 }
-@overflow(wrap)
-fn Odds.fill(mut s: Odds) { while s.have < 40 && s.at < s.b.len() { s.hold = s.hold << 8 | s.b[s.at].to_u64(); s.at += 1; s.have += 8 } }
+@inline(never) @overflow(wrap)
+fn more_odds(b: [u8], at: u64, hold: u64, have: i32) -> (u64, u64, i32) { let (i, h, n) = (at, hold, have); while n < 40 && i < b.len() { h = h << 8 | b[i].to_u64(); i += 1; n += 8 }; (i, h, n) }
 @overflow(wrap)
 fn Odds.number(mut s: Odds, n: u32) -> i32 { let v = 0; for _ in 0..n { v = v * 2 + (if s.ask(128) { 1 } else { 0 }) }; v }
 /// One that may be left out, and may be below nought.
@@ -340,41 +378,53 @@ fn Odds.number(mut s: Odds, n: u32) -> i32 { let v = 0; for _ in 0..n { v = v * 
 fn Odds.small(mut s: Odds, n: u32) -> i32 { if !s.ask(128) { return 0 }; let v = s.number(n); if s.ask(128) { -v } else { v } }
 
 /// The waves of one small square. Gives the place behind the last one, or -1 when one is too large.
-@overflow(wrap)
-fn Odds.waves(mut s: Odds, chances: view [u8; 1056], kind: u64, near: u32, from: u64, q: (i32, i32), mut to: [i16], at: u64) -> i32 {
+@inline(always) @overflow(wrap)
+fn Odds.each_wave(mut s: Odds, chances: view [u8; 1056], kind: u64, near: u32, from: u64, q: (i32, i32), mut to: [i16], at: u64) -> i32 {
     let n = from
     let p = (kind * 8 + BANDS[n].to_u64()) * 33 + near.to_u64() * 11
-    if !s.ask(chances[p].to_u32()) { return 0 }
+    if !s.asks(chances[p].to_u32()) { return 0 }
     let end = 1
     while true {
-        while !s.ask(chances[p + 1].to_u32()) { n += 1; if n == 16 { return end }; p = (kind * 8 + BANDS[n].to_u64()) * 33 }
+        while !s.asks(chances[p + 1].to_u32()) { n += 1; if n == 16 { return end }; p = (kind * 8 + BANDS[n].to_u64()) * 33 }
         let (v, next) = (1i32, 11u64)
-        if s.ask(chances[p + 2].to_u32()) {
+        if s.asks(chances[p + 2].to_u32()) {
             next = 22
-            if !s.ask(chances[p + 3].to_u32()) { v = if !s.ask(chances[p + 4].to_u32()) { 2 } else if s.ask(chances[p + 5].to_u32()) { 4 } else { 3 } }
-            else if !s.ask(chances[p + 6].to_u32()) {
-                if !s.ask(chances[p + 7].to_u32()) { v = if s.ask(159) { 6 } else { 5 } }
-                else { v = if s.ask(165) { 9 } else { 7 }; if s.ask(145) { v += 1 } }
+            if !s.asks(chances[p + 3].to_u32()) { v = if !s.asks(chances[p + 4].to_u32()) { 2 } else if s.asks(chances[p + 5].to_u32()) { 4 } else { 3 } }
+            else if !s.asks(chances[p + 6].to_u32()) {
+                if !s.asks(chances[p + 7].to_u32()) { v = if s.asks(159) { 6 } else { 5 } }
+                else { v = if s.asks(165) { 9 } else { 7 }; if s.asks(145) { v += 1 } }
             } else {
-                let k: u64 = if s.ask(chances[p + 8].to_u32()) { 2 } else { 0 }
-                if s.ask(chances[p + 9 + k / 2].to_u32()) { k += 1 }
+                let k: u64 = if s.asks(chances[p + 8].to_u32()) { 2 } else { 0 }
+                if s.asks(chances[p + 9 + k / 2].to_u32()) { k += 1 }
                 v = 0
                 let i = k * 12
-                while LARGE[i] != 0 { v = v * 2 + (if s.ask(LARGE[i].to_u32()) { 1 } else { 0 }); i += 1 }
+                while LARGE[i] != 0 { v = v * 2 + (if s.asks(LARGE[i].to_u32()) { 1 } else { 0 }); i += 1 }
                 v += 3 + (8 << k.to_i32())
             }
         }
         v *= if n == 0 { q.0 } else { q.1 }
-        if s.ask(128) { v = -v }
+        if s.asks(128) { v = -v }
         if v < -32768 || v > 32767 { return -1 }
         to[at + (0xfeb7adc963258410u64 >> n * 4 & 15)] = v.to_i16()
         n += 1
         end = n.to_i32()
         if n == 16 { return end }
         p = (kind * 8 + BANDS[n].to_u64()) * 33 + next
-        if !s.ask(chances[p].to_u32()) { return end }
+        if !s.asks(chances[p].to_u32()) { return end }
     }
     end
+}
+@overflow(wrap)
+fn Odds.waves(mut s: Odds, chances: view [u8; 1056], kind: u64, near: u32, from: u64, q: (i32, i32), mut to: [i16], at: u64) -> i32 {
+    let t = s // by itself it stays where numbers are quickest
+    let n = t.each_wave(chances, kind, near, from, q, mut to, at)
+    let (at, hold, have, wide, out) = (t.at, t.hold, t.have, t.wide, t.out)
+    s.at = at
+    s.hold = hold
+    s.have = have
+    s.wide = wide
+    s.out = out
+    n
 }
 
 /// How strongly the edges of a square are smoothed.
@@ -534,32 +584,22 @@ fn lossy(b: [u8], clear: Option<[u8]>, w: u32, h: u32) -> Vec<u8> fails { Broken
     } } }
     // Its colors, which have a point for every four
     let (iw, ih) = (w.to_u64(), h.to_u64())
-    let out: Vec<u8> = std.Vec.filled(iw * ih * 4, 255)
+    let out: Vec<u8> = std.Vec.filled(iw * ih * 4 + 32, 0)
     let half = (iw + 1) / 2
-    let sums: Vec<u32> = std.Vec.filled(half, 0)
-    let shades: [Vec<u8>; 2] = [std.Vec.filled(iw, 0), std.Vec.filled(iw, 0)]
+    let sums: Vec<u8> = std.Vec.filled(half * 2 + 80, 0)
+    let shades: [Vec<u8>; 2] = [std.Vec.filled(iw + 48, 0), std.Vec.filled(iw + 48, 0)]
     for y in 0..ih {
         for j in 0..2u64 {
-            let (near, over) = rows(planes[1 + j][wide + 16..planes[1 + j].len()], wide, half, (ih + 1) / 2, y)
-            blended(near, over, mut sums)
-            widened(sums, (8, 8), 4, mut shades[j])
+            let (near, over) = rows(planes[1 + j][wide + 16..planes[1 + j].len()], wide, (ih + 1) / 2, y)
+            widened(near, over, half, (8, 8), mut sums, mut shades[j])
         }
-        let light = planes[0][(y + 1) * wide + 16..(y + 1) * wide + 16 + iw]
-        colored(light, shades[0], shades[1], mut out[y * iw * 4..(y + 1) * iw * 4])
+        tinted(planes[0][(y + 1) * wide + 16..planes[0].len()], shades[0], shades[1], iw, [19077i32, 26149, 0, 8, -14234, 6419, 0, 0, 13320, 8708, 33050, 0, -17685], mut out[y * iw * 4..out.len()])
         if veil.len() > 0 { for x in y * iw..(y + 1) * iw { out[x * 4 + 3] = veil[x] } }
     }
+    out.truncate(iw * ih * 4)
     out
 }
 
-@overflow(wrap)
-fn colored(light: [u8], u: [u8], v: [u8], mut to: [u8]) {
-    for x in 0..light.len() {
-        let (l, u, v) = (light[x].to_i32() * 19077 >> 8, u[x].to_i32(), v[x].to_i32())
-        to[x * 4] = byte(l + (v * 26149 >> 8) - 14234 >> 6)
-        to[x * 4 + 1] = byte(l - (u * 6419 >> 8) - (v * 13320 >> 8) + 8708 >> 6)
-        to[x * 4 + 2] = byte(l + (u * 33050 >> 8) - 17685 >> 6)
-    }
-}
 /// The flat part of all sixteen squares of light, which is packed once more.
 @overflow(wrap)
 fn common(mut c: [i16; 400]) fails { Broken } {

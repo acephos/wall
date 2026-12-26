@@ -2,14 +2,20 @@
 /// a stranger, so every place is checked, and nothing grows: it fills the room it is given or says that it does not fit.
 namespace wall
 
+@derive(Copy)
 struct Bits { at: u64, hold: u64 = 0, have: u32 = 0 }
 /// 56 of them or more, enough for any one step; past the end they are noughts, and the end is checked at the end.
-@inline @overflow(wrap)
+@inline(always) @overflow(wrap)
 fn Bits.fill(mut s: Bits, b: [u8]) {
-    if s.at + 8 <= b.len() { s.hold |= std.bytes.load_u64_le(b, s.at) << s.have; s.at += ((63 - s.have) >> 3).to_u64(); s.have |= 56; return }
-    while s.have < 56 { if s.at < b.len() { s.hold |= b[s.at].to_u64() << s.have }; s.at += 1; s.have += 8 }
+    if s.at + 8 <= b.len() { s.hold |= std.bytes.load_u64_le(b, s.at) << s.have; s.at += ((63 - s.have) >> 3).to_u64(); s.have |= 56 } else { s = last_ones(s, b) }
 }
-@inline @overflow(wrap)
+@inline(never) @overflow(wrap)
+fn last_ones(s: Bits, b: [u8]) -> Bits {
+    let t = s
+    while t.have < 56 { if t.at < b.len() { t.hold |= b[t.at].to_u64() << t.have }; t.at += 1; t.have += 8 }
+    t
+}
+@inline(always) @overflow(wrap)
 fn Bits.take(mut s: Bits, n: u32) -> u64 { let v = s.hold & ((1u64 << n) - 1); s.hold = s.hold >> n; s.have -= n; v }
 
 /// Letters that are written in few bits when they come often and in many when they are rare (Huffman).
@@ -39,22 +45,22 @@ fn Codes.learn(mut c: Codes, long: [u8]) -> (u64, i32) {
     }
     (n, room)
 }
-/// The next one, or 65535 when there is none like it.
-@inline @overflow(wrap)
+/// The next one, or 4095 when there is none like it.
+@inline(always) @overflow(wrap)
 fn Codes.next(c: view Codes, mut s: Bits) -> u32 {
     let e = c.quick[s.hold & 511].to_u32()
-    if e & 15 == 15 { return c.rare(mut s) }
+    if e & 15 == 15 { e = c.rare(s.hold) }
     let _ = s.take(e & 15)
     e >> 4
 }
-@cold @overflow(wrap)
-fn Codes.rare(c: view Codes, mut s: Bits) -> u32 {
-    let (code, first, at, h) = (0u32, 0u32, 0u32, s.hold)
+@inline(never) @overflow(wrap)
+fn Codes.rare(c: view Codes, hold: u64) -> u32 {
+    let (code, first, at, h) = (0u32, 0u32, 0u32, hold)
     for l in 1..16u32 {
         code |= (h & 1).to_u32()
         h >>= 1
         let n = c.many[l.to_u64()].to_u32()
-        if code - first < n { let _ = s.take(l); return c.letters[(at + code - first).to_u64()].to_u32() }
+        if code - first < n { return c.letters[(at + code - first).to_u64()].to_u32() << 4 | l }
         at += n
         first = (first + n) * 2
         code *= 2
@@ -126,22 +132,28 @@ fn unpacked(b: [u8], from: u64, far: u64, mut out: [u8]) -> Option<(u64, u64)> {
 }
 /// One block of it. Its numbers stay far below what they have room for: places in two buffers, and bits.
 @overflow(wrap)
-fn run(b: [u8], mut s: Bits, words: view Codes, ways: view Codes, far: u64, mut out: [u8], mut to: u64) -> bool {
-    let o = to
+fn run(b: [u8], mut from: Bits, words: view Codes, ways: view Codes, far: u64, mut out: [u8], mut to: u64) -> bool {
+    let (s, o) = (from, to)
     while true {
-        if s.have < 48 { s.fill(b) } // as much as the longest step takes
+        if s.have < 15 { s.fill(b) }
         let c = words.next(mut s)
         if c < 256 { if o >= out.len() { return false }; out[o] = c.to_u8(); o += 1; continue }
         c -= 256
-        if c == 0 { to = o; return true }
+        if c == 0 { from = s; to = o; return true }
         if c > 29 || s.at > b.len() + 8 { return false }
+        s.fill(b)
         let n = if c < 9 { (c + 2).to_u64() } else if c == 29 { 258 } else { let x = (c - 1 >> 2) - 1; 3 + ((4 + (c - 1 & 3)) << x).to_u64() + s.take(x) }
         let w = ways.next(mut s)
         if w > 29 { return false }
         let back = if w < 4 { (w + 1).to_u64() } else { let x = (w >> 1) - 1; 1 + ((2 + (w & 1)) << x).to_u64() + s.take(x) }
         if back > o || back > far || n > out.len() - o { return false }
-        if back >= n { std.slice.copy_within(mut out, o, o - back, n); o += n }
-        else { for _ in 0..n { out[o] = out[o - back]; o += 1 } }
+        let end = o + n
+        if out.len() - end >= 8 {
+            // Eight at once. What repeats sooner repeats as well after a few times as long
+            if back < 8 { for i in o..o + 8 { out[i] = out[i - back] }; o += 8; back *= (7 + back) / back }
+            while o < end { std.bytes.store_u64_le_slice(mut out, o, std.bytes.load_u64_le(out, o - back)); o += 8 }
+            o = end
+        } else { while o < end { out[o] = out[o - back]; o += 1 } }
     }
     false
 }

@@ -22,25 +22,57 @@ fn be32(b: [u8], at: u64) -> u32 { std.bytes.load_u32_be(b, at) }
 @inline
 fn le32(b: [u8], at: u64) -> u32 { std.bytes.load_u32_le(b, at) }
 
-/// A row of points that stand twice as far apart as they should: `t` is what they come to, `n` of them, and each new point has three
-/// shares of its own and one of the next one's. `up` rounds, in turns, before `by` bits go.
+/// Two rows of `n` points that stand twice as far apart as they should become one with twice as many: each has three shares of the nearer
+/// and one of the other, first down and then across; `up` rounds, in turns. It works on 16 at once, so there is room for more than `n`.
 @overflow(wrap)
-fn widened(t: [u32], up: (u32, u32), by: u32, mut to: [u8]) {
-    let last = t.len() - 1
-    for x in 0..to.len() {
-        let i = std.num.min(x >> 1, last)
-        let (j, r) = if x & 1 == 0 { (if i > 0 { i - 1 } else { 0 }, up.0) } else { (std.num.min(i + 1, last), up.1) }
-        to[x] = ((t[i] * 3 + t[j] + r) >> by).to_u8()
+fn widened(near: [u8], far: [u8], n: u64, up: (i16, i16), mut sums: [u8], mut to: [u8]) {
+    let i = 0u64
+    while i < n { std.simd.i16x16.store(sixteen(near, i) * std.simd.i16x16.splat(3) + sixteen(far, i), mut sums, i * 2 + 2); i += 16 }
+    // The edges go on outside
+    for k in 0..2u64 { sums[k] = sums[k + 2]; sums[n * 2 + 2 + k] = sums[n * 2 + k] }
+    i = 0
+    while i < n {
+        let c = std.simd.i16x16.load(sums, i * 2 + 2) * std.simd.i16x16.splat(3)
+        let (a, b) = (c + std.simd.i16x16.load(sums, i * 2) + std.simd.i16x16.splat(up.0), c + std.simd.i16x16.load(sums, i * 2 + 4) + std.simd.i16x16.splat(up.1))
+        std.simd.i16x16.store((a >> std.simd.i16x16.splat(4)) | ((b >> std.simd.i16x16.splat(4)) << std.simd.i16x16.splat(8)), mut to, i * 2)
+        i += 16
     }
 }
-/// Three shares of one row and one of another.
+@inline(always)
+fn sixteen(b: [u8], at: u64) -> simd<i16, 16> { std.simd.i16x16.widen_u8(std.simd.u8x16.load_slice(b, at)) }
+/// Eight bytes as eight numbers.
+@inline(always) @overflow(wrap)
+fn eight_of(b: [u8], at: u64) -> simd<i32, 8> {
+    let (a, c) = (std.bytes.load_u32_le(b, at).to_i32(), std.bytes.load_u32_le(b, at + 4).to_i32())
+    (std.simd.i32x8.from_array([a, a, a, a, c, c, c, c]) >> std.simd.i32x8.from_array([0, 8, 16, 24, 0, 8, 16, 24])) & spread(255)
+}
+@inline(always)
+fn spread(n: i32) -> simd<i32, 8> { std.simd.i32x8.splat(n) }
+/// Four times eight numbers from 0 to 255 as eight points.
+@inline(always) @overflow(wrap)
+fn four(a: simd<i32, 8>, b: simd<i32, 8>, c: simd<i32, 8>, d: simd<i32, 8>) -> simd<i32, 8> { held(a) | (held(b) << spread(8)) | (held(c) << spread(16)) | (held(d) << spread(24)) }
+@inline(always)
+fn held(a: simd<i32, 8>) -> simd<i32, 8> { std.simd.i32x8.clamp(a, 0, 255) }
+/// Red, green and blue of `n` points from how light they are and their two shades; `k` has the shares, which differ between the kinds of
+/// pictures. It works on 8 at once, so there is room for more than `n`.
 @overflow(wrap)
-fn blended(near: [u8], far: [u8], mut t: [u32]) { for i in 0..std.num.min(t.len(), std.num.min(near.len(), far.len())) { t[i] = near[i].to_u32() * 3 + far[i].to_u32() } }
-/// The two rows of `p` that row `y` of twice as many lies between, the nearer one first.
-fn rows(p: [u8], wide: u64, n: u64, high: u64, y: u64) -> ([u8], [u8]) {
+fn tinted(l: [u8], u: [u8], v: [u8], n: u64, k: view [i32; 13], mut to: [u8]) {
+    let x = 0u64
+    while x < n {
+        let (l, u, v) = ((eight_of(l, x) * spread(k[0])) >> spread(8), eight_of(u, x), eight_of(v, x))
+        let red = l + ((v * spread(k[1]) + spread(k[2])) >> spread(k[3])) + spread(k[4])
+        let green = l - ((u * spread(k[5]) + v * spread(k[6]) + spread(k[7])) >> spread(k[3])) - ((v * spread(k[8])) >> spread(8)) + spread(k[9])
+        let blue = l + ((u * spread(k[10]) + spread(k[11])) >> spread(k[3])) + spread(k[12])
+        let by = if k[3] == 8 { 6 } else { 0 }
+        std.simd.i32x8.store(four(red >> spread(by), green >> spread(by), blue >> spread(by), spread(255)), mut to, x * 4)
+        x += 8
+    }
+}
+/// From where the two rows of `p` begin that row `y` of twice as many lies between, the nearer one first.
+fn rows(p: [u8], wide: u64, high: u64, y: u64) -> ([u8], [u8]) {
     let i = y / 2
     let j = if y & 1 == 1 { std.num.min(i + 1, high - 1) } else if i > 0 { i - 1 } else { 0 }
-    (p[i * wide..i * wide + n], p[j * wide..j * wide + n])
+    (p[i * wide..p.len()], p[j * wide..p.len()])
 }
 @inline @overflow(wrap)
 fn byte(v: i32) -> u8 { if v < 0 { 0 } else if v > 255 { 255 } else { v.to_u8() } }
@@ -99,42 +131,47 @@ fn png(b: [u8]) -> Image fails { Broken } {
     let raw: Vec<u8> = std.Vec.filled(all, 0)
     let .Some((end, much)) = unpacked(packed, 2, 256u64 << (packed[0] >> 4), mut raw) else { fail Broken.Picture }
     need(much == all && packed.len() - end >= 4 && be32(packed, end) == std.compress.deflate.adler32(raw))?
-    let points: Vec<u8> = std.Vec.filled(w.to_u64() * h.to_u64() * 4, 255)
+    let points: Vec<u8> = std.Vec.filled(w.to_u64() * h.to_u64() * 4, 0)
     let row: u64 = 0
     for k in first..last {
         let (pw, ph) = step(k, w, h)
         if pw == 0 { continue }
         let (p, n) = (LACE[k], (pw.to_u64() * bits.to_u64() + 7) / 8)
+        // This row and the one above it, with noughts to their left
+        let back = std.num.max(1, bits / 8).to_u64()
+        let (now, above): (Vec<u8>, Vec<u8>) = (std.Vec.filled(back + n, 0), std.Vec.filled(back + n, 0))
         for y in 0..ph {
             let kind = raw[row]
             need(kind < 5)?
-            row += 1
-            straight(mut raw, row, n, std.num.max(1, bits / 8).to_u64(), if y > 0 { n + 1 } else { 0 }, kind)
+            straight(raw[row + 1..row + 1 + n], above[0..n], above[back..back + n], back, kind, mut now)
+            row += 1 + n
             let to = ((p[1] + y * p[3]).to_u64() * w.to_u64() + p[0].to_u64()) * 4
             let past = p[2].to_u64() * 4
-            let r = raw[row..row + n]
-            if bits == 32 && deep == 8 { for x in 0..pw.to_u64() { std.bytes.store_u32_le_slice(mut points, to + x * past, le32(r, x * 4)) } }
+            let r = now[back..back + n]
+            if bits == 24 && !clear { for x in 0..pw.to_u64() { std.bytes.store_u32_le_slice(mut points, to + x * past, 0xff000000 | std.bytes.load_u24_le(r, x * 3)) } }
+            else if bits == 32 && deep == 8 { for x in 0..pw.to_u64() { std.bytes.store_u32_le_slice(mut points, to + x * past, le32(r, x * 4)) } }
             else { shown_row(r, pw.to_u64(), color, deep, parts.to_u64(), colors, hidden, mut points, to, past) }
-            row += n
+            std.mem.swap(mut now, mut above)
         }
     }
     Image { w, h, points }
 }
 /// Each byte of a row was written as its distance from the one before it, from the one above, or from something between them.
-@overflow(wrap)
-fn straight(mut raw: [u8], at: u64, n: u64, back: u64, up: u64, kind: u8) {
-    if kind == 0 || kind == 2 && up == 0 { return }
-    for i in at..at + n {
-        let left = if i >= at + back { raw[i - back].to_i32() } else { 0 }
-        let above = if up > 0 { raw[i - up].to_i32() } else { 0 }
-        let g = if kind == 1 { left } else if kind == 2 { above } else if kind == 3 { (left + above) >> 1 } else {
-            let corner = if up > 0 && i >= at + back { raw[i - up - back].to_i32() } else { 0 }
-            let (a, c) = ((above - corner).abs(), (left - corner).abs())
-            let d = (left + above - 2 * corner).abs()
-            if a <= c && a <= d { left } else if c <= d { above } else { corner }
+@inline(never) @overflow(wrap)
+fn straight(from: [u8], corner: [u8], above: [u8], back: u64, kind: u8, mut to: [u8]) {
+    let n = from.len()
+    if corner.len() != n || above.len() != n || to.len() != back + n { return }
+    if kind == 0 { let _ = std.slice.copy_bytes(mut to[back..back + n], from) }
+    else if kind == 2 { for i in 0..n { to[back + i] = from[i] + above[i] } }
+    else if kind == 4 {
+        for i in 0..n {
+            let (left, up, c) = (to[i].to_i32(), above[i].to_i32(), corner[i].to_i32())
+            let (a, b) = (up - c, left - c)
+            let (d, a, b) = ((a + b).abs(), a.abs(), b.abs())
+            let g = if b < a { up } else { left }
+            to[back + i] = from[i] + (if d < std.num.min(a, b) { c } else { g }).to_u8()
         }
-        raw[i] += g.to_u8()
-    }
+    } else { let half = kind == 3; for i in 0..n { let left = to[i].to_u32(); to[back + i] = from[i] + (if half { (left + above[i].to_u32()) >> 1 } else { left }).to_u8() } }
 }
 @overflow(wrap)
 fn shown_row(r: [u8], n: u64, color: u8, deep: u32, parts: u64, colors: view [u32; 256], hidden: [u32; 3], mut points: [u8], to: u64, past: u64) {
