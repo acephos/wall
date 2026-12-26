@@ -1,9 +1,14 @@
 /// The graphics chip, and pictures as large as a monitor that both it and the desktop can use.
 namespace wall
 
+const VENDORS: std.ffi.CStr = c"__EGL_VENDOR_LIBRARY_FILENAMES"
 struct Glass { d: u64, pool: u64, glass: u64, size: (i32, i32) }
 
 fn new_glass(chip: str, size: (i32, i32), ways: [u64]) -> Option<Glass> needs { G, C } {
+    // NVIDIA's libraries would come along unasked where they are installed, 11 MB of them, though another chip draws
+    let mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+    let theirs = real("/sys/class/drm/${chip[(chip.rfind("/") ?? 0) + 1..chip.len()]}/device/driver").ends_with("/nvidia")
+    if theirs { G.drop_env(VENDORS); () } else if is_there(mesa) { G.put_env(VENDORS, z(mesa), 0); () }
     let maker = G.gbm(G.open(z(chip), 0x80002))
     let d = G.display(0x31D7, maker, 0)
     let (a, b, n) = (Int {}, Int {}, Int {})

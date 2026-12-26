@@ -51,6 +51,8 @@ const SPARKS: u64 = 48
 const WAVE: u64 = 49 // the line's wave, worked out along it
 const GLOAM: u64 = 50
 const MANY: u64 = 51
+/// Not needed on this wall: the fall and the games are the tall one's, the mouth is the wide one's, and all of the painting at once always has its wave.
+fn unused(i: u64, side: bool) -> bool { i == PAINT + 3 || if side { (i >= FALL && i <= SPRAY) || (i >= ARCADE && i <= TURNING) } else { i == SINGS + 2 || i == SINGS + 3 || i == LINES + 1 } }
 
 fn recipe(i: u64) -> (str, str) {
     if i == LINE { return (BOX, "$LINE_GLSL$LINE_FRAG") }

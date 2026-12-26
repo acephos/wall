@@ -126,7 +126,7 @@ fn shown() -> u8 needs { G, P, C } {
         if w.art_at > 0.0 && w.ready == w.art && s.art.front.of != w.art {
             if at >= w.art_at { s.art.go(at); w.fresh = true } else { pause = std.f64.min(pause, w.art_at - at) }
         }
-        if at >= calm && !w.lit() && s.stage.next < MANY { let i = s.stage.next; s.stage.make(i); s.stage.next += 1; calm = at + 150.0; news = true; if s.stage.next == MANY { G.rest_compiler() } }
+        if at >= calm && !w.lit() && s.stage.next < MANY { let i = s.stage.next; if !unused(i, w.conf.side) { s.stage.make(i); () }; s.stage.next += 1; calm = at + 150.0; news = true; if s.stage.next == MANY { G.rest_compiler() } }
         if s.stage.next < MANY && !w.lit() { pause = std.f64.min(pause, std.f64.max(1.0, calm - at)) }
         if news || w.fresh || pause <= 0.0 {
             news = false
