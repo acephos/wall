@@ -3,12 +3,18 @@
 namespace wall
 
 fn plates(to: str, all: [str]) -> i32 needs { C } {
+    // Two at once: every other one goes to a second one of us, which finds "" where the first does it itself
+    let words = ["/proc/self/exe", "plates", to.clone()].to_vec()
+    for i in 0..all.len() { words.push(if i % 2 == 1 { all[i].clone() } else { "" }) }
+    let other = if all.len() > 1 && !all[0].is_empty() { begin(Start { words, to: 1, errors: 2 }) } else { -1 }
     for i in 0..all.len() {
+        if all[i].is_empty() || other > 0 && i % 2 == 1 { continue }
         let mark = all[i].rfind("@") ?? all[i].len()
         let path = all[i][0..mark].clone()
         let (w, h) = if mark < all[i].len() { let s = all[i][mark + 1..all[i].len()]; let x = seek(s, 0, s.len(), "x") ?? 0; (points_of(s[0..x]), points_of(s[x + 1..s.len()])) } else { (0u32, 0u32) }
         if plate(path, w, h, "$to.$i") { say("plate $i") } else { warn("wall: ${path} can't be read"); say("none $i") }
     }
+    if other > 0 { ended(other); () }
     0
 }
 
