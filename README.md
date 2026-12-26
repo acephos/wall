@@ -107,7 +107,7 @@ Memory, processor and size measured on 26 December 2026, freshly started, with t
 
 | In detail | |
 |:---|:---|
-| **Size** | `paint` 505 KB, `wall` 400 KB. Nothing else to install |
+| **Size** | `paint` 505 KB, `wall` 496 KB. Nothing else to install |
 | **One picture of the lake** | 7.0 ms on the Mac's Intel Iris 5100, which we hold at 700 MHz to keep it cool |
 | **One picture of the others** | calm 1.7 · synapse 1.8 · prism 1.9 · tectonic 2.0 · ribbons 2.3 · clockwork 2.5 · eyes 3.7 ms |
 | **In step** | 38 of 38 changes of song, cover and look came within 22 ms on both screens, most within 7 |
