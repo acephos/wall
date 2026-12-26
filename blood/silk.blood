@@ -49,8 +49,8 @@ fn powers(x: simd<f32, 8>) -> simd<f32, 8> {
 
 /// One way the ribbons can move: how far each node is, and how fast. The eight
 /// nodes that lie side by side follow each other, then the next eight along.
-struct Motion { at: Vec<f32>, speed: Vec<f32>, push: Vec<f32> }
-fn still() -> Motion { Motion { at: std.Vec.filled(ALL, 0.0), speed: std.Vec.filled(ALL, 0.0), push: std.Vec.filled(ALL, 0.0) } }
+struct Motion { at: [f32; 1280] = [0.0; 1280], speed: [f32; 1280] = [0.0; 1280], push: [f32; 1280] = [0.0; 1280] }
+fn still() -> Motion { Motion {} }
 
 /// How cloth answers, for a light one and what a heavy one adds: how fast a
 /// push runs along it, how hard it is pulled back, how stiff it is, how soon it rests.
