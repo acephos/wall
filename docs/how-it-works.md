@@ -1,4 +1,10 @@
-# How it works
+<div align="center">
+
+# How the wall works
+
+[A picture](#a-picture) · [What it knows](#what-it-knows) · [Together](#together) · [The looks](#the-looks) · [The lake](#mercury) · [Type](#type) · [The gaming look](#the-gaming-look)
+
+</div>
 
 Notes for whoever changes the wall. Two machines run it: **omace**, a 2014 Mac mini with
 Intel graphics and a tall monitor (the *main* wall), and **acephos**, a laptop with an
@@ -8,6 +14,13 @@ here is the way it is so that omace keeps up.
 Everything is in `blood/`, one folder of [Blood](https://github.com/anomalyco/blood) without any unsafe code, and `blood/build.sh`
 makes two programs of it: `bin/paint`, the wall itself, and `bin/wall`, its helper. The drawings are GLSL, in `blood/drawings/`, and
 go into the program as text. Both computers draw from the same clock (`world.blood`, `world.glsl`), each for itself.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="wall-together-dark.svg">
+  <img src="wall-together-light.svg" width="760" alt="The song goes to the ear, then to a wall on each computer, and each draws its half">
+</picture>
+</div>
 
 ## A picture
 
@@ -40,6 +53,13 @@ itself. `desktop.lua` switches that off while the wall is up.
 If the monitor or a setting that matters changes, the wall begins anew in its own place. Its helpers are started again within a
 tenth of a second when they end, and ended when they hang. A break in the link shows only after two seconds, as most are mended by then.
 
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="wall-looks-dark.svg">
+  <img src="wall-looks-light.svg" width="760" alt="Milliseconds for one picture of each look, on omace">
+</picture>
+</div>
+
 ## What it knows
 
 Everything the pictures can't do themselves is the helper, `bin/wall`. It speaks to the sound server, PipeWire, the message bus and
@@ -68,10 +88,11 @@ message and passes on only what a wall may say.
 `blood/build.sh trial` also builds `bin/trial`, which treats the helper roughly from outside and tells how fast it is: `trial watch` on a
 pretend home folder, `trial link` with rubbish, a frozen partner and an older helper on the other side.
 
-An Intel chip's load takes privileges to read, so a small service of ours writes it to
-`/run/omace-gpu/busy` (0 to 100); without it that reading is left out. Another measures disk parts
-that are not open, such as Windows beside Linux, into `/run/disk-space.json`:
-`{"nvme0n1p3": {"name", "size", "used"}}` in bytes; without it a disk's use leaves them out.
+> [!NOTE]
+> An Intel chip's load takes privileges to read, so a small service of ours writes it to
+> `/run/omace-gpu/busy` (0 to 100); without it that reading is left out. Another measures disk parts
+> that are not open, such as Windows beside Linux, into `/run/disk-space.json`:
+> `{"nvme0n1p3": {"name", "size", "used"}}` in bytes; without it a disk's use leaves them out.
 
 What is left of the AI plans is read from where T3 Code's server keeps it, `~/.t3/caches/<tool>.json`, refreshed there about once a
 minute; nothing is asked of any service. All tools look the same in it, so none is named in the code but for the order
@@ -112,17 +133,31 @@ clock (`wallprobe` in the journal), and how many pictures it makes. The two then
 
 `"look"` in the main wall's `wall.json` picks the look for both at once, and `wall look NAME` sets it.
 
+### calm
+
+<p align="center"><img src="calm.webp" width="520" alt="calm"></p>
+
 `calm` is a painting: the two hands are from Michelangelo's Creation of Adam (public domain, Wikimedia Commons), laid out around the
 gap by `art/compose.py`. `world.frag` draws picture, light and the dark under the text in one go, `thread.*` and `spark.*` what passes
 between the fingertips, `dust.*` only the specks.
 
+### clockwork, prism, tectonic, synapse
+
 `clockwork`, `prism`, `tectonic` and `synapse` are one drawing each, made in two or three steps (`stage.glsl`).
+
+### eyes
+
+<p align="center"><img src="eyes.webp" width="520" alt="eyes"></p>
 
 `eyes` is a skin full of eyes and mouths (`eyes.*`), all watching the bugs of `bugs.*`. One bug flies for every chat at work, a chat
 that waits turns every eye red and at you, and with each minute one great eye opens across both monitors. Its clock is in Instrument Serif.
 They move by `kick`, `snap`, `loud` and `voice`; their lyrics are sung word
 by word in the great mouth. `wall lyrics` takes the times from BetterLyrics,
 lrc.red, YouTube Music (the very recording that plays) or LRCLIB.
+
+### ribbons
+
+<p align="center"><img src="ribbons.webp" width="520" alt="ribbons"></p>
 
 `ribbons` is made for the two monitors as they stand, one tall and one wide:
 eight silk ribbons fall down the tall one, turn a quarter circle around the
@@ -138,6 +173,10 @@ lean out with the bass. A note plucks one of the three in the middle, at its pit
 flutter; a clap wrings all of them around one place. The light behind them is the cover's, far out of focus and dark (`haze.frag`,
 `ground.frag`). Where the song is, the silk shines a little more, dimmer beyond, and the ribbons part for the line that is sung. When the other wall is covered or
 away, the words of a song move below the turn on the tall one.
+
+### mercury
+
+<p align="center"><img src="mercury.webp" width="520" alt="mercury"></p>
 
 `mercury` is a mountain lake at night, modelled, not photographed: one camera
 looks over both monitors, the mountain stands on the tall one and the lake runs
@@ -204,6 +243,8 @@ labels. `Sheet.readings` in `page.blood` lays everything measured on one grid of
 one file for each weight.
 
 ## The gaming look
+
+<img src="arcade.webp" align="right" width="200" alt="arcade">
 
 `arcade.blood` is a little world of 180 x 320 points. `arcade.frag` draws all of it into a picture of that size, sprites from
 `scene/arcade.png` included, so its cost hardly depends on what happens in it. `portal.frag` puts it on the screen, six pixels to a
