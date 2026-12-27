@@ -71,6 +71,7 @@ void evalWave(vec2 p, vec2 o, vec4 bp, vec2 bnd2, float bendRatio, vec3 tint, in
 
 #if defined(MODE_ALONE) || defined(MODE_FULL)
 vec3 alone(vec2 q, vec2 uv) {
+    if (halo.w < 0.5) return PAPER; // no picture of its own
     vec2 local = q - off;
     float across = (local.x - drips.x) / drips.y;
     float down = (local.y - drips.z) / drips.w;
@@ -304,25 +305,23 @@ void main() {
 #endif
 #if defined(MODE_JOINED)
     vec4 air = texture(light_, (p - off + 8.0) / (size + 16.0));
-    bg = halo.w > 0.5 ? joined(q, uv) * (1.0 + vec3(1.25, 0.85, 0.45) * air.a) : PAPER;
+    bg = joined(q, uv) * (1.0 + vec3(1.25, 0.85, 0.45) * air.a);
 #elif defined(MODE_ALONE)
-    bg = halo.w > 0.5 ? alone(q, uv) : PAPER;
+    bg = alone(q, uv);
 #else
     float coverAlpha = stops.w;
     if (coverAlpha >= 1.0) {
         bg = texture(cover, p * vec2(1.0 / 3296.0, 1.0 / 1920.0)).rgb;
     } else {
-        vec3 paintColor = PAPER;
-        if (halo.w > 0.5) {
-            if (bond <= 0.0) paintColor = alone(q, uv);
-            else if (bond >= 1.0) paintColor = joined(q, uv);
-            else {
-                float grain = noise(p / 130.0) * 0.6 + noise(p / 34.0) * 0.28 + noise(p / 9.0) * 0.12;
-                float front = bond * 1.5 - length(p - touch) / 2300.0 - grain * 0.42;
-                paintColor = front > 0.0 ? joined(q, uv) : alone(q, uv);
-                paintColor *= smoothstep(0.0, 0.035, abs(front));
-                paintColor += vec3(1.0, 0.55, 0.16) * exp(-abs(front) * 75.0) * 1.5 + vec3(1.0, 0.85, 0.6) * exp(-abs(front) * 260.0);
-            }
+        vec3 paintColor;
+        if (bond <= 0.0) paintColor = alone(q, uv);
+        else if (bond >= 1.0) paintColor = joined(q, uv);
+        else {
+            float grain = noise(p / 130.0) * 0.6 + noise(p / 34.0) * 0.28 + noise(p / 9.0) * 0.12;
+            float front = bond * 1.5 - length(p - touch) / 2300.0 - grain * 0.42;
+            paintColor = front > 0.0 ? joined(q, uv) : alone(q, uv);
+            paintColor *= smoothstep(0.0, 0.035, abs(front));
+            paintColor += vec3(1.0, 0.55, 0.16) * exp(-abs(front) * 75.0) * 1.5 + vec3(1.0, 0.85, 0.6) * exp(-abs(front) * 260.0);
         }
         bg = clamp(paintColor, 0.0, 1.0);
         if (coverAlpha > 0.0) {
