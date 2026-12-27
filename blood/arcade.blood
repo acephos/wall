@@ -564,8 +564,9 @@ fn Wall.party(w: Wall, mut s: Sheet, ms: i64) -> f32 needs { G, P } {
                 let left = q.now(ms)
                 let x = 348.0 + 336.0 * k.to_f32()
                 s.cells(x, from + 17.0, 144.0, 8, left.to_f32() / 100.0, if left <= 10 { ROSE } else if k == 1 { 0x4bb0ff } else { GRASS })
-                s.dot("$left%", 3.0, x + 228.0, from, 2, 0.0, 1, if left <= 10 { ROSE } else { CREAM })
-                s.dot(if q.until > ms && q.until - ms < 36000000 && q.until - ms > 3600000 { "${(q.until - ms + 1800000) / 3600000}h" } else { q.wait(ms) }, 2.0, x + 312.0, from + 12.0, 2, 0.0, 1, DUSK)
+                s.dot("$left%", 3.0, x + 234.0, from, 2, 0.0, 1, if left <= 10 { ROSE } else { CREAM })
+                let rest = q.until - ms
+                s.dot(if rest > 86400000 { "${(rest + 43200000) / 86400000}d" } else if rest > 3600000 { "${(rest + 1800000) / 3600000}h" } else { q.wait(ms) }, 2.0, x + 312.0, from + 12.0, 2, 0.0, 1, DUSK)
                 ()
             }
             s.fade = hold
