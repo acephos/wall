@@ -123,14 +123,24 @@ fn put_parts(mut o: std.bytes.Bytes, parts: Vec<Part>) {
     o.push_byte(']')
 }
 
+/// The account behind a tool, or nothing. T3 Code can hold one account under several names, each with limits of its own to tell.
+fn account(told: str) -> str {
+    let c = json(told)
+    let .Some(who) = thing(c, "auth") else { return "" }
+    let id = who.word("workspaceId")
+    if id.is_empty() { id = who.word("email") }
+    if id.is_empty() { "" } else { "${c.word("driver")} $id" }
+}
+
 /// What a file said when it was written `at`, so that only what is new is read.
-struct Tool { file: str, at: i64, old: bool, said: Option<str> }
+struct Tool { file: str, at: i64, old: bool, said: Option<str>, whose: str = "" }
 
 fn read_plans(dir: str, now: i64, mut known: Vec<Tool>) -> str needs { C } {
     let all: Vec<str> = ["claudeAgent.json", "antigravity.json", "codex.json"] // these first, then the rest by name
     for f in names(dir) { if f.ends_with(".json") && !all.contains(f) { all.push(f.clone()) } }
     let out = "["
     let n: u64 = 0
+    let seen: Vec<str> = []
     for f in all {
         if n >= MOST { break }
         let at = stamp("$dir/$f")
@@ -138,8 +148,10 @@ fn read_plans(dir: str, now: i64, mut known: Vec<Tool>) -> str needs { C } {
         let i = known.len()
         for k in 0..known.len() { if known[k].file == f { i = k } }
         if i == known.len() { known.push(Tool { file: f.clone(), at: -1, old, said: .None }) }
-        if known[i].at != at || known[i].old != old { known[i].said = plan(file("$dir/$f"), old); known[i].at = at; known[i].old = old }
+        if known[i].at != at || known[i].old != old { let told = file("$dir/$f"); known[i].said = plan(told, old); known[i].whose = account(told); known[i].at = at; known[i].old = old }
         if known[i].said is .Some(p) {
+            if seen.contains(known[i].whose) { continue } // the same account again
+            if !known[i].whose.is_empty() { seen.push(known[i].whose.clone()) }
             if n > 0 { out.push(",") }
             out.push(p)
             n += 1

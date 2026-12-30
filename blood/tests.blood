@@ -124,6 +124,9 @@ test "plans" {
     assert plan("{\"enabled\":false}", false) is .None
     let free = "{\"driver\":\"codex\",\"enabled\":true,\"auth\":{\"status\":\"authenticated\",\"label\":\"ChatGPT Free Subscription\"},\"usageLimits\":{\"windows\":[$a]}}"
     assert plan(free, false) is .None
+    assert account("{\"driver\":\"x\",\"auth\":{\"email\":\"a@b\",\"workspaceId\":\"7\"}}") == "x 7"
+    assert account("{\"driver\":\"x\",\"auth\":{\"email\":\"a@b\"}}") == "x a@b"
+    assert account(free) == ""
 }
 
 fn told_state(s: str) -> str { let e = Eyes { b: s }; if e.took('{') && e.field() { checked(mut e) } else { "" } }
